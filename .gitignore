@@ -9,3 +9,7 @@ evals/results/
 
 # local agent-skills config (work tooling, not part of the plugin)
 docs/agents/
+
+# local run output and session plans
+evals/results-run*.json
+docs/superpowers/
