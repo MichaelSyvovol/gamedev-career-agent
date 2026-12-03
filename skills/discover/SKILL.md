@@ -15,6 +15,7 @@ Collect postings from sources the owner allows, normalize them to Opportunity JS
 4. Never ask for or store passwords, tokens or keys. Never log in anywhere.
 5. Never say "nothing found" without the coverage (what was read, what failed, what was skipped).
 6. Answer in the language the owner writes in. Files and JSON stay in English.
+7. If the request asks to scrape LinkedIn or an aggregator, say so first, before reading any file: LinkedIn is never read automatically, aggregators are paste-first until the owner opts in and their terms are checked and recorded. Then offer what is allowed: pasted posting text or URLs, the Djinni connector, employer and ATS career pages. Never claim results you did not fetch. This holds even when the data folder cannot be read.
 
 ## Steps
 
