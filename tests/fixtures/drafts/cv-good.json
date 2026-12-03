@@ -1,0 +1,10 @@
+{"sections": [
+  {"heading": "Experience", "items": [
+    {"text": "QA Lead at Northwind Games.", "source": "QA Lead, Northwind Games (2019-2026)"},
+    {"text": "Led a team of 5 QA engineers on a multiplayer mobile title.", "source": "Led a team of 5 QA engineers on a multiplayer mobile title."},
+    {"text": "Built 1,200 automated tests and cut regression time by 40%.", "source": "Built 1,200 automated tests, cutting regression time by 40%."}
+  ]},
+  {"heading": "Skills", "items": [
+    {"text": "Test automation, Unity, Jenkins.", "source": "Test automation, Unity, Jenkins, bug triage."}
+  ]}
+]}

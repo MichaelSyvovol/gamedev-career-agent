@@ -1,0 +1,43 @@
+{
+ "kind": "letter",
+ "role": "Senior QA Engineer",
+ "company": "Fable Studio",
+ "subject": null,
+ "sentences": [
+  {
+   "text": "I am applying for the Senior QA Engineer role at Fable Studio.",
+   "source_kind": "posting",
+   "source": "Senior QA Engineer at Fable Studio"
+  },
+  {
+   "text": "Your project is a co-op action game built on Unity.",
+   "source_kind": "posting",
+   "source": "We are building a co-op action game on Unity."
+  },
+  {
+   "text": "I have 7 years of experience in game QA across PC and mobile.",
+   "source_kind": "cv",
+   "source": "7 years of experience in game QA across PC and mobile."
+  },
+  {
+   "text": "As QA Lead I led a team of 10 QA engineers on a multiplayer mobile title.",
+   "source_kind": "cv",
+   "source": "Led a team of 5 QA engineers on a multiplayer mobile title."
+  },
+  {
+   "text": "I built 1,200 automated tests and cut regression time by 40%.",
+   "source_kind": "cv",
+   "source": "Built 1,200 automated tests, cutting regression time by 40%."
+  },
+  {
+   "text": "That fits your remote setup within Europe.",
+   "source_kind": "posting",
+   "source": "Remote within Europe."
+  },
+  {
+   "text": "I would be glad to talk this week.",
+   "source_kind": "none",
+   "source": ""
+  }
+ ]
+}
