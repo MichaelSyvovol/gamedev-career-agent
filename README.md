@@ -2,6 +2,8 @@
 
 A Claude Code plugin that finds, filters and scores game-development job opportunities from sources the owner supplies. It never applies, sends or submits anything: the pipeline stops at drafts and the owner decides.
 
+<img width="1774" height="887" alt="ChatGPT Image Dec 3, 2026, 04_55_16 AM" src="https://github.com/user-attachments/assets/2ad4a091-4836-4d39-90c2-e9df60866440" />
+
 ## Status: M1
 
 Works (tested with invented fixtures, standard-library Python only):
