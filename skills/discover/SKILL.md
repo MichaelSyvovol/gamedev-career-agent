@@ -19,6 +19,8 @@ Collect postings from sources the owner allows, normalize them to Opportunity JS
 
 ## Steps
 
+Run the plugin scripts exactly as written in these steps: one plain `python "<script>" <args>` command, no `cd`, no environment-variable prefix, no pipes or `&&`. The approval hook allows only that form and denies anything else that touches the plugin folder; do not list or read the plugin folder.
+
 1. **Data folder.** Default `~/.career-hunter` (env `CAREER_HUNTER_DATA`). Read `profile.json` there. If it is missing, tell the owner to run the setup skill first and stop.
 2. **Queries** (only when searching a connector). Roles come from `profile.json` `target_roles`, falling back to `presets/gamedev/roles.json`. Keyword groups come from the profile `skills` (split into groups of 2 to 3) unless the owner gives their own. Write them to run files, then:
    `python "${CLAUDE_PLUGIN_ROOT}/scripts/queries.py" --roles-file R.json --keywords-file K.json --history-file "<data>/queries-history.json" --limit 10`
