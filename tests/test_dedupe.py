@@ -121,3 +121,9 @@ def test_generic_remote_word_does_not_merge_different_countries():
     a = Opportunity(id="a", title="QA Lead", company="Northwind", source_url="https://a.example/1", location_terms="Remote, Poland")
     b = Opportunity(id="b", title="QA Lead", company="Northwind", source_url="https://b.example/2", location_terms="Remote, Germany")
     assert len(dedupe([a, b])) == 2
+
+
+def test_list_location_terms_are_joined_into_a_string():
+    from hunter.models import Opportunity
+    o = Opportunity.from_dict({"id": "x", "title": "QA", "company": "Acme", "source_url": "u", "location_terms": ["Remote", "Moldova"]})
+    assert o.location_terms == "Remote; Moldova"

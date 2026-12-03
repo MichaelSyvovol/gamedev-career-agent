@@ -182,3 +182,10 @@ def test_pipeline_keeps_disjoint_location_vacancies_apart(profile, tmp_path):
     assert res["merged_ids"] == []
     keys = {r["id"]: r["key"] for r in tracker.load(tmp_path)}
     assert keys == {"a": "bluefen studio|head of qa", "b": "bluefen studio|head of qa|poland"}
+
+
+def test_list_location_terms_from_discover_is_not_malformed(tmp_path):
+    from hunter.pipeline import _normalise
+    opp, err = _normalise({"id": "a", "title": "QA", "company": "Acme", "source_url": "u",
+                           "location_terms": ["Remote", "Moldova"]}, 0)
+    assert err is None and opp.location_terms == "Remote; Moldova"

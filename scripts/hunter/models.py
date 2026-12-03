@@ -30,7 +30,10 @@ class Opportunity:
     @classmethod
     def from_dict(cls, d: dict) -> "Opportunity":
         names = {f.name for f in fields(cls)}
-        return cls(**{k: v for k, v in d.items() if k in names})
+        data = {k: v for k, v in d.items() if k in names}
+        if isinstance(data.get("location_terms"), list):
+            data["location_terms"] = "; ".join(str(t) for t in data["location_terms"] if str(t).strip())
+        return cls(**data)
 
 
 @dataclass

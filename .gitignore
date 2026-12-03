@@ -6,3 +6,6 @@ __pycache__/
 .career-hunter/
 data/
 evals/results/
+
+# local agent-skills config (work tooling, not part of the plugin)
+docs/agents/

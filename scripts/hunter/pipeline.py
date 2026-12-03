@@ -34,6 +34,8 @@ def _normalise(raw, i: int) -> tuple[Opportunity | None, dict | None]:
     if not isinstance(raw, dict):
         return None, _entry(f"posting-{i}", "", "", "verify", _reasons(("malformed_posting", "")))
     d = {k: v for k, v in raw.items() if v is not None}
+    if isinstance(d.get("location_terms"), list):
+        d["location_terms"] = "; ".join(str(t) for t in d["location_terms"] if str(t).strip())
     id = d.get("id") if isinstance(d.get("id"), str) and d["id"].strip() else None
     bad = [k for k in _STR_FIELDS if k in d and not isinstance(d[k], str)]
     if not isinstance(d.get("sources", []), list) or not all(isinstance(s, str) for s in d.get("sources", [])):
