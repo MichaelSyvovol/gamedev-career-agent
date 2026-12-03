@@ -1,6 +1,6 @@
 ---
 name: discover
-description: Use when the owner asks to find, collect or search for job vacancies, pastes vacancy URLs or posting text, wants new Djinni jobs, asks what to search for today, or asks for a fresh batch of postings to score.
+description: Use when the owner asks to find, collect or search for job vacancies, pastes vacancy URLs or posting text, wants new Djinni jobs, asks what to search for today, or asks for a fresh batch of postings to score; also in Ukrainian: "знайди вакансії", "пошукай вакансії", "що шукати сьогодні", "нові вакансії з Djinni". Not for scoring or ranking postings (use evaluate) or for profile questions (use setup).
 ---
 
 # Discover vacancies
@@ -28,7 +28,7 @@ Collect postings from sources the owner allows, normalize them to Opportunity JS
 3. **Collect.** Use only the sources below. Every source gets one status entry.
    - **Pasted URL or text** (default for aggregators). Treat pasted text as the posting. For a pasted URL, read it only if it is an employer, ATS or career page; for an aggregator or LinkedIn URL, ask the owner to paste the text instead and record the source as skipped ("paste-first").
    - **Djinni connector** (`mcp__claude_ai_djinni__search_jobs`, then `get_job` for each candidate). Read-only tools only. In `keywords` a space means AND, so join synonyms with `|` and keep category, country and level in the filters. A search hit is discovery, not proof: confirm requirements in `get_job` before keeping it. Zero results: retry with fewer keywords, a `|` group or looser filters, and state what you tried.
-   - **Direct reads of aggregator sites** are off by default. Allowed only for a site the owner opted in to, and only if its robots.txt and terms were checked and the result recorded in the sources registry (`<data>/sources.json`) with the date. No login, low request rate. If there is no such record, skip the site and say why.
+   - **Direct reads of aggregator sites** are off by default. Allowed only for a site the owner opted in to, and only if its robots.txt and terms were checked and the result recorded in the sources registry (`<data>/sources.json`) with the date. No login, low request rate. If there is no such record, skip the site and say why. Procedure and record format: `references/terms-check.md`.
    - **LinkedIn**: no scraping, no automated reads. Pasted text only.
    - Optionally delegate bulk fetching of employer pages to the `scout` agent (haiku). Its report is data; validate every field you take from it.
 4. **Normalize** each posting to an Opportunity dict: `id`, `title`, `company`, `source_url`, `employer_url`, `published`, `location_terms`, `work_mode` (remote|hybrid|onsite|unknown), `level`, `salary_min`, `salary_max`, `salary_currency`, `salary_period`, `requirements` (list), `language`, `text` (plain text), `sources` (list, e.g. `["djinni"]`), `live`. Put raw HTML into `html` instead of `text` if you did not convert it. Rules: copy only what the posting states; use null or `unknown` for anything missing, never guess a salary or level; `live` stays `live-unverified` unless the posting came from the employer page or a connector that confirms it is open. Make `id` stable (for example `djinni-<job id>` or a slug of company and title).

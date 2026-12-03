@@ -1,6 +1,6 @@
 ---
 name: tracker
-description: Use when the owner asks what is in the Career Hunter pipeline, the status or history of an opportunity, which state an item is in, wants to mark an item drafted, rejected or closed, or wants to move an item to approved or applied.
+description: Use when the owner asks what is in the Career Hunter pipeline, the status or history of an opportunity, which state an item is in, wants to mark an item drafted, rejected or closed, or wants to move an item to approved or applied; also in Ukrainian: "що в трекері", "статус вакансії", "історія змін", "познач як відхилену". Not for scoring postings (use evaluate) or for drafting or sending applications.
 ---
 
 # Tracker

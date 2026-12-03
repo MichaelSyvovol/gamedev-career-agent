@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Use when the owner starts Career Hunter for the first time, no profile exists in the data folder, or the owner asks to set up, re-run, or change one section of their profile, preferences, sources, approval policy or data folder.
+description: Use when the owner starts Career Hunter for the first time, no profile exists in the data folder, or the owner asks to set up, re-run, or change one section of their profile, preferences, sources, approval policy or data folder; also in Ukrainian: "налаштуй Career Hunter", "заповни профіль", "змінити профіль". Not for finding or scoring vacancies (use discover or evaluate).
 ---
 
 # Career Hunter setup
