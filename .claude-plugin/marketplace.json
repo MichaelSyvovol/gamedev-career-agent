@@ -1,0 +1,11 @@
+{
+  "name": "career-hunter-local",
+  "owner": {"name": "Michael Syvovol"},
+  "plugins": [
+    {
+      "name": "career-hunter",
+      "source": "./",
+      "description": "Finds, filters and scores game-development job opportunities from owner-supplied sources. Never submits anything."
+    }
+  ]
+}

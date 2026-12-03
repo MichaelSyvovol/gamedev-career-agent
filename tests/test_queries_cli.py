@@ -1,0 +1,39 @@
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "queries.py"
+
+
+def run(*args):
+    return subprocess.run([sys.executable, str(SCRIPT), *map(str, args)], capture_output=True, text=True, encoding="utf-8")
+
+
+def write(p, obj):
+    p.write_text(json.dumps(obj), encoding="utf-8")
+    return p
+
+
+def test_prints_one_query_per_line_and_honours_limit(tmp_path):
+    roles = write(tmp_path / "r.json", {"target": ["Head of QA"], "adjacent": ["Staff SDET"]})
+    kw = write(tmp_path / "k.json", [["Unity", "CI"], ["Python", "LLM"]])
+    r = run("--roles-file", roles, "--keywords-file", kw, "--history-file", tmp_path / "none.json", "--limit", 3)
+    assert r.returncode == 0
+    assert len(r.stdout.splitlines()) == 3
+    assert '"Head of QA" Unity CI' in r.stdout.splitlines()
+
+
+def test_retired_query_is_dropped(tmp_path):
+    roles = write(tmp_path / "r.json", ["Head of QA"])
+    kw = write(tmp_path / "k.json", [["Unity", "CI"], ["Python", "LLM"]])
+    hist = write(tmp_path / "h.json", {'"Head of QA" Unity CI': 3})
+    assert run("--roles-file", roles, "--keywords-file", kw, "--history-file", hist).stdout.splitlines() == ['"Head of QA" Python LLM']
+
+
+def test_bad_input_exits_1(tmp_path):
+    bad = tmp_path / "r.json"
+    bad.write_text("{not json", encoding="utf-8")
+    kw = write(tmp_path / "k.json", [["a"]])
+    r = run("--roles-file", bad, "--keywords-file", kw)
+    assert r.returncode == 1 and "cannot read inputs" in r.stderr

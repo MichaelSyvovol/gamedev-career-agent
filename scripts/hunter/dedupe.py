@@ -6,14 +6,21 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from hunter.models import Opportunity
 
-_SUFFIX = re.compile(r"\b(ltd|llc|inc|gmbh|corp|co|sp z o o|s r o|ооо|тов)\b")
+_SUFFIX = re.compile(r"(?:\s+(?:ltd|llc|inc|gmbh|corp|co|sp z o o|s r o|ооо|тов))+$")
 
 
 def normalize_url(url: str) -> str:
-    p = urlsplit(url.strip())
-    host = p.netloc.lower().removeprefix("www.")
+    raw = url.strip()
+    if not raw:
+        return ""
+    try:
+        p = urlsplit(raw)
+        host = re.sub(r":(80|443)$", "", p.netloc.lower()).removeprefix("www.")
+        params = parse_qsl(p.query)
+    except ValueError:
+        return raw
     query = urlencode(
-        [(k, v) for k, v in parse_qsl(p.query) if not k.lower().startswith("utm_") and k.lower() not in ("ref", "gclid")]
+        sorted((k, v) for k, v in params if not k.lower().startswith("utm_") and k.lower() not in ("ref", "gclid"))
     )
     return "https://" + host + p.path.rstrip("/") + ("?" + query if query else "")
 
@@ -23,7 +30,7 @@ def _words(s: str) -> str:
 
 
 def normalize_company(name: str) -> str:
-    return " ".join(_SUFFIX.sub(" ", _words(name)).split())
+    return _SUFFIX.sub("", _words(name))
 
 
 def normalize_title(title: str) -> str:
@@ -31,7 +38,10 @@ def normalize_title(title: str) -> str:
 
 
 def dedupe_key(o: Opportunity) -> str:
-    return f"{normalize_company(o.company)}|{normalize_title(o.title)}|{_words(o.location_terms)}"
+    company, title = normalize_company(o.company), normalize_title(o.title)
+    if not company or not title:
+        return "url|" + normalize_url(o.source_url) if o.source_url.strip() else "id|" + o.id
+    return f"{company}|{title}|{_words(o.location_terms)}"
 
 
 def dedupe(items: list[Opportunity]) -> list[Opportunity]:

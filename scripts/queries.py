@@ -1,0 +1,42 @@
+import argparse
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from hunter.queries import build_queries  # noqa: E402
+
+
+def _roles(data):
+    if isinstance(data, dict):
+        data = [r for k in ("target", "adjacent") for r in data.get(k, [])]
+    if not isinstance(data, list) or not all(isinstance(r, str) for r in data):
+        raise ValueError("roles must be a list of strings or an object with target/adjacent lists")
+    return data
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Print rotated search queries, one per line.")
+    ap.add_argument("--roles-file", type=Path, required=True, help="JSON list, or preset roles.json (target/adjacent)")
+    ap.add_argument("--keywords-file", type=Path, required=True, help="JSON list of keyword lists")
+    ap.add_argument("--history-file", type=Path, default=None, help="JSON query history (missing file = empty)")
+    ap.add_argument("--limit", type=int, default=20)
+    a = ap.parse_args(argv)
+    try:
+        roles = _roles(json.loads(a.roles_file.read_text(encoding="utf-8")))
+        groups = json.loads(a.keywords_file.read_text(encoding="utf-8"))
+        history = json.loads(a.history_file.read_text(encoding="utf-8")) if a.history_file and a.history_file.exists() else {}
+        if not isinstance(groups, list) or not all(isinstance(g, list) for g in groups) or not isinstance(history, dict):
+            raise ValueError("keywords must be a list of lists and history an object")
+    except (OSError, ValueError) as e:
+        print(f"cannot read inputs: {e}", file=sys.stderr)
+        return 1
+    sys.stdout.reconfigure(encoding="utf-8")
+    for q in build_queries(roles, groups, history, a.limit):
+        print(q)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -55,3 +55,31 @@ def test_dedupe_idempotent():
 
 def test_normalize_company_ltd_suffix_and_case():
     assert normalize_company("Acme Games Ltd.") == normalize_company("ACME games")
+
+
+def test_normalize_url_never_raises():
+    assert normalize_url("  http://[bad/x ") == "http://[bad/x"
+    assert normalize_url("") == ""
+
+
+def test_blank_title_and_company_do_not_merge():
+    a = opp(title="", company="", url="https://acme.com/jobs/1")
+    b = opp(title="", company="", url="https://acme.com/jobs/2")
+    assert len(dedupe([a, b])) == 2
+    assert len(dedupe([a, opp(title="", company="", url="https://www.acme.com/jobs/1/")])) == 1
+
+
+def test_blank_without_url_keys_on_id():
+    a = Opportunity(id="1", title="", company="", source_url="")
+    b = Opportunity(id="2", title="", company="", source_url="")
+    assert len(dedupe([a, b])) == 2
+
+
+def test_normalize_url_sorts_query_and_strips_default_ports():
+    assert normalize_url("https://a.com:443/x?b=2&a=1") == normalize_url("http://a.com:80/x?a=1&b=2") == "https://a.com/x?a=1&b=2"
+
+
+def test_normalize_company_keeps_coop_strips_trailing_suffix():
+    assert normalize_company("Green Co-op") == "green co op"
+    assert normalize_company("Acme Co.") == "acme"
+    assert normalize_company("Acme Games Inc") == "acme games"
