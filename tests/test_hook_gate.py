@@ -302,7 +302,8 @@ def _cmd(root, name, args="", prefix="python", sep="/"):
     return f'{prefix} "{path}"' + (f" {args}" if args else "")
 
 
-@pytest.mark.parametrize("name", ["pipeline", "tracker", "queries", "plaintext", "setup_profile", "doctor"])
+@pytest.mark.parametrize("name", ["pipeline", "tracker", "queries", "plaintext", "setup_profile", "doctor",
+                                  "factcheck", "render", "voice"])
 @pytest.mark.parametrize("tool", ["Bash", "PowerShell"])
 @pytest.mark.parametrize("prefix", ["python", "python3", "py -3"])
 def test_hook_allows_own_script_from_installed_cache(data, installed, name, tool, prefix):
@@ -311,6 +312,15 @@ def test_hook_allows_own_script_from_installed_cache(data, installed, name, tool
         command = _cmd(root, name, '--data-dir "C:/x y/data" --note "some text"', prefix, sep)
         assert decision(run_hook(data, {"tool_name": tool, "tool_input": {"command": command}}, extra_env=extra)) == "allow", command
     assert decision(run_hook(data, {"tool_name": tool, "tool_input": {"command": _cmd(root, name)}}, extra_env=extra)) == "allow"
+
+
+@pytest.mark.parametrize("name", ["factcheck", "render"])
+def test_hook_allows_job_scripts_with_id(data, installed, name):
+    import hook_gate
+    root, extra = installed
+    command = f'python "{str(root / "scripts" / (name + ".py")).replace(chr(92), "/")}" --id x'
+    assert hook_gate._is_own_script(command, extra)
+    assert decision(run_hook(data, {"tool_name": "Bash", "tool_input": {"command": command}}, extra_env=extra)) == "allow"
 
 
 @pytest.mark.parametrize("tail", [

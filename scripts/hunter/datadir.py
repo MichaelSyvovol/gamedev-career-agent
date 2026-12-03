@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 from typing import Mapping
 
@@ -19,6 +20,21 @@ def resolve_data_dir(env: Mapping[str, str] | None = None) -> Path:
 def ensure_layout(root: Path) -> None:
     for name in SUBDIRS:
         (root / name).mkdir(parents=True, exist_ok=True)
+
+
+_JOB_ID = re.compile(r"[A-Za-z0-9._-]{1,80}")
+
+
+def job_dir(root: Path, job_id: str, create: bool = True) -> Path:
+    if not isinstance(job_id, str) or not _JOB_ID.fullmatch(job_id) or ".." in job_id or job_id == ".":
+        raise ValueError(f"invalid job id {job_id!r}: use 1-80 letters, digits, '.', '_' or '-'")
+    base = (root / "jobs").resolve()
+    path = (base / job_id).resolve()
+    if path.parent != base:
+        raise ValueError(f"job folder for {job_id!r} is outside {base}")
+    if create:
+        path.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 def load_profile(root: Path) -> Profile:
