@@ -1,0 +1,27 @@
+{
+  "country": "Ukraine",
+  "authorized_regions": [
+    "Ukraine",
+    "EU"
+  ],
+  "relocation": false,
+  "min_salary_usd_month": 3000,
+  "excluded_companies": [
+    "Gloomfield Interactive"
+  ],
+  "critical_requirements": [
+    "Unreal Engine"
+  ],
+  "skills": [
+    "Unity",
+    "C#",
+    "Python",
+    "QA automation",
+    "CI/CD"
+  ],
+  "target_roles": [
+    "AI Automation Lead",
+    "Head of QA",
+    "QA Automation Lead"
+  ]
+}

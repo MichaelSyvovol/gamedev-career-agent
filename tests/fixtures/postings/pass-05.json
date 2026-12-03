@@ -1,0 +1,18 @@
+{
+  "id": "pass-05",
+  "title": "Developer Experience Lead",
+  "company": "Ember Harbor",
+  "source_url": "https://emberharbor.example/jobs/dx-lead",
+  "location_terms": "Worldwide",
+  "work_mode": "remote",
+  "language": "en",
+  "sources": [
+    "wellfound"
+  ],
+  "level": "lead",
+  "salary_min": 60000,
+  "salary_max": 84000,
+  "salary_currency": "USD",
+  "salary_period": "year",
+  "text": "Ember Harbor builds narrative games. We are hiring a Developer Experience Lead, remote worldwide. You will own the internal tools used by 40 developers. Salary: $60,000 - $84,000 per year."
+}

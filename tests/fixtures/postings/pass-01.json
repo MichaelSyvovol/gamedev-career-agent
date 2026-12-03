@@ -1,0 +1,18 @@
+{
+  "id": "pass-01",
+  "title": "AI Automation Lead",
+  "company": "Northwind Games",
+  "source_url": "https://jobs.northwind-games.example/ai-automation-lead",
+  "location_terms": "Worldwide",
+  "work_mode": "remote",
+  "language": "en",
+  "sources": [
+    "djinni"
+  ],
+  "level": "lead",
+  "salary_min": 5000,
+  "salary_max": 7000,
+  "salary_currency": "USD",
+  "salary_period": "month",
+  "text": "Northwind Games is hiring an AI Automation Lead. Fully remote, hiring worldwide. You will build agent-driven test pipelines for our Unity titles. Compensation: $5,000 - $7,000 per month."
+}

@@ -57,3 +57,4 @@ class Profile:
 class Reason:
     rule: str
     quote: str
+    profile_fact: str = ""

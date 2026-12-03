@@ -1,0 +1,17 @@
+{
+  "id": "uk-01",
+  "title": "Керівник напрямку QA",
+  "company": "Stonebridge Interactive",
+  "source_url": "https://stonebridge.example/jobs/qa-lead",
+  "location_terms": "Віддалено",
+  "work_mode": "remote",
+  "language": "uk",
+  "sources": [
+    "dou"
+  ],
+  "salary_min": 4000,
+  "salary_max": 5500,
+  "salary_currency": "USD",
+  "salary_period": "month",
+  "text": "Stonebridge Interactive шукає керівника напрямку QA. Віддалена робота по всьому світу. Ви будете розбудовувати автоматизацію тестування для мобільних ігор. Зарплата: $4,000 - $5,500 на місяць."
+}

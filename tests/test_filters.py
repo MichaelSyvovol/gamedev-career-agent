@@ -70,3 +70,47 @@ def test_empty_text_returns_verify_not_crash():
 def test_ukrainian_posting_us_only():
     r = apply_filters(opp("Вакансія. Лише для резидентів США.", language="uk"), prof())
     assert r.verdict == "skip" and "Лише для резидентів США" in r.reasons[0].quote
+
+
+def test_contact_us_only_is_not_a_country():
+    r = apply_filters(opp("Contact us only via the form. Remote worldwide."), prof())
+    assert r.verdict == "pass"
+
+
+def test_ukraine_or_eu_only_passes_for_ukrainian_profile():
+    r = apply_filters(opp("Ukraine or EU only."), prof())
+    assert r.verdict == "pass"
+
+
+def test_canada_or_us_only_skips_for_ukrainian_profile():
+    r = apply_filters(opp("Canada or US only."), prof())
+    assert r.verdict == "skip" and r.reasons[0].rule == "geo_excluded"
+
+
+def test_dotted_us_residents_only_skips():
+    r = apply_filters(opp("Remote worldwide. U.S. residents only."), prof())
+    assert r.verdict == "skip" and "U.S. residents only" in r.reasons[0].quote
+
+
+def test_abbreviations_do_not_split_sentences():
+    r = apply_filters(opp("Remote worldwide. Acme Inc. says: must be located in the U.S. e.g. Austin."), prof())
+    assert r.verdict == "skip" and r.reasons[0].quote.startswith("Acme Inc. says")
+
+
+def test_negated_requirement_is_not_a_skip():
+    for t in ("Unreal Engine is not required.", "No Unreal Engine experience needed.",
+              "You can join without Unreal Engine."):
+        r = apply_filters(opp("Remote worldwide. " + t), prof())
+        assert r.verdict == "verify", t
+        assert r.reasons[0].rule == "skill_gap"
+
+
+def test_skill_gap_skip_cites_profile_fact():
+    r = apply_filters(opp("Remote worldwide. You have 3 years of Unreal Engine experience."), prof())
+    assert r.reasons[0].profile_fact == "profile skills do not include: unreal engine"
+
+
+def test_eur_salary_is_not_compared_as_usd():
+    r = apply_filters(opp("Remote worldwide. Salary: EUR 2,000 per month.", salary_min=2000, salary_max=2000,
+                          salary_currency="EUR", salary_period="month"), prof())
+    assert r.verdict == "verify" and r.reasons[0].rule == "salary_unverifiable"

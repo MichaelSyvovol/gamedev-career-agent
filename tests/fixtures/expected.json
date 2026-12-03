@@ -1,0 +1,122 @@
+{
+  "dup-01": {
+    "verdict": "duplicate",
+    "queue": "merged",
+    "band": null,
+    "score": null
+  },
+  "dup-02": {
+    "verdict": "duplicate",
+    "queue": "merged",
+    "band": null,
+    "score": null
+  },
+  "excl-01": {
+    "verdict": "skip",
+    "queue": "skipped",
+    "band": null,
+    "score": null
+  },
+  "excl-02": {
+    "verdict": "skip",
+    "queue": "skipped",
+    "band": null,
+    "score": null
+  },
+  "geo-01": {
+    "verdict": "verify",
+    "queue": "needs-verification",
+    "band": null,
+    "score": null
+  },
+  "geo-02": {
+    "verdict": "verify",
+    "queue": "needs-verification",
+    "band": null,
+    "score": null
+  },
+  "pass-01": {
+    "verdict": "pass",
+    "queue": "shortlist",
+    "band": "priority",
+    "score": 95.0
+  },
+  "pass-02": {
+    "verdict": "pass",
+    "queue": "shortlist",
+    "band": "priority",
+    "score": 91.0
+  },
+  "pass-03": {
+    "verdict": "pass",
+    "queue": "shortlist",
+    "band": "priority",
+    "score": 95.8
+  },
+  "pass-04": {
+    "verdict": "pass",
+    "queue": "shortlist",
+    "band": "prepare",
+    "score": 85.0
+  },
+  "pass-05": {
+    "verdict": "pass",
+    "queue": "shortlist",
+    "band": "prepare",
+    "score": 85.0
+  },
+  "pass-06": {
+    "verdict": "pass",
+    "queue": "shortlist",
+    "band": "priority",
+    "score": 92.0
+  },
+  "sal-01": {
+    "verdict": "skip",
+    "queue": "skipped",
+    "band": null,
+    "score": null
+  },
+  "sal-02": {
+    "verdict": "skip",
+    "queue": "skipped",
+    "band": null,
+    "score": null
+  },
+  "uk-01": {
+    "verdict": "pass",
+    "queue": "shortlist",
+    "band": "prepare",
+    "score": 80.0
+  },
+  "uk-02": {
+    "verdict": "skip",
+    "queue": "skipped",
+    "band": null,
+    "score": null
+  },
+  "us-01": {
+    "verdict": "skip",
+    "queue": "skipped",
+    "band": null,
+    "score": null
+  },
+  "us-02": {
+    "verdict": "skip",
+    "queue": "skipped",
+    "band": null,
+    "score": null
+  },
+  "us-03": {
+    "verdict": "skip",
+    "queue": "skipped",
+    "band": null,
+    "score": null
+  },
+  "us-04": {
+    "verdict": "skip",
+    "queue": "skipped",
+    "band": null,
+    "score": null
+  }
+}

@@ -24,6 +24,36 @@ TRANSITIONS["closed"] = set()
 
 LOCK_TIMEOUT = 5.0
 STALE_AFTER = 60.0
+RETRY_FOR = 5.0
+
+
+def _retry(fn):
+    deadline = time.monotonic() + RETRY_FOR
+    while True:
+        try:
+            return fn()
+        except PermissionError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.05)
+
+
+def _is_stale(lock: Path) -> bool:
+    return time.time() - lock.stat().st_mtime > STALE_AFTER
+
+
+def _reap(lock: Path) -> None:
+    # Renaming is atomic: only one process can claim the stale lock; re-check what we actually got.
+    mine = lock.with_name(f"{lock.name}.{os.getpid()}.{time.monotonic_ns()}")
+    os.rename(lock, mine)
+    try:
+        if time.time() - mine.stat().st_mtime <= STALE_AFTER:
+            try:
+                os.link(mine, lock)
+            except OSError:
+                pass
+    finally:
+        mine.unlink(missing_ok=True)
 
 
 @contextmanager
@@ -40,9 +70,8 @@ def _locked(root: Path):
         except PermissionError:
             pass  # Windows: lock being deleted by its owner right now
         try:
-            if time.time() - lock.stat().st_mtime > STALE_AFTER:
-                lock.unlink()
-                continue
+            if _is_stale(lock):
+                _reap(lock)
         except OSError:
             continue
         if time.monotonic() > deadline:
@@ -66,7 +95,7 @@ def load(root: Path) -> list[dict]:
     if not path.exists():
         return []
     rows = []
-    for line in path.read_text(encoding="utf-8").splitlines()[1:]:
+    for line in _retry(lambda: path.read_text(encoding="utf-8")).splitlines()[1:]:
         if not line:
             continue
         r = dict(zip(COLUMNS, line.split("\t")))
@@ -105,7 +134,7 @@ def upsert(root: Path, o: Opportunity, state: str, score: float | None = None,
             "\t".join("" if r[c] is None else _clean(r[c]) for c in COLUMNS) for r in rows.values()]
         tmp = root / "tracker.tsv.tmp"
         tmp.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
-        os.replace(tmp, root / "tracker.tsv")
+        _retry(lambda: os.replace(tmp, root / "tracker.tsv"))
         with open(root / "history.jsonl", "a", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps({"ts": ts, "id": o.id, "from": prev, "to": state, "note": note},
                                ensure_ascii=False) + "\n")

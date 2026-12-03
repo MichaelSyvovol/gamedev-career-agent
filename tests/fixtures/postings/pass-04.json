@@ -1,0 +1,18 @@
+{
+  "id": "pass-04",
+  "title": "Engineering Productivity Lead",
+  "company": "Quillmark Labs",
+  "source_url": "https://quillmark.example/careers/eng-productivity-lead",
+  "location_terms": "Remote, Europe",
+  "work_mode": "remote",
+  "language": "en",
+  "sources": [
+    "linkedin"
+  ],
+  "level": "lead",
+  "salary_min": 4500,
+  "salary_max": 4500,
+  "salary_currency": "USD",
+  "salary_period": "month",
+  "text": "Quillmark Labs is hiring an Engineering Productivity Lead. The team works remotely across Europe. You will improve build times and developer tooling. Salary: $4,500 per month."
+}

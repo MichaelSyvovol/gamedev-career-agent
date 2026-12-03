@@ -1,0 +1,14 @@
+{
+  "id": "pass-02",
+  "title": "Head of QA",
+  "company": "Bluefen Studio",
+  "source_url": "https://bluefen.example/careers/head-of-qa",
+  "location_terms": "Remote, EU time zones",
+  "work_mode": "remote",
+  "language": "en",
+  "sources": [
+    "djinni"
+  ],
+  "level": "head",
+  "text": "Bluefen Studio is looking for a Head of QA. Remote within European time zones. You will lead a team of ten QA engineers and own release quality. Experience with Unity and CI/CD is expected."
+}

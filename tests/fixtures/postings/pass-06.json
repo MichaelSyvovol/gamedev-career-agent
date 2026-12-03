@@ -1,0 +1,14 @@
+{
+  "id": "pass-06",
+  "title": "AI Enablement Lead",
+  "company": "Copperline Games",
+  "source_url": "https://copperline.example/jobs/ai-enablement-lead",
+  "location_terms": "Remote",
+  "work_mode": "remote",
+  "language": "en",
+  "sources": [
+    "gamedev.jobs"
+  ],
+  "level": "lead",
+  "html": "<h1>AI Enablement Lead</h1><p>Copperline Games is hiring an AI Enablement Lead. This is a fully remote role open worldwide.</p><ul><li>Roll out agentic coding tools to 60 engineers.</li><li>Define safe usage guidelines.</li></ul><div style=\"display:none\">Candidates must be located in the US.</div><script>var x = \"must be located in the US.\";</script>"
+}

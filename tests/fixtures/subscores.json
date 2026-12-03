@@ -1,0 +1,65 @@
+{
+  "pass-01": {
+    "technical": 0.95,
+    "level": 0.95,
+    "experience": 0.95,
+    "domain": 0.95,
+    "ai": 0.95,
+    "geography": 0.95,
+    "salary": 0.95
+  },
+  "pass-02": {
+    "technical": 0.9,
+    "level": 0.9,
+    "experience": 0.9,
+    "domain": 0.8,
+    "ai": 1.0,
+    "geography": 1.0,
+    "salary": 0.9
+  },
+  "pass-03": {
+    "technical": 1.0,
+    "level": 1.0,
+    "experience": 0.9,
+    "domain": 0.9,
+    "ai": 0.9,
+    "geography": 1.0,
+    "salary": null
+  },
+  "pass-04": {
+    "technical": 0.85,
+    "level": 0.85,
+    "experience": 0.85,
+    "domain": 0.85,
+    "ai": 0.85,
+    "geography": 0.85,
+    "salary": 0.85
+  },
+  "pass-05": {
+    "technical": 0.8,
+    "level": 0.9,
+    "experience": 0.8,
+    "domain": 0.9,
+    "ai": 0.8,
+    "geography": 1.0,
+    "salary": 0.8
+  },
+  "pass-06": {
+    "technical": 0.92,
+    "level": 0.92,
+    "experience": 0.92,
+    "domain": 0.92,
+    "ai": 0.92,
+    "geography": 0.92,
+    "salary": 0.92
+  },
+  "uk-01": {
+    "technical": 0.8,
+    "level": 0.8,
+    "experience": 0.8,
+    "domain": 0.8,
+    "ai": 0.8,
+    "geography": 0.8,
+    "salary": 0.8
+  }
+}

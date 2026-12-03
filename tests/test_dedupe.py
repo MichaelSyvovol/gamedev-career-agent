@@ -21,6 +21,20 @@ def test_dedupe_merges_same_vacancy_two_sources():
     assert out[0].sources == ["djinni", "dou"]
 
 
+def test_dedupe_merges_across_hosts():
+    a = opp(url="https://djinni.co/jobs/1", sources=["djinni"])
+    b = opp(url="https://jobs.dou.ua/vacancies/9", sources=["dou"])
+    out = dedupe([a, b])
+    assert len(out) == 1 and out[0].sources == ["djinni", "dou"]
+
+
+def test_dedupe_keeps_different_locations():
+    a = opp()
+    b = opp()
+    b.location_terms = "Poland"
+    assert len(dedupe([a, b])) == 2
+
+
 def test_dedupe_keeps_different_titles():
     assert len(dedupe([opp(title="Unity Developer"), opp(title="Game Designer")])) == 2
 

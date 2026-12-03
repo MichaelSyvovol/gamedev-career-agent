@@ -4,7 +4,8 @@ from html.parser import HTMLParser
 _SKIP = {"script", "style", "iframe", "noscript", "template"}
 _VOID = {"br", "hr", "img", "input", "meta", "link", "wbr", "area", "base", "col", "embed", "source", "track"}
 _BLOCK = {"p", "div", "br", "li", "ul", "ol", "tr", "table", "section", "article", "header", "footer",
-          "h1", "h2", "h3", "h4", "h5", "h6", "pre", "blockquote", "hr"}
+          "h1", "h2", "h3", "h4", "h5", "h6", "pre", "blockquote", "hr", "dt", "dd"}
+_CELL = {"td", "th"}
 _HIDDEN_STYLE = re.compile(r"display\s*:\s*none|visibility\s*:\s*hidden", re.I)
 
 
@@ -21,6 +22,8 @@ class _Extractor(HTMLParser):
         a = dict(attrs)
         if tag in _BLOCK and not self._hidden():
             self.parts.append("\n")
+        elif tag in _CELL and not self._hidden():
+            self.parts.append(" ")
         if tag in _VOID:
             return
         hidden = tag in _SKIP or "hidden" in a or bool(_HIDDEN_STYLE.search(a.get("style") or ""))
@@ -37,6 +40,8 @@ class _Extractor(HTMLParser):
                 break
         if tag in _BLOCK:
             self.parts.append("\n")
+        elif tag in _CELL:
+            self.parts.append(" ")
 
     def handle_data(self, data):
         if not self._hidden():

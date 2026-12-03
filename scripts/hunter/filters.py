@@ -13,7 +13,7 @@ REGIONS = {
     "ukraine": ["ukraine", "україна", "україни"],
 }
 _ALIASES = sorted((a for v in REGIONS.values() for a in v), key=len, reverse=True)
-R = "(?:" + "|".join(re.escape(a) for a in _ALIASES) + ")"
+R = "(?:" + "|".join("(?-i:US)" if a == "us" else re.escape(a) for a in _ALIASES) + ")"
 F = re.I | re.U
 
 GEO_PATTERNS = [
@@ -35,6 +35,8 @@ RELOC_PATTERNS = [
     r"необхідн\w+\s+переїзд",
 ]
 WORLDWIDE = r"worldwide|anywhere|global(?:ly)?|по\s+всьому\s+світу"
+NEG = (r"\bnot\s+(?:required|necessary|needed|mandatory)\b|\bno\b[^.]{0,60}?\b(?:needed|required|necessary)\b"
+       r"|\bwithout\b|\b(?:isn't|is\s+not)\s+(?:required|necessary)")
 SOFT = r"nice\s+to\s+have|bonus|a\s+plus|preferred|would\s+be\s+(?:an?\s+)?(?:plus|advantage)"
 
 
@@ -53,8 +55,16 @@ def _in_region(country: str, region: str) -> bool:
     return _region(country) == region or country.lower() in REGIONS.get(region, [])
 
 
+_ABBR = "".join(rf"(?<!\b{re.escape(a)})" for a in ("u.s.", "u.k.", "e.g.", "i.e.", "inc.", "ltd.", "corp.", "mr.", "dr."))
+_SPLIT = re.compile(rf"(?<=[.!?]){_ABBR}\s+|\n+", re.I)
+
+
 def _sentences(text: str) -> list[str]:
-    return [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", text) if s.strip()]
+    return [s.strip() for s in _SPLIT.split(text) if s.strip()]
+
+
+def _regions(sentence: str) -> set[str]:
+    return {_region(m.group()) for m in re.finditer(rf"(?<!\w){R}(?!\w)", sentence, F)}
 
 
 def _find(patterns, sents):
@@ -71,7 +81,7 @@ def _salary(o: Opportunity, p: Profile, sents):
     if top is None or p.min_salary_usd_month is None:
         return "pass", None
     cur, per = (o.salary_currency or "").upper(), (o.salary_period or "").lower()
-    if cur not in ("USD", "EUR") or per not in ("month", "year"):
+    if cur != "USD" or per not in ("month", "year"):
         return "verify", Reason("salary_unverifiable", "")
     monthly = top / 12 if per == "year" else top
     if monthly >= p.min_salary_usd_month:
@@ -92,8 +102,9 @@ def apply_filters(o: Opportunity, p: Profile) -> FilterResult:
     if o.company.strip().casefold() in {c.strip().casefold() for c in p.excluded_companies}:
         skips.append(Reason("excluded_company", o.company))
 
+    authorized = {_region(a) for a in p.authorized_regions}
     s, m = _find(GEO_PATTERNS, sents)
-    if m and not _in_region(p.country, _region(m.group("r"))):
+    if m and not any(_in_region(p.country, r) or r in authorized for r in _regions(s)):
         skips.append(Reason("geo_excluded", s))
     elif not m and not o.location_terms.strip() and not re.search(WORLDWIDE, text, F):
         verifies.append(Reason("geo_unknown", ""))
@@ -101,7 +112,7 @@ def apply_filters(o: Opportunity, p: Profile) -> FilterResult:
     s, m = _find(AUTH_PATTERNS, sents)
     if m:
         reg = _region(m.group("r"))
-        ok = _in_region(p.country, reg) or reg in {_region(a) for a in p.authorized_regions}
+        ok = _in_region(p.country, reg) or reg in authorized
         if not ok:
             skips.append(Reason("work_authorization", s))
     else:
@@ -117,7 +128,8 @@ def apply_filters(o: Opportunity, p: Profile) -> FilterResult:
             verifies.append(Reason("relocation_unclear", s or ""))
 
     v, r = _salary(o, p, sents)
-    (skips if v == "skip" else verifies if v == "verify" else []).append(r) if r else None
+    if r:
+        (skips if v == "skip" else verifies).append(r)
 
     have = {x.casefold() for x in p.skills}
     for c in p.critical_requirements:
@@ -126,7 +138,9 @@ def apply_filters(o: Opportunity, p: Profile) -> FilterResult:
         q = next((x for x in sents if re.search(rf"(?<!\w){re.escape(c)}(?!\w)", x, F)), None)
         q = q or next((x for x in o.requirements if c.casefold() in x.casefold()), None)
         if q:
-            (verifies if re.search(SOFT, q, F) else skips).append(Reason("skill_gap", q))
+            fact = f"profile skills do not include: {c.casefold()}"
+            (verifies if re.search(SOFT, q, F) or re.search(NEG, q, F) else skips).append(
+                Reason("skill_gap", q, fact))
 
     if skips:
         return FilterResult("skip", skips)

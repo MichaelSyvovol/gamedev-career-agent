@@ -1,0 +1,17 @@
+{
+  "id": "sal-01",
+  "title": "Principal QA Engineer",
+  "company": "Halcyon Forge",
+  "source_url": "https://halcyonforge.example/jobs/principal-qa",
+  "location_terms": "Worldwide",
+  "work_mode": "remote",
+  "language": "en",
+  "sources": [
+    "djinni"
+  ],
+  "salary_min": 1200,
+  "salary_max": 2000,
+  "salary_currency": "USD",
+  "salary_period": "month",
+  "text": "Halcyon Forge hires a Principal QA Engineer. Remote worldwide. Compensation: $1,200 - $2,000 per month."
+}

@@ -1,0 +1,13 @@
+{
+  "id": "excl-01",
+  "title": "Head of QA",
+  "company": "Gloomfield Interactive",
+  "source_url": "https://gloomfield.example/jobs/head-of-qa",
+  "location_terms": "Worldwide",
+  "work_mode": "remote",
+  "language": "en",
+  "sources": [
+    "djinni"
+  ],
+  "text": "Remote worldwide role. You will own quality for two live games."
+}

@@ -1,0 +1,13 @@
+{
+  "id": "us-01",
+  "title": "Staff SDET",
+  "company": "Lanternworks",
+  "source_url": "https://lanternworks.example/jobs/staff-sdet",
+  "location_terms": "Remote (US)",
+  "work_mode": "remote",
+  "language": "en",
+  "sources": [
+    "djinni"
+  ],
+  "text": "Lanternworks is hiring a Staff SDET. Great benefits. Candidates must be located in the US. Apply now."
+}

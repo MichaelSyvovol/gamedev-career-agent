@@ -11,9 +11,11 @@ RECIPIENT_KEYS = ("to", "cc", "bcc", "recipient", "recipients", "conversation_id
 ATTACHMENT_KEYS = ("attachments", "attachment", "cv_id", "cv_ids", "files")
 
 
-def action_hash(tool: str, recipient: str, attachments: list[str], content: str) -> str:
+def action_hash(tool: str, recipient: str, attachments: list[str], content: str,
+                fields: dict | None = None) -> str:
     canonical = json.dumps(
-        {"tool": tool, "recipient": recipient, "attachments": sorted(attachments), "content": content},
+        {"tool": tool, "recipient": recipient, "attachments": sorted(attachments), "content": content,
+         "fields": fields},
         sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -37,9 +39,9 @@ def action_from_tool_input(tool_input: dict) -> tuple[str, list[str], str]:
 
 
 def write_record(root: Path, tool: str, recipient: str, attachments: list[str], content: str,
-                 ttl_seconds: int = 900, now: float | None = None) -> Path:
+                 ttl_seconds: int = 900, now: float | None = None, fields: dict | None = None) -> Path:
     now = time.time() if now is None else now
-    digest = action_hash(tool, recipient, attachments, content)
+    digest = action_hash(tool, recipient, attachments, content, fields)
     folder = Path(root) / "approvals"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{int(now * 1000)}-{digest[:12]}-{uuid.uuid4().hex[:8]}.json"
@@ -55,13 +57,13 @@ def _is_number(v) -> bool:
 
 
 def check_and_consume(root: Path, tool: str, recipient: str, attachments: list[str], content: str,
-                      now: float | None = None) -> tuple[bool, str]:
+                      now: float | None = None, fields: dict | None = None) -> tuple[bool, str]:
     try:
         now = time.time() if now is None else now
         folder = Path(root) / "approvals"
         if not folder.is_dir():
             return False, "approvals folder missing"
-        want = action_hash(tool, recipient, attachments, content)
+        want = action_hash(tool, recipient, attachments, content, fields)
         records = []
         for path in sorted(folder.glob("*.json")):
             try:

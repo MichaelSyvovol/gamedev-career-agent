@@ -86,3 +86,46 @@ def test_cyrillic_company_roundtrip(tmp_path):
     row = tracker.load(root)[0]
     assert row["company"] == "Студія «Ґрунт»" and row["title"].startswith("Гейм-дизайнер")
     assert tracker.history(root)[0]["note"] == "примітка"
+
+
+def test_upsert_retries_while_tsv_held_open(tmp_path):
+    tracker.upsert(tmp_path, opp(), "discovered")
+    code = (
+        "import sys, time\n"
+        "f = open(sys.argv[1], 'rb')\n"
+        "print('ready', flush=True)\n"
+        "time.sleep(1.0)\n"
+        "f.close()\n"
+    )
+    p = subprocess.Popen([sys.executable, "-c", code, str(tmp_path / "tracker.tsv")], stdout=subprocess.PIPE)
+    assert p.stdout.readline().strip() == b"ready"
+    try:
+        tracker.upsert(tmp_path, opp("b"), "discovered")
+    finally:
+        p.wait()
+    assert {r["id"] for r in tracker.load(tmp_path)} == {"a1", "b"}
+
+
+def test_load_retries_on_permission_error(tmp_path, monkeypatch):
+    tracker.upsert(tmp_path, opp(), "discovered")
+    real = Path.read_text
+    calls = {"n": 0}
+
+    def flaky(self, *a, **k):
+        if self.name == "tracker.tsv" and calls["n"] < 2:
+            calls["n"] += 1
+            raise PermissionError("busy")
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Path, "read_text", flaky)
+    assert len(tracker.load(tmp_path)) == 1 and calls["n"] == 2
+
+
+def test_stale_check_does_not_steal_fresh_lock(tmp_path, monkeypatch):
+    lock = tmp_path / "tracker.lock"
+    lock.write_text("x")
+    monkeypatch.setattr(tracker, "_is_stale", lambda p: True)
+    monkeypatch.setattr(tracker, "LOCK_TIMEOUT", 0.2)
+    with pytest.raises(TimeoutError):
+        tracker.upsert(tmp_path, opp(), "discovered")
+    assert lock.exists() and not list(tmp_path.glob("tracker.lock.*"))

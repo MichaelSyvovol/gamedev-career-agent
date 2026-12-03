@@ -1,0 +1,17 @@
+{
+  "id": "sal-02",
+  "title": "Agentic AI Engineer",
+  "company": "Driftwood Arcade",
+  "source_url": "https://driftwood-arcade.example/jobs/agentic-ai",
+  "location_terms": "Worldwide",
+  "work_mode": "remote",
+  "language": "en",
+  "sources": [
+    "dou"
+  ],
+  "salary_min": 18000,
+  "salary_max": 24000,
+  "salary_currency": "USD",
+  "salary_period": "year",
+  "text": "Driftwood Arcade is hiring an Agentic AI Engineer, fully remote and open worldwide. Salary range: $18,000 - $24,000 per year."
+}

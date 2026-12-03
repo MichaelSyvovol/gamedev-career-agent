@@ -31,8 +31,7 @@ def normalize_title(title: str) -> str:
 
 
 def dedupe_key(o: Opportunity) -> str:
-    host = urlsplit(normalize_url(o.source_url)).netloc
-    return f"{normalize_company(o.company)}|{normalize_title(o.title)}|{host}"
+    return f"{normalize_company(o.company)}|{normalize_title(o.title)}|{_words(o.location_terms)}"
 
 
 def dedupe(items: list[Opportunity]) -> list[Opportunity]:

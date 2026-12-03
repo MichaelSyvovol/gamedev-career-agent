@@ -37,3 +37,15 @@ def test_adjacent_titles_included_without_qa_word():
     qs = build_queries(PRESET["target"] + PRESET["adjacent"], GROUPS, limit=100)
     assert any("AI-Native Engineering Lead" in q and "QA" not in q for q in qs)
     assert len(qs) == len(set(qs))
+
+
+def test_productive_queries_rotate_past_limit():
+    roles = ["A", "B"]
+    h, ran = {}, set()
+    for _ in range(2):
+        qs = build_queries(roles, GROUPS, h, limit=2)
+        ran.update(qs)
+        for q in qs:
+            h = record_run(h, q, 3)
+    assert len(ran) == 4
+    assert h["runs:" + sorted(ran)[0]] == 1

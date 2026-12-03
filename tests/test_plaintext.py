@@ -28,3 +28,13 @@ def test_ukrainian_text_preserved():
 def test_malformed_html_does_not_raise():
     out = html_to_text("<p>a<b>bold<div></p></span><script>unclosed")
     assert "<" not in out and "a" in out
+
+
+def test_table_cells_and_rows_separated():
+    out = html_to_text("<table><tr><td>A</td><td>B</td></tr><tr><th>C</th><th>D</th></tr></table>")
+    assert out.split("\n") == ["A B", "C D"]
+
+
+def test_definition_list_and_list_items_separated():
+    out = html_to_text("<dl><dt>Pay</dt><dd>100</dd></dl><ul><li>x</li><li>y</li></ul>")
+    assert "Pay100" not in out and "xy" not in out

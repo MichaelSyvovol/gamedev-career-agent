@@ -36,3 +36,21 @@ def test_digest_orders_by_score_desc():
     assert out.index("High") < out.index("Mid") < out.find("Reserve")
     assert "Low" not in out
     assert "salary unknown" in out and "excluded company" in out
+
+
+def test_pipe_escaped_in_cells():
+    out = report.digest([{"id": "1", "company": "A|B", "title": "X | Y", "score": 90, "band": "priority"}])
+    row = [l for l in out.splitlines() if l.startswith("| 1 ")][0]
+    assert "A\\|B" in row and "X \\| Y" in row
+    assert row.replace("\\|", "").count("|") == 6
+
+
+def test_unscored_rows_listed_separately():
+    rows = [
+        {"id": "1", "company": "Scored", "title": "T", "score": 80, "band": "prepare"},
+        {"id": "2", "company": "Nada", "title": "T", "score": None, "band": ""},
+    ]
+    out = report.digest(rows)
+    table, _, rest = out.partition("## Needs verification")
+    assert "Nada" not in table and "Scored" in table
+    assert "Nada" in rest
