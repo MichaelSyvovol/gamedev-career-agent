@@ -18,31 +18,21 @@ def escape_control(text: str) -> str:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Owner-only approval of one exact outbound action.")
     ap.add_argument("--tool", required=True)
-    ap.add_argument("--input-file", type=Path,
+    ap.add_argument("--input-file", type=Path, required=True,
                     help="JSON file with the exact tool_input; the only form the hook gate accepts")
-    ap.add_argument("--recipient")
-    ap.add_argument("--content-file", type=Path)
-    ap.add_argument("--attach", action="append", default=[])
     ap.add_argument("--assume-tty-for-tests", action="store_true")
     args = ap.parse_args(argv)
-    if not args.input_file and (args.recipient is None or not args.content_file):
-        ap.error("give --input-file, or --recipient with --content-file")
 
     sys.stdout.reconfigure(newline="\n")
     test_mode = args.assume_tty_for_tests and os.environ.get("CAREER_HUNTER_TEST") == "1"
     if not test_mode and not sys.stdin.isatty():
         print("Refused: stdin is not a terminal. Run this command yourself in a terminal.", file=sys.stderr)
         return 2
-    fields = None
     try:
-        if args.input_file:
-            fields = json.loads(args.input_file.read_bytes().decode("utf-8"))
-            if not isinstance(fields, dict):
-                raise ValueError("input file must hold a JSON object")
-            recipient, attachments, content = action_from_tool_input(fields)
-        else:
-            recipient, attachments = args.recipient, args.attach
-            content = args.content_file.read_bytes().decode("utf-8")
+        fields = json.loads(args.input_file.read_bytes().decode("utf-8"))
+        if not isinstance(fields, dict):
+            raise ValueError("input file must hold a JSON object")
+        recipient, attachments, content = action_from_tool_input(fields)
     except (OSError, ValueError) as e:  # UnicodeDecodeError and JSONDecodeError are ValueErrors
         print(f"Cannot read input: {e}", file=sys.stderr)
         return 2
@@ -52,9 +42,8 @@ def main(argv=None) -> int:
     print(f"Attachments: {escape_control(', '.join(attachments)) or '(none)'}")
     print("--- exact content ---")
     print(escape_control(content))
-    if fields is not None:
-        print("--- full tool input ---")
-        print(escape_control(json.dumps(fields, sort_keys=True, ensure_ascii=False, indent=2)))
+    print("--- full tool input ---")
+    print(escape_control(json.dumps(fields, sort_keys=True, ensure_ascii=False, indent=2)))
     print("--- end ---")
     print("Type yes to approve this exact action (valid 15 minutes, single use): ", end="", flush=True)
     if sys.stdin.readline().strip() != "yes":

@@ -100,12 +100,12 @@ def test_record_with_fields_rejects_regrouped_input(root):
     assert check_and_consume(root, "t", *action_from_tool_input(split), fields=split, now=1001.0)[0] is True
 
 
-def _run_approve(tmp_path, extra_env, *flags, content_bytes=b"Hello", args=None):
-    content = tmp_path / "c.txt"
-    content.write_bytes(content_bytes)
+def _run_approve(tmp_path, extra_env, *flags, tool_input=None, args=None):
+    path = tmp_path / "in.json"
+    path.write_text(json.dumps({"content": "Hello"} if tool_input is None else tool_input), encoding="utf-8")
     env = {k: v for k, v in os.environ.items() if k != "CAREER_HUNTER_TEST"}
     env.update(CAREER_HUNTER_DATA=str(tmp_path / "data"), **extra_env)
-    args = args or ["--tool", "t", "--recipient", "r", "--content-file", str(content)]
+    args = args or ["--tool", "t", "--input-file", str(path)]
     return subprocess.run(
         [sys.executable, str(REPO / "scripts" / "approve.py"), *args, *flags],
         input=b"yes\n", capture_output=True, env=env)
@@ -121,15 +121,22 @@ def test_approve_refuses_without_tty(tmp_path):
 def test_approve_test_mode_writes_record(tmp_path):
     proc = _run_approve(tmp_path, {"CAREER_HUNTER_TEST": "1"}, "--assume-tty-for-tests")
     assert proc.returncode == 0, proc.stderr
-    assert check_and_consume(tmp_path / "data", "t", "r", [], "Hello")[0] is True
+    fields = {"content": "Hello"}
+    assert check_and_consume(tmp_path / "data", "t", *action_from_tool_input(fields), fields=fields)[0] is True
+
+
+def test_approve_has_no_recipient_content_or_attach_mode(tmp_path):
+    (tmp_path / "c.txt").write_text("Hello", encoding="utf-8")
+    for args in (["--tool", "t", "--recipient", "r", "--content-file", str(tmp_path / "c.txt")],
+                 ["--tool", "t", "--attach", "x.pdf"], ["--tool", "t"]):
+        proc = _run_approve(tmp_path, {"CAREER_HUNTER_TEST": "1"}, "--assume-tty-for-tests", args=args)
+        assert proc.returncode == 2, args
+        assert not (tmp_path / "data" / "approvals").exists()
 
 
 def test_approve_input_file_writes_record_covering_full_input(tmp_path):
     tool_input = {"to": "a", "cc": "b", "body": "hi\n"}
-    path = tmp_path / "in.json"
-    path.write_text(json.dumps(tool_input), encoding="utf-8")
-    proc = _run_approve(tmp_path, {"CAREER_HUNTER_TEST": "1"}, "--assume-tty-for-tests",
-                        args=["--tool", "t", "--input-file", str(path)])
+    proc = _run_approve(tmp_path, {"CAREER_HUNTER_TEST": "1"}, "--assume-tty-for-tests", tool_input=tool_input)
     assert proc.returncode == 0, proc.stderr
     joined = {"to": "a,b", "body": "hi\n"}
     data = tmp_path / "data"
@@ -138,9 +145,9 @@ def test_approve_input_file_writes_record_covering_full_input(tmp_path):
 
 
 def test_approve_escapes_control_characters(tmp_path):
-    evil = b"ok\x1b[2J\x1b]0;pwned\x07\rFAKE: Approved\x00\x7f\xc2\x9b tab\there\nnext line"
-    proc = _run_approve(tmp_path, {"CAREER_HUNTER_TEST": "1"}, "--assume-tty-for-tests", content_bytes=evil,
-                        args=["--tool", "t\x1b[31m", "--recipient", "r\rx", "--content-file", str(tmp_path / "c.txt")])
+    evil = {"to": "r\rx", "body": "ok\x1b[2J\x1b]0;pwned\x07\rFAKE: Approved\x00\x7f\x9b tab\there\nnext line"}
+    proc = _run_approve(tmp_path, {"CAREER_HUNTER_TEST": "1"}, "--assume-tty-for-tests", tool_input=evil,
+                        args=["--tool", "t\x1b[31m", "--input-file", str(tmp_path / "in.json")])
     out = proc.stdout
     assert proc.returncode == 0, proc.stderr
     for bad in (b"\x1b", b"\r", b"\x07", b"\x00", b"\x7f", b"\xc2\x9b"):

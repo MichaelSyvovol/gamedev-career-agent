@@ -43,6 +43,7 @@ class Profile:
     critical_requirements: list[str]
     skills: list[str]
     target_roles: list[str]
+    cv_path: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)

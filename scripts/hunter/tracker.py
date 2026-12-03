@@ -7,9 +7,10 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .dedupe import dedupe_key
 from .models import Opportunity
 
-COLUMNS = ("id", "company", "title", "url", "state", "score", "band", "updated")
+COLUMNS = ("id", "company", "title", "url", "state", "score", "band", "updated", "sources", "published", "key")
 _CHAIN = ["discovered", "scored", "drafted", "approved", "applied", "replied", "interview", "offer"]
 STATES = ("discovered", "filtered-out", "scored", "drafted", "approved", "applied",
           "replied", "interview", "offer", "rejected", "closed")
@@ -21,6 +22,8 @@ TRANSITIONS["scored"] |= {"filtered-out"}
 TRANSITIONS["filtered-out"] = {"closed"}
 TRANSITIONS["rejected"] = {"closed"}
 TRANSITIONS["closed"] = set()
+OWNER_STATES = ("approved", "applied", "replied", "interview", "offer")
+SETTABLE_STATES = ("discovered", "scored", "drafted", "rejected", "closed")
 
 LOCK_TIMEOUT = 5.0
 STALE_AFTER = 60.0
@@ -95,10 +98,12 @@ def load(root: Path) -> list[dict]:
     if not path.exists():
         return []
     rows = []
-    for line in _retry(lambda: path.read_text(encoding="utf-8")).splitlines()[1:]:
+    lines = _retry(lambda: path.read_text(encoding="utf-8")).splitlines()
+    header = lines[0].split("\t") if lines else []
+    for line in lines[1:]:
         if not line:
             continue
-        r = dict(zip(COLUMNS, line.split("\t")))
+        r = {c: "" for c in COLUMNS} | dict(zip(header, line.split("\t")))
         r["score"] = float(r["score"]) if r.get("score") else None
         rows.append(r)
     return rows
@@ -113,7 +118,7 @@ def history(root: Path, id: str | None = None) -> list[dict]:
 
 
 def upsert(root: Path, o: Opportunity, state: str, score: float | None = None,
-           band: str | None = None, note: str = "") -> None:
+           band: str | None = None, note: str = "", key: str | None = None) -> None:
     root = Path(root)
     if state not in STATES:
         raise ValueError(f"unknown state: {state}")
@@ -129,6 +134,9 @@ def upsert(root: Path, o: Opportunity, state: str, score: float | None = None,
             "score": score if score is not None else (old or {}).get("score"),
             "band": band if band is not None else (old or {}).get("band") or "",
             "updated": ts,
+            "sources": ";".join(o.sources) or (old or {}).get("sources") or "",
+            "published": o.published or (old or {}).get("published") or "",
+            "key": key or (old or {}).get("key") or dedupe_key(o),
         }
         lines = ["\t".join(COLUMNS)] + [
             "\t".join("" if r[c] is None else _clean(r[c]) for c in COLUMNS) for r in rows.values()]
@@ -138,3 +146,16 @@ def upsert(root: Path, o: Opportunity, state: str, score: float | None = None,
         with open(root / "history.jsonl", "a", encoding="utf-8", newline="\n") as f:
             f.write(json.dumps({"ts": ts, "id": o.id, "from": prev, "to": state, "note": note},
                                ensure_ascii=False) + "\n")
+
+
+def set_state(root: Path, id: str, state: str, note: str = "") -> None:
+    if state in OWNER_STATES:
+        raise ValueError(f"{state} is moved by the owner, not by the agent")
+    if state not in SETTABLE_STATES:
+        raise ValueError(f"state must be one of: {', '.join(SETTABLE_STATES)}")
+    row = next((r for r in load(root) if r["id"] == id), None)
+    if row is None:
+        raise ValueError(f"no tracker row with id {id}")
+    o = Opportunity(id=id, title=row["title"], company=row["company"], source_url=row["url"],
+                    sources=[x for x in row["sources"].split(";") if x], published=row["published"] or None)
+    upsert(root, o, state, note=note)

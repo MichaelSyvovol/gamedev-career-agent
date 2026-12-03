@@ -37,3 +37,24 @@ def test_bad_input_exits_1(tmp_path):
     kw = write(tmp_path / "k.json", [["a"]])
     r = run("--roles-file", bad, "--keywords-file", kw)
     assert r.returncode == 1 and "cannot read inputs" in r.stderr
+
+
+def test_record_updates_history_file(tmp_path):
+    hist = tmp_path / "sub" / "h.json"
+    q = '"Head of QA" Unity CI'
+    assert run("record", "--history-file", hist, "--query", q, "--new-results", 0).returncode == 0
+    assert json.loads(hist.read_text(encoding="utf-8")) == {q: 1, "runs:" + q: 1}
+    assert run("record", "--history-file", hist, "--query", q, "--new-results", 0).returncode == 0
+    assert json.loads(hist.read_text(encoding="utf-8")) == {q: 2, "runs:" + q: 2}
+    assert run("record", "--history-file", hist, "--query", q, "--new-results", 4).returncode == 0
+    assert json.loads(hist.read_text(encoding="utf-8")) == {q: 0, "runs:" + q: 3}
+
+
+def test_record_rejects_bad_input(tmp_path):
+    hist = tmp_path / "h.json"
+    hist.write_text("[1]", encoding="utf-8")
+    assert run("record", "--history-file", hist, "--query", "q", "--new-results", 1).returncode == 1
+    hist.write_text("{}", encoding="utf-8")
+    assert run("record", "--history-file", hist, "--query", "q", "--new-results", -1).returncode == 1
+    assert run("record", "--history-file", hist, "--query", "q", "--new-results", "x").returncode != 0
+    assert json.loads(hist.read_text(encoding="utf-8")) == {}

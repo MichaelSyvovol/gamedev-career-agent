@@ -42,7 +42,7 @@ def test_pipe_escaped_in_cells():
     out = report.digest([{"id": "1", "company": "A|B", "title": "X | Y", "score": 90, "band": "priority"}])
     row = [l for l in out.splitlines() if l.startswith("| 1 ")][0]
     assert "A\\|B" in row and "X \\| Y" in row
-    assert row.replace("\\|", "").count("|") == 6
+    assert row.replace("\\|", "").count("|") == 8
 
 
 def test_unscored_rows_listed_separately():
@@ -54,3 +54,13 @@ def test_unscored_rows_listed_separately():
     table, _, rest = out.partition("## Needs verification")
     assert "Nada" not in table and "Scored" in table
     assert "Nada" in rest
+
+
+def test_digest_table_has_sources_and_published_columns():
+    rows = [{"id": "1", "company": "A", "title": "X", "score": 90, "band": "priority",
+             "sources": "djinni;dou", "published": "2026-11-30"},
+            {"id": "2", "company": "B", "title": "Y", "score": 85, "band": "prepare"}]
+    lines = [l for l in report.digest(rows).splitlines() if l.startswith("|")]
+    assert lines[0] == "| # | Score | Band | Company | Title | Sources | Published |"
+    assert lines[2].endswith("| djinni;dou | 2026-11-30 |")
+    assert lines[3].endswith("|  | date not stated |")

@@ -24,3 +24,13 @@ def test_doctor_fails_on_bad_manifest(tmp_path, capsys):
     code = doctor.main(["--data-dir", str(tmp_path / "d")], plugin_root=make_plugin(tmp_path, "{nope"))
     assert code == 1
     assert "FAIL" in capsys.readouterr().out
+
+
+def test_doctor_prints_utf8_even_when_console_encoding_is_narrow(tmp_path):
+    import os
+    import subprocess
+    script = Path(doctor.__file__)
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}
+    proc = subprocess.run([sys.executable, str(script), "--data-dir", str(tmp_path / "дані")],
+                          capture_output=True, env=env)
+    assert b"\xd0\xb4\xd0\xb0\xd0\xbd\xd1\x96" in proc.stdout, proc.stderr

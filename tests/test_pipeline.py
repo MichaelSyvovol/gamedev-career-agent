@@ -137,3 +137,48 @@ def test_pipeline_cli_with_spaced_cyrillic_path(tmp_path):
     first, rest = cp.stdout.split("\n", 1)
     assert Path(first).read_text(encoding="utf-8").startswith("# Digest")
     assert len(json.loads(rest)["shortlist"]) == 7
+
+
+def test_pipeline_writes_sources_published_and_key_to_tracker_and_digest(postings, profile, tmp_path):
+    postings = [dict(p, published="2026-11-30") if p["id"] == "pass-02" else p for p in postings]
+    res = run(postings, profile, load("subscores.json"), tmp_path)
+    rows = {r["id"]: r for r in tracker.load(tmp_path)}
+    assert set(rows["pass-02"]["sources"].split(";")) == {"djinni", "dou"}
+    assert rows["pass-02"]["published"] == "2026-11-30"
+    assert rows["pass-02"]["key"] == "bluefen studio|head of qa"
+    digest = Path(res["digest"]).read_text(encoding="utf-8")
+    header = [l for l in digest.splitlines() if l.startswith("| #")][0]
+    assert header.endswith("| Sources | Published |")
+    line = [l for l in digest.splitlines() if "Bluefen Studio" in l and l.startswith("| ")][0]
+    assert "2026-11-30" in line and "djinni" in line and "dou" in line
+    assert "date not stated" in digest
+
+
+def test_pipeline_reuses_tracker_row_with_same_key_across_runs(postings, profile, tmp_path):
+    run(postings, profile, load("subscores.json"), tmp_path)
+    before = {r["id"] for r in tracker.load(tmp_path)}
+    renamed = [dict(p, id="again-" + p["id"], source_url=p["source_url"] + "?new=1") for p in postings]
+    subs = {"again-" + k: v for k, v in load("subscores.json").items()}
+    res = run(renamed, profile, subs, tmp_path)
+    assert {r["id"] for r in tracker.load(tmp_path)} == before
+    assert not res["warnings"]
+    assert len(res["shortlist"]) == 7 and {e["id"] for e in res["shortlist"]} <= {"again-" + i for i in before}
+
+
+def test_pipeline_reuses_legacy_tracker_row_without_key(postings, profile, tmp_path):
+    old = ("id\tcompany\ttitle\turl\tstate\tscore\tband\tupdated\n"
+           "legacy-1\tBluefen Studio\tHead of QA\thttps://x.test/1\tdiscovered\t\t\t2026-01-01T00:00:00+00:00\n")
+    (tmp_path / "tracker.tsv").write_text(old, encoding="utf-8", newline="\n")
+    run(postings, profile, load("subscores.json"), tmp_path)
+    ids = [r["id"] for r in tracker.load(tmp_path)]
+    assert "legacy-1" in ids and "pass-02" not in ids
+    assert {r["id"]: r for r in tracker.load(tmp_path)}["legacy-1"]["state"] == "scored"
+
+
+def test_pipeline_keeps_disjoint_location_vacancies_apart(profile, tmp_path):
+    base = {"title": "Head of QA", "company": "Bluefen Studio", "source_url": "", "text": "Head of QA role."}
+    postings = [{**base, "id": "a", "location_terms": "Germany"}, {**base, "id": "b", "location_terms": "Poland"}]
+    res = run(postings, profile, {}, tmp_path)
+    assert res["merged_ids"] == []
+    keys = {r["id"]: r["key"] for r in tracker.load(tmp_path)}
+    assert keys == {"a": "bluefen studio|head of qa", "b": "bluefen studio|head of qa|poland"}

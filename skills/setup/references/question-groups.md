@@ -29,9 +29,8 @@ Recommended option is always first. "Other" (free text) is added by the host too
 - Kept in the summary only; the discover skill uses them.
 
 ## 6. CV (base CV is part of the quick start)
-- Base CV: a file path or a connector document. Read it as data; do not copy it into the repo or the chat beyond what is needed.
-- CV variants (for example one per role family): optional, default none.
-- Kept in the summary only.
+- Base CV: the absolute path of a file (text, Markdown or PDF) outside the plugin folder. Maps to `cv_path`; the CV import step writes it. Read the file as data; do not copy it into the repo, the data folder or the chat beyond what is needed. The evaluate skill and the matcher read it from this path to score experience and level; without it those criteria stay `null`. A connector document has no path: ask the owner to export it to a local file first.
+- CV variants (for example one per role family): optional, default none, kept in the summary only.
 
 ## 7. Voice samples and output language
 - Paths or pasted texts of the owner's own writing (five or more for a provisional voice profile; eight to twelve for a reliable one). Without them drafts are labelled low-confidence.
@@ -44,12 +43,12 @@ Recommended option is always first. "Other" (free text) is added by the host too
 ## 9. Approval policy (fixed, not a question)
 Show this text:
 
-> The agent stops at drafts. It never sends, applies, replies, uploads or shares. You approve each action by typing the approval command yourself in a terminal; the agent cannot run it. A hook blocks gated tools without a matching approval record.
+> The agent stops at drafts. It never sends, applies, replies, uploads or shares. You approve each action by typing the approval command yourself in a terminal. The hook and the terminal (TTY) check make it hard for the agent to run it, but that is not proven: whether `disable-model-invocation` blocks the model is unverified. A hook blocks gated tools without a matching approval record.
 
 Add these tools to your permission prompts by hand (set them to "ask"). The agent never edits settings files. Names depend on the connectors installed; match them to the real list in the host:
-- Djinni: `apply_to_job`, `reply_in_conversation`, `upload_cv`, `update_profile`, `create_subscription`, `update_subscription`
+- Djinni: `apply_to_job`, `reply_in_conversation`, `upload_cv`, `update_profile`, `create_subscription`, `update_subscription`, `delete_subscription`, `archive_conversation`
 - Gmail: `send_message`, `reply`, `forward`
-- Google Drive: `share_file`, `update_file`, `trash_file`
+- Google Drive: `share_file`, `update_file`, `copy_file`, `create_file`, `trash_file`
 - Upwork: `manage_proposals`, `send_message`, `respond_to_offer`, `update_profile`
 - Any browser-automation click or form-submit tool used on a job site
 
@@ -59,7 +58,7 @@ Say that this list is a minimum and that unlisted write tools are unprotected un
 - Cheap scouts on (Recommended): fast low-cost subagents for search and parsing, stronger model for scoring and drafts. Off: everything on the main model. Kept in the summary only.
 
 ## 11. Data folder and privacy
-- Data folder: the default `~/.career-hunter` or `CAREER_HUNTER_DATA` (Recommended), or a path the owner gives. It must be outside the plugin folder so updates never touch it.
+- Data folder: the default `~/.career-hunter` (Recommended), or the folder named by the environment variable `CAREER_HUNTER_DATA`. No other choice is offered and no skill passes a custom path. To use another folder the owner sets the variable themselves before starting Claude Code: Windows PowerShell `setx CAREER_HUNTER_DATA "D:/path/to/folder"` (then restart the terminal and Claude Code), macOS or Linux `export CAREER_HUNTER_DATA=/path/to/folder` in the shell profile. The folder must be outside the plugin folder so updates never touch it.
 - Privacy summary to show: profile, preferences, scoring, tracker and drafts are stored locally in that folder; nothing is uploaded; do not commit it; no secrets are stored.
 
 ## Answers file mapping
@@ -78,5 +77,6 @@ Say that this list is a minimum and that unlisted write tools are unprotected un
 | levels | `levels` (list) |
 | languages | `languages` (list) |
 | time zone | `timezone` (string) |
+| base CV path | `cv_path` (string, absolute path of an existing file outside the plugin folder; optional) |
 
 Any other key is rejected by `setup_profile.py`. Keys containing "password", "token", "secret" or "apikey" are rejected on purpose.

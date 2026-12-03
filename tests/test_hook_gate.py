@@ -22,6 +22,15 @@ NEW_GATED = (
     "mcp__claude_ai_Google_Calendar__update_event",
     "mcp__claude_ai_Google_Drive__share_file",
     "mcp__ide__executeCode",
+    "mcp__claude_ai_djinni__update_profile",
+    "mcp__claude_ai_djinni__create_subscription",
+    "mcp__claude_ai_djinni__update_subscription",
+    "mcp__claude_ai_djinni__delete_subscription",
+    "mcp__claude_ai_djinni__upload_cv",
+    "mcp__claude_ai_djinni__archive_conversation",
+    "mcp__claude_ai_Google_Drive__update_file",
+    "mcp__claude_ai_Google_Drive__copy_file",
+    "mcp__claude_ai_Google_Drive__create_file",
 )
 BROWSER_SUBMIT = (
     "mcp__plugin_playwright_playwright__browser_click",
@@ -33,12 +42,21 @@ BROWSER_SUBMIT = (
     "mcp__plugin_chrome-devtools-mcp_chrome-devtools__click",
     "mcp__plugin_chrome-devtools-mcp_chrome-devtools__fill_form",
     "mcp__plugin_chrome-devtools-mcp_chrome-devtools__press_key",
+    "mcp__plugin_playwright_playwright__browser_type",
+    "mcp__plugin_playwright_playwright__browser_select_option",
+    "mcp__plugin_playwright_playwright__browser_evaluate",
+    "mcp__plugin_playwright_playwright__browser_run_code_unsafe",
+    "mcp__plugin_chrome-devtools-mcp_chrome-devtools__evaluate_script",
+    "mcp__plugin_chrome-devtools-mcp_chrome-devtools__type_text",
+    "mcp__claude-in-chrome__computer",
+    "mcp__plugin_browser-use_browser-use__browser_exec",
 )
 BROWSER_READ = (
     "mcp__plugin_playwright_playwright__browser_snapshot",
     "mcp__plugin_playwright_playwright__browser_navigate",
     "mcp__claude-in-chrome__read_page",
     "mcp__plugin_chrome-devtools-mcp_chrome-devtools__take_snapshot",
+    "mcp__plugin_browser-use_browser-use__browser_screenshot",
 )
 
 
@@ -158,8 +176,10 @@ def test_hook_denies_bash_touching_approvals(data):
 def _protected_payloads(root, home, project):
     file_paths = (
         root / "scripts" / "hunter" / "pipeline.py", root / "hooks" / "hooks.json", root / "SCRIPTS" / "x.py",
-        home / ".claude" / "settings.json", home / ".claude-personal" / "CLAUDE.md",
-        home / ".claude-personal" / "hooks" / "h.py", project / ".claude" / "settings.json",
+        home / ".claude" / "settings.json", home / ".claude-personal" / "settings.local.json",
+        home / ".claude-personal" / "hooks" / "h.py",
+        home / ".claude-personal" / "plugins" / "cache" / "m" / "p" / "1" / "hooks" / "hooks.json",
+        project / ".claude" / "settings.json",
         project / ".claude" / "settings.local.json", project / ".claude" / "hooks" / "gate.py",
         project / "sub" / ".." / ".claude" / "settings.json")
     for tool in ("Write", "Edit", "MultiEdit", "NotebookEdit"):
@@ -176,7 +196,9 @@ def test_hook_denies_writes_to_plugin_settings_and_claude_dirs(data, tmp_path):
     extra = {"CLAUDE_PLUGIN_ROOT": str(root), "USERPROFILE": str(home), "HOME": str(home)}
     for payload in _protected_payloads(root, home, project):
         assert decision(run_hook(data, payload, extra_env=extra)) == "deny", payload
-    ok = (project / "notes.md", project / ".claude" / "skills" / "s" / "SKILL.md", tmp_path / "plugin2" / "a.py")
+    ok = (project / "notes.md", project / ".claude" / "skills" / "s" / "SKILL.md", tmp_path / "plugin2" / "a.py",
+          home / ".claude-personal" / "projects" / "D--work" / "memory" / "note.md",
+          home / ".claude-personal" / "CLAUDE.md", data / "pending" / "1.json", data / "setup-answers.json")
     for p in ok:
         out = run_hook(data, {"tool_name": "Write", "tool_input": {"file_path": str(p)}}, extra_env=extra)
         assert decision(out) == "allow", p
@@ -194,7 +216,7 @@ def test_hook_denies_bash_naming_protected_paths(data, tmp_path):
     rootp = str(root).replace("\\", "/")
     commands = (
         "echo {} > .claude/settings.json", "sed -i s/a/b/ .claude/settings.local.json",
-        "cp x .claude/hooks/gate.py", "rm -rf ~/.claude/", "cat ~/.claude-personal/settings.json",
+        "cp x .claude/hooks/gate.py", "rm -rf ~/.claude/settings.json", "tee ~/.claude-personal/settings.json",
         f"echo x > {rootp}/scripts/hook_gate.py", f"echo x >> {rootp}/hooks/hooks.json",
         f"echo x > {rootp}/scripts/hunter/pipeline.py", 'echo x > "$CLAUDE_PLUGIN_ROOT/scripts/doctor.py"',
         f"Set-Content {str(home)}\\.claude\\settings.json x",
@@ -205,6 +227,19 @@ def test_hook_denies_bash_naming_protected_paths(data, tmp_path):
             assert decision(out) == "deny", command
     benign = f"python {rootp}/scripts/doctor.py"
     assert decision(run_hook(data, {"tool_name": "Bash", "tool_input": {"command": benign}}, extra_env=extra)) == "allow"
+    for command in ("cat ~/.claude-personal/settings.json", "ls ~/.claude-personal", "ls ~/.claude-personal/projects",
+                    "echo note > ~/.claude-personal/projects/D--work/memory/n.md",
+                    f"Get-ChildItem {str(home)}\\.claude-personal"):
+        for tool in ("Bash", "PowerShell"):
+            out = run_hook(data, {"tool_name": tool, "tool_input": {"command": command}}, extra_env=extra)
+            assert decision(out) == "allow", command
+
+
+def test_hook_denies_bash_writing_gate_files(data):
+    for command in ("echo x > ~/.career-hunter/gate-log.jsonl", "rm gate-log.jsonl", "Set-Content gate-log.jsonl x"):
+        assert decision(run_hook(data, {"tool_name": "Bash", "tool_input": {"command": command}})) == "deny", command
+    out = run_hook(data, {"tool_name": "Write", "tool_input": {"file_path": str(data / "gate-log.jsonl")}})
+    assert decision(out) == "deny"
 
 
 def test_hook_malformed_json_denies_gated(data):
@@ -247,7 +282,128 @@ def test_hook_gates_outbound_named_mcp_tools_and_env_extension(data):
 def test_hooks_json_wires_gate():
     cfg = json.loads((HOOK.parent.parent / "hooks" / "hooks.json").read_text(encoding="utf-8"))
     entry = cfg["hooks"]["PreToolUse"][0]
-    assert entry["matcher"] == "*"
+    assert entry["matcher"] == "mcp__.*|Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell"
     command = entry["hooks"][0]["command"]
     assert command.startswith("python ") and "${CLAUDE_PLUGIN_ROOT}/scripts/hook_gate.py" in command
     assert command.endswith("|| (exit 2)")
+
+
+@pytest.fixture
+def installed(tmp_path):
+    home = tmp_path / "home"
+    root = home / ".claude-personal" / "plugins" / "cache" / "local" / "career-hunter" / "0.1.0"
+    (root / "scripts").mkdir(parents=True)
+    extra = {"CLAUDE_PLUGIN_ROOT": str(root), "USERPROFILE": str(home), "HOME": str(home)}
+    return root, extra
+
+
+def _cmd(root, name, args="", prefix="python", sep="/"):
+    path = str(root / "scripts" / f"{name}.py").replace("\\", sep)
+    return f'{prefix} "{path}"' + (f" {args}" if args else "")
+
+
+@pytest.mark.parametrize("name", ["pipeline", "tracker", "queries", "plaintext", "setup_profile", "doctor"])
+@pytest.mark.parametrize("tool", ["Bash", "PowerShell"])
+@pytest.mark.parametrize("prefix", ["python", "python3", "py -3"])
+def test_hook_allows_own_script_from_installed_cache(data, installed, name, tool, prefix):
+    root, extra = installed
+    for sep in ("/", "\\"):
+        command = _cmd(root, name, '--data-dir "C:/x y/data" --note "some text"', prefix, sep)
+        assert decision(run_hook(data, {"tool_name": tool, "tool_input": {"command": command}}, extra_env=extra)) == "allow", command
+    assert decision(run_hook(data, {"tool_name": tool, "tool_input": {"command": _cmd(root, name)}}, extra_env=extra)) == "allow"
+
+
+@pytest.mark.parametrize("tail", [
+    "; python -c \"print(1)\"", " && python -c x", " | sh", " & calc", " `whoami`", " $(whoami)", " > out.txt",
+    " < in.txt", "\npython -c x", "\r\nrm x", " --note \"$(id)\"", " (Remove-Item x)", " ;python -c x", "&python -c x"])
+def test_own_script_matcher_rejects_chained_or_forged_commands(installed, tail):
+    import hook_gate
+    root, extra = installed
+    assert hook_gate._is_own_script(_cmd(root, "doctor", "--data-dir x"), extra)
+    assert not hook_gate._is_own_script(_cmd(root, "doctor") + tail, extra)
+    assert not hook_gate._is_own_script(_cmd(root, "doctor", "--data-dir x") + tail, extra)
+
+
+def test_own_script_matcher_is_exact(installed, tmp_path):
+    import hook_gate
+    root, extra = installed
+    rootp = str(root).replace("\\", "/")
+    other = rootp.replace("career-hunter", "evil")
+    for command in (
+            _cmd(root, "approve", "--tool t --input-file f"), _cmd(root, "hook_gate"), _cmd(root, "nope"),
+            f'python "{other}/scripts/doctor.py"', f'python "{rootp}/scripts/../scripts/doctor.py"',
+            f'python "{rootp}/scripts/sub/doctor.py"', f'python "{rootp}/scripts/doctor.py.bak"',
+            f'python "{rootp}/scripts/doctor.pyc"', f'python -c "print(1)" "{rootp}/scripts/doctor.py"',
+            f'python -u "{rootp}/scripts/doctor.py"', f'cd x && python "{rootp}/scripts/doctor.py"',
+            f'echo python "{rootp}/scripts/doctor.py"', f'python "{rootp}/scripts/doctor.py"x',
+            f'python"{rootp}/scripts/doctor.py"', f'pythonw "{rootp}/scripts/doctor.py"',
+            f'py -2 "{rootp}/scripts/doctor.py"', f'sudo python "{rootp}/scripts/doctor.py"',
+            f'python "{rootp}/scripts/doctor.py" --data-dir ~/.career-hunter/approvals', "", "python", 5):
+        assert not hook_gate._is_own_script(command, extra), command
+
+
+def test_hook_forged_command_chained_after_allowed_script_is_denied(data, installed):
+    root, extra = installed
+    for tool in ("Bash", "PowerShell"):
+        for command in (_cmd(root, "doctor") + '; python -c "print(1)"', _cmd(root, "doctor") + " && python -c x",
+                        _cmd(root, "doctor", "--data-dir x; python -c x"), _cmd(root, "doctor") + "\nrm hooks.json"):
+            out = run_hook(data, {"tool_name": tool, "tool_input": {"command": command}}, extra_env=extra)
+            assert decision(out) == "deny", command
+
+
+def test_hook_other_commands_naming_installed_root_keep_old_checks(data, installed):
+    root, extra = installed
+    rootp = str(root).replace("\\", "/")
+    cases = {f"cat {rootp}/scripts/hook_gate.py": "deny", f"cp x {rootp}/scripts/doctor.py": "deny",
+             f'echo x > "{rootp}/scripts/tracker.py"': "deny", f"ls {rootp}": "allow"}
+    for command, expected in cases.items():
+        out = run_hook(data, {"tool_name": "Bash", "tool_input": {"command": command}}, extra_env=extra)
+        assert decision(out) == expected, command
+
+
+def _log(data):
+    path = data / "gate-log.jsonl"
+    return [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+
+def test_gate_log_records_every_gated_decision_without_content(data, installed):
+    from datetime import datetime
+    from hunter.approval import action_hash
+    secret = {"job_id": "123", "cover_letter": "SECRET-LETTER-TEXT", "cv_id": 5}
+    assert decision(run_hook(data, {"tool_name": APPLY, "tool_input": secret})) == "deny"
+    write_record(data, APPLY, *action_from_tool_input(secret), fields=secret)
+    assert decision(run_hook(data, {"tool_name": APPLY, "tool_input": secret})) == "ask"
+    browser = "mcp__playwright__browser_click"
+    assert decision(run_hook(data, {"tool_name": browser, "tool_input": {"ref": "e1"}})) == "ask"
+    assert decision(run_hook(data, {"tool_name": "Write", "tool_input": {"file_path": str(data / "approvals" / "x")}})) == "deny"
+    root, extra = installed
+    assert decision(run_hook(data, {"tool_name": "Bash", "tool_input": {"command": _cmd(root, "doctor")}}, extra_env=extra)) == "allow"
+    assert decision(run_hook(data, {"tool_name": "Read", "tool_input": {}})) == "allow"
+    entries = _log(data)
+    assert [(e["tool"], e["decision"]) for e in entries] == [
+        (APPLY, "deny"), (APPLY, "ask"), (browser, "ask"), ("Write", "deny"), ("Bash", "allow")]
+    for e in entries:
+        assert set(e) == {"ts", "tool", "decision", "hash", "reason"}
+        assert len(e["hash"]) == 64 and e["reason"]
+        datetime.fromisoformat(e["ts"])
+    assert entries[0]["hash"] == entries[1]["hash"] == action_hash(APPLY, *action_from_tool_input(secret), fields=secret)
+    assert "SECRET-LETTER-TEXT" not in (data / "gate-log.jsonl").read_text(encoding="utf-8")
+
+
+def test_gate_log_failure_does_not_change_decision(data):
+    (data / "gate-log.jsonl").mkdir()
+    assert decision(run_hook(data, {"tool_name": APPLY, "tool_input": APPLY_INPUT})) == "deny"
+    write_record(data, APPLY, *action_from_tool_input(APPLY_INPUT), fields=APPLY_INPUT)
+    assert decision(run_hook(data, {"tool_name": APPLY, "tool_input": APPLY_INPUT})) == "ask"
+
+
+def test_gate_log_malformed_input_is_logged_as_deny(data):
+    assert decision(run_hook(data, None, raw=b"{not json")) == "deny"
+    entry = _log(data)[0]
+    assert entry["decision"] == "deny" and len(entry["hash"]) == 64
+
+
+@pytest.mark.parametrize("tool", [
+    "mcp__claude-in-chrome__javascript_tool", "mcp__plugin_browser-use_browser-use__browser_exec"])
+def test_hook_browser_script_tools_ask(data, tool):
+    assert decision(run_hook(data, {"tool_name": tool, "tool_input": {}})) == "ask"

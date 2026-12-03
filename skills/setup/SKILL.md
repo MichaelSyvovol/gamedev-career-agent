@@ -26,7 +26,7 @@ Tell the owner which mode is in use, in one line.
 - Plain text: no such tool. Ask numbered lists ("1. ... 2. ..."), recommended first, and accept a number or free text. One group per message.
 - Non-interactive: no owner to ask (headless run, or the owner passed a config file path). Read answers from that JSON file, ask nothing, and report every missing required value as a failure.
 
-Then find the data folder: `CAREER_HUNTER_DATA` or `~/.career-hunter`. If `profile.json` already exists, ask whether to change one group, re-run everything, or stop. Re-run of one group keeps the other saved answers.
+Then find the data folder: `CAREER_HUNTER_DATA` or `~/.career-hunter`. These are the only two choices; the scripts resolve it themselves and no skill passes a path for it. If `profile.json` already exists, ask whether to change one group, re-run everything, or stop. Re-run of one group keeps the other saved answers.
 
 ## Step 1: pick the scope
 
@@ -46,17 +46,17 @@ Group 9 is not a question. Show the approval policy as fixed (it cannot be chang
 
 ## Step 3: write the answers file
 
-Write `setup-answers.json` inside the data folder (create the folder if missing). Keys accepted by the script, and only these: `country`, `authorized_regions`, `relocation`, `min_salary_usd_month`, `excluded_companies`, `critical_requirements`, `skills`, `target_roles`, `work_modes`, `levels`, `languages`, `timezone`. `country` is required. Convert currency to USD per month and say that the conversion is the owner's to check. Answers that have no key (sources, voice, volume, model choice, CV path) are kept in your summary and passed to the later skills; do not add unknown keys, the script rejects them.
+Write `setup-answers.json` inside the data folder (create the folder if missing). Keys accepted by the script, and only these: `country`, `authorized_regions`, `relocation`, `min_salary_usd_month`, `excluded_companies`, `critical_requirements`, `skills`, `target_roles`, `work_modes`, `levels`, `languages`, `timezone`, `cv_path`. `country` is required. Convert currency to USD per month and say that the conversion is the owner's to check. `cv_path` is the absolute path of the owner's base CV file: it must exist and lie outside the plugin folder, it is stored only in `profile.json` in the data folder, and the CV is never copied anywhere. Answers that have no key (sources, voice, volume, model choice) are kept in your summary and passed to the later skills; do not add unknown keys, the script rejects them.
 
 ## Step 4: summary, then confirm
 
-1. Run `python "${CLAUDE_PLUGIN_ROOT}/scripts/setup_profile.py" --answers <answers-file> --data-dir <data-folder>` without `--confirm`. It prints the summary and exits 2 (writes nothing). Exit 1 means rejected answers: fix them and rerun.
+1. Run `python "${CLAUDE_PLUGIN_ROOT}/scripts/setup_profile.py" --answers <answers-file>` without `--confirm`. It prints the summary and exits 2 (writes nothing). Exit 1 means rejected answers: fix them and rerun.
 2. Show the owner the printed summary, plus the unset items and the answers that have no key. Ask for an explicit yes.
 3. Only a clear yes (for example "yes", "confirm", "так") allows the next command. Silence, "ok maybe", or a changed answer means: apply the change, show the summary again, ask again. Never run `--confirm` on your own initiative or on a yes given to an earlier summary.
 4. Run the same command with `--confirm`.
 
 ## Step 5: validate
 
-Run `python "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.py" --data-dir <data-folder>` and show its result as it is. Failures go to the owner with the doctor's own message. Do not claim setup is complete if doctor failed or was not run; say "unverified".
+Run `python "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.py"` and show its result as it is. Failures go to the owner with the doctor's own message. Do not claim setup is complete if doctor failed or was not run; say "unverified".
 
 End with: what was written, what is unset, which groups are still open and when they will be asked, and that the next step is the discover skill. Remind the owner that nothing is ever sent or applied for by the agent; they run the approval command themselves.

@@ -5,3 +5,4 @@ __pycache__/
 .venv/
 .career-hunter/
 data/
+evals/results/

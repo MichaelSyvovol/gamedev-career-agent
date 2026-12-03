@@ -60,3 +60,13 @@ def test_save_load_profile_cyrillic_path(tmp_path):
     p.target_roles = ["Геймплей програміст"]
     save_profile(root, p)
     assert load_profile(root) == p
+
+
+def test_profile_cv_path_optional_and_roundtrips():
+    assert make_profile().cv_path is None
+    p = make_profile()
+    p.cv_path = "C:/private/cv.md"
+    assert Profile.from_dict(p.to_dict()) == p
+    legacy = make_profile().to_dict()
+    del legacy["cv_path"]
+    assert Profile.from_dict(legacy).cv_path is None

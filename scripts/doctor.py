@@ -55,6 +55,7 @@ def main(argv=None, plugin_root=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-dir", type=Path)
     args = ap.parse_args(argv)
+    sys.stdout.reconfigure(encoding="utf-8")
     root = plugin_root or ROOT
     data_dir = args.data_dir or resolve_data_dir()
     results = [check_python(), check_interpreter(), check_data_dir(data_dir),

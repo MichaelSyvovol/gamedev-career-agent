@@ -1,4 +1,4 @@
-from hunter.dedupe import dedupe, normalize_company, normalize_url
+from hunter.dedupe import dedupe, dedupe_key, keys_for, normalize_company, normalize_url
 from hunter.models import Opportunity
 
 
@@ -28,11 +28,41 @@ def test_dedupe_merges_across_hosts():
     assert len(out) == 1 and out[0].sources == ["djinni", "dou"]
 
 
-def test_dedupe_keeps_different_locations():
+def test_dedupe_keeps_disjoint_locations():
     a = opp()
+    a.location_terms = "Germany"
     b = opp()
     b.location_terms = "Poland"
     assert len(dedupe([a, b])) == 2
+
+
+def test_dedupe_merges_when_one_location_is_empty_or_tokens_overlap():
+    a, b, c = opp(sources=["a"]), opp(sources=["b"]), opp(sources=["c"])
+    b.location_terms = "Poland"
+    assert len(dedupe([a, b])) == 1
+    a.location_terms, c.location_terms = "Remote, Poland", "poland (remote)"
+    out = dedupe([a, c])
+    assert len(out) == 1 and out[0].sources == ["a", "c"]
+
+
+def test_dedupe_merged_record_keeps_all_distinct_locations():
+    a, b, c = opp(sources=["a"]), opp(sources=["b"]), opp(sources=["c"])
+    a.location_terms, b.location_terms, c.location_terms = "Remote, EU", "Poland, EU", "remote,  eu"
+    out = dedupe([a, b, c])
+    assert len(out) == 1
+    assert out[0].location_terms.split("; ") == ["Remote, EU", "Poland, EU"]
+
+
+def test_dedupe_key_is_company_and_title_only():
+    a, b = opp(company="Acme Games Ltd."), opp(company="ACME games")
+    a.location_terms = "Poland"
+    assert dedupe_key(a) == dedupe_key(b) == "acme games|unity developer"
+
+
+def test_keys_for_adds_location_only_for_second_disjoint_vacancy():
+    a, b, c = opp(), opp(), opp(title="Other")
+    a.location_terms, b.location_terms = "Germany", "Poland"
+    assert keys_for([a, b, c]) == ["acme|unity developer", "acme|unity developer|poland", "acme|other"]
 
 
 def test_dedupe_keeps_different_titles():
@@ -83,3 +113,11 @@ def test_normalize_company_keeps_coop_strips_trailing_suffix():
     assert normalize_company("Green Co-op") == "green co op"
     assert normalize_company("Acme Co.") == "acme"
     assert normalize_company("Acme Games Inc") == "acme games"
+
+
+def test_generic_remote_word_does_not_merge_different_countries():
+    from hunter.models import Opportunity
+    from hunter.dedupe import dedupe
+    a = Opportunity(id="a", title="QA Lead", company="Northwind", source_url="https://a.example/1", location_terms="Remote, Poland")
+    b = Opportunity(id="b", title="QA Lead", company="Northwind", source_url="https://b.example/2", location_terms="Remote, Germany")
+    assert len(dedupe([a, b])) == 2

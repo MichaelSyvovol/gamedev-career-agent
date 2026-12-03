@@ -1,0 +1,5 @@
+{
+  "weights": {"technical": 25, "level": 20, "experience": 20, "domain": 10, "ai": 10, "geography": 10, "salary": 5},
+  "min_known_share": 0.7,
+  "bands": {"priority": 90, "prepare": 80, "check": 70, "reserve": 60, "reject": 0}
+}

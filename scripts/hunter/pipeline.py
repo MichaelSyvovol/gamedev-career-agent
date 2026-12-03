@@ -3,13 +3,14 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
+from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Mapping
 
 from . import report, tracker
 from .datadir import ensure_layout
-from .dedupe import dedupe
+from .dedupe import dedupe, dedupe_key, keys_for
 from .filters import apply_filters
 from .models import Opportunity, Profile
 from .plaintext import html_to_text
@@ -59,9 +60,10 @@ def _scoring_config(data_dir: Path) -> tuple[Mapping[str, float], float]:
     return cfg.get("weights", DEFAULT_WEIGHTS), cfg.get("min_known_share", 0.70)
 
 
-def _track(data_dir: Path, o: Opportunity, state: str, warnings: list[str], **kw) -> None:
+def _track(data_dir: Path, o: Opportunity, state: str, warnings: list[str], ctx: dict, **kw) -> None:
+    key = ctx["keys"][o.id]
     try:
-        tracker.upsert(data_dir, o, state, **kw)
+        tracker.upsert(data_dir, replace(o, id=ctx["rows"].get(key, o.id)), state, key=key, **kw)
     except ValueError as e:
         warnings.append(str(e))
 
@@ -78,6 +80,9 @@ def run(postings: list[dict], profile: Profile, subscores: Mapping[str, Mapping[
         o, bad = _normalise(raw, i)
         opps.append(o) if o else verify.append(bad)
     unique = dedupe(opps)
+    ctx = {"keys": dict(zip((o.id for o in unique), keys_for(unique))),
+           "rows": {r["key"] or dedupe_key(Opportunity(id=r["id"], title=r["title"], company=r["company"],
+                                                       source_url=r["url"])): r["id"] for r in tracker.load(data_dir)}}
     kept = {o.id for o in unique}
     merged_ids = sorted({o.id for o in opps} - kept)
     counts = Counter(s or "(unlabelled)" for o in opps for s in (o.sources or [""]))
@@ -94,15 +99,15 @@ def run(postings: list[dict], profile: Profile, subscores: Mapping[str, Mapping[
         if res is None:
             e = _entry(o.id, o.company, o.title, "verify", err, **base)
             verify.append(e)
-            _track(data_dir, o, "discovered", warnings, note="filter_error")
+            _track(data_dir, o, "discovered", warnings, ctx, note="filter_error")
         elif res.verdict == "skip":
             e = _entry(o.id, o.company, o.title, "skip", [{"rule": r.rule, "quote": r.quote} for r in res.reasons], **base)
             skipped.append(e)
-            _track(data_dir, o, "filtered-out", warnings, note=", ".join(r.rule for r in res.reasons))
+            _track(data_dir, o, "filtered-out", warnings, ctx, note=", ".join(r.rule for r in res.reasons))
         elif res.verdict == "verify":
             e = _entry(o.id, o.company, o.title, "verify", [{"rule": r.rule, "quote": r.quote} for r in res.reasons], **base)
             verify.append(e)
-            _track(data_dir, o, "discovered", warnings, note=", ".join(r.rule for r in res.reasons))
+            _track(data_dir, o, "discovered", warnings, ctx, note=", ".join(r.rule for r in res.reasons))
         else:
             try:
                 sc = score(subscores.get(o.id) or {}, weights, min_share)
@@ -111,7 +116,7 @@ def run(postings: list[dict], profile: Profile, subscores: Mapping[str, Mapping[
             if sc is None or sc.total is None:
                 e = _entry(o.id, o.company, o.title, "pass", err if sc is None else _reasons(("no_subscores", "")), **base)
                 verify.append(e)
-                _track(data_dir, o, "discovered", warnings, note=e["reasons"][0]["rule"])
+                _track(data_dir, o, "discovered", warnings, ctx, note=e["reasons"][0]["rule"])
                 continue
             e = _entry(o.id, o.company, o.title, "pass", [], score=sc.total, band=sc.band,
                        known_share=round(sc.known_share, 2), **base)
@@ -123,8 +128,8 @@ def run(postings: list[dict], profile: Profile, subscores: Mapping[str, Mapping[
             else:
                 below.append(e)
             rows.append({"id": o.id, "company": o.company, "title": o.title, "score": sc.total,
-                         "band": sc.band, "reason": e["reason"] or f"known share {sc.known_share:.0%}"})
-            _track(data_dir, o, "scored", warnings, score=sc.total, band=sc.band, note=sc.queue)
+                         "sources": ";".join(o.sources), "published": o.published or "", "band": sc.band, "reason": e["reason"] or f"known share {sc.known_share:.0%}"})
+            _track(data_dir, o, "scored", warnings, ctx, score=sc.total, band=sc.band, note=sc.queue)
 
     shortlist.sort(key=lambda e: e["score"], reverse=True)
     cov = report.coverage(sources_read, failed_sources or [], skipped_sources or [])

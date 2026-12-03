@@ -8,10 +8,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from hunter.datadir import ensure_layout, resolve_data_dir, save_profile  # noqa: E402
 from hunter.models import Profile  # noqa: E402
-from hunter.scoring import DEFAULT_WEIGHTS  # noqa: E402
 
+ROOT = Path(__file__).resolve().parent.parent
+PRESET_SCORING = ROOT / "presets" / "gamedev" / "scoring.json"
 LISTS = ("authorized_regions", "excluded_companies", "critical_requirements", "skills", "target_roles")
-PROFILE_KEYS = ("country", *LISTS, "relocation", "min_salary_usd_month")
+PROFILE_KEYS = ("country", *LISTS, "relocation", "min_salary_usd_month", "cv_path")
 PREF_LISTS = ("work_modes", "levels", "languages")
 PREF_KEYS = (*PREF_LISTS, "timezone")
 SECRET = re.compile(r"password|token|secret|apikey", re.I)
@@ -25,6 +26,15 @@ def _keys(obj):
     elif isinstance(obj, list):
         for v in obj:
             yield from _keys(v)
+
+
+def _cv_errors(v) -> list[str]:
+    if not (isinstance(v, str) and v.strip()):
+        return ["cv_path must be a non-empty string"]
+    path = Path(v).expanduser().resolve()
+    if path.is_relative_to(ROOT):
+        return ["cv_path must be outside the plugin folder (the CV stays private)"]
+    return [] if path.is_file() else [f"cv_path is not a file: {v}"]
 
 
 def validate(a) -> list[str]:
@@ -46,6 +56,8 @@ def validate(a) -> list[str]:
         errs.append("min_salary_usd_month must be a non-negative integer or null")
     if "timezone" in a and not isinstance(a["timezone"], str):
         errs.append("timezone must be a string")
+    if "cv_path" in a:
+        errs += _cv_errors(a["cv_path"])
     return errs
 
 
@@ -67,7 +79,7 @@ def main(argv=None) -> int:
         return 1
     profile = {"country": answers["country"], "authorized_regions": [], "relocation": False,
                "min_salary_usd_month": None, "excluded_companies": [], "critical_requirements": [],
-               "skills": [], "target_roles": [],
+               "skills": [], "target_roles": [], "cv_path": None,
                **{k: answers[k] for k in PROFILE_KEYS if k in answers}}
     prefs = {k: answers[k] for k in PREF_KEYS if k in answers}
     for k in PROFILE_KEYS + PREF_KEYS:
@@ -81,8 +93,10 @@ def main(argv=None) -> int:
     ensure_layout(root)
     save_profile(root, Profile.from_dict(profile))
     (root / "preferences.json").write_text(json.dumps(prefs, ensure_ascii=False, indent=2), encoding="utf-8")
+    preset = json.loads(PRESET_SCORING.read_text(encoding="utf-8"))
     (root / "scoring.json").write_text(
-        json.dumps({"weights": DEFAULT_WEIGHTS, "min_known_share": 0.70}, indent=2), encoding="utf-8")
+        json.dumps({"weights": preset["weights"], "min_known_share": preset["min_known_share"]}, indent=2),
+        encoding="utf-8")
     print(f"Written to {root}")
     return 0
 

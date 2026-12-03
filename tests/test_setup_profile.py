@@ -60,3 +60,31 @@ def test_setup_rejects_bad_answers(tmp_path):
         cp, data = setup(tmp_path, bad, "--confirm")
         assert cp.returncode == 1, bad
         assert not data.exists() or not list(data.iterdir())
+
+
+def test_setup_accepts_cv_path_and_stores_it_in_profile_only(tmp_path):
+    cv = tmp_path / "private" / "cv.md"
+    cv.parent.mkdir()
+    cv.write_text("invented cv", encoding="utf-8")
+    cp, data = setup(tmp_path, {**ANSWERS, "cv_path": str(cv)}, "--confirm")
+    assert cp.returncode == 0, cp.stderr
+    assert json.loads((data / "profile.json").read_text(encoding="utf-8"))["cv_path"] == str(cv)
+    assert not (data / "cv.md").exists() and "cv_path" not in (data / "preferences.json").read_text(encoding="utf-8")
+
+
+def test_setup_cv_path_unset_by_default_and_must_be_a_file_outside_the_repo(tmp_path):
+    cp, data = setup(tmp_path, ANSWERS, "--confirm")
+    assert json.loads((data / "profile.json").read_text(encoding="utf-8"))["cv_path"] is None
+    repo_file = Path(SCRIPT).resolve().parent.parent / "README.md"
+    for bad in (str(tmp_path / "missing.md"), str(repo_file), "", 5, str(tmp_path)):
+        cp, _ = setup(tmp_path, {**ANSWERS, "cv_path": bad})
+        assert cp.returncode == 1, bad
+
+
+def test_setup_scoring_comes_from_the_gamedev_preset(tmp_path):
+    preset = json.loads((SCRIPT.parent.parent / "presets" / "gamedev" / "scoring.json").read_text(encoding="utf-8"))
+    assert preset["weights"] == DEFAULT_WEIGHTS and preset["min_known_share"] == 0.7
+    assert preset["bands"] == {"priority": 90, "prepare": 80, "check": 70, "reserve": 60, "reject": 0}
+    cp, data = setup(tmp_path, ANSWERS, "--confirm")
+    written = json.loads((data / "scoring.json").read_text(encoding="utf-8"))
+    assert written == {"weights": preset["weights"], "min_known_share": preset["min_known_share"]}

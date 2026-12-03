@@ -41,8 +41,9 @@ def digest(rows: list[dict], top_n: int = 10, sources_read: list[dict] | None = 
                     key=_score, reverse=True)
     out = ["# Digest", ""]
     if ranked:
-        out += ["| # | Score | Band | Company | Title |", "|---|---|---|---|---|"]
-        out += [f"| {i} | {r.get('score', '')} | {_cell(r.get('band', ''))} | {_cell(r.get('company', ''))} | {_cell(r.get('title', ''))} |"
+        out += ["| # | Score | Band | Company | Title | Sources | Published |", "|---|---|---|---|---|---|---|"]
+        out += [f"| {i} | {r.get('score', '')} | {_cell(r.get('band', ''))} | {_cell(r.get('company', ''))} | {_cell(r.get('title', ''))} | "
+                f"{_cell(r.get('sources', ''))} | {_cell(r.get('published') or 'date not stated')} |"
                 for i, r in enumerate(ranked[:top_n], 1)]
     elif sources_read:
         out.append("No candidates above the reserve band in the sources read (see coverage).")
