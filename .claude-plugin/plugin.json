@@ -1,0 +1,6 @@
+{
+  "name": "career-hunter",
+  "description": "Finds, filters and scores game-development job opportunities from owner-supplied sources. Never submits anything.",
+  "license": "MIT",
+  "author": {"name": "Michael Syvovol"}
+}

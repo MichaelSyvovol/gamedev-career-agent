@@ -1,0 +1,68 @@
+import argparse
+import json
+import shutil
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from hunter.datadir import ensure_layout, resolve_data_dir  # noqa: E402
+
+
+def check_python():
+    ok = sys.version_info >= (3, 10)
+    return ok, f"Python {sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro} (need >= 3.10)"
+
+
+def check_interpreter():
+    found = [n for n in ("python", "python3", "py") if shutil.which(n)]
+    return bool(found), f"interpreter on PATH: {', '.join(found) or 'none of python/python3/py'}"
+
+
+def check_data_dir(data_dir):
+    try:
+        ensure_layout(data_dir)
+        probe = data_dir / ".doctor-probe"
+        probe.write_text("x", encoding="utf-8")
+        probe.unlink()
+        return True, f"data dir writable: {data_dir}"
+    except OSError as e:
+        return False, f"data dir not writable: {data_dir} ({e})"
+
+
+def check_manifest(root):
+    path = root / ".claude-plugin" / "plugin.json"
+    try:
+        name = json.loads(path.read_text(encoding="utf-8")).get("name")
+    except (OSError, ValueError, AttributeError) as e:
+        return False, f"plugin manifest unreadable: {path} ({e})"
+    return name == "career-hunter", f"plugin manifest name={name!r}"
+
+
+def check_hooks(root):
+    path = root / "hooks" / "hooks.json"
+    if not path.exists():
+        return True, "hooks file absent (not created yet)"
+    try:
+        json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return False, f"hooks file invalid: {path} ({e})"
+    return True, "hooks file valid JSON"
+
+
+def main(argv=None, plugin_root=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data-dir", type=Path)
+    args = ap.parse_args(argv)
+    root = plugin_root or ROOT
+    data_dir = args.data_dir or resolve_data_dir()
+    results = [check_python(), check_interpreter(), check_data_dir(data_dir),
+               check_manifest(root), check_hooks(root)]
+    for ok, msg in results:
+        print(f"{'OK' if ok else 'FAIL'} {msg}")
+    return 0 if all(ok for ok, _ in results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
