@@ -1,0 +1,7 @@
+{
+  "sources": [
+    {"category": "ats", "examples": ["Greenhouse", "Lever", "Ashby", "Workable"]},
+    {"category": "ukrainian_boards", "examples": ["DOU", "Djinni"]},
+    {"category": "game_boards", "examples": ["Work With Indies", "GamesIndustry.biz Jobs", "Hitmarker"]}
+  ]
+}

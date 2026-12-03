@@ -1,0 +1,43 @@
+from hunter.dedupe import dedupe, normalize_company, normalize_url
+from hunter.models import Opportunity
+
+
+def opp(title="Unity Developer", company="Acme", url="https://acme.com/jobs/1", text="", sources=None):
+    return Opportunity(id="x", title=title, company=company, source_url=url, text=text, sources=sources or [])
+
+
+def test_normalize_url_variants_equal():
+    a = normalize_url("http://www.Example.com/jobs/1/?utm_source=x&ref=y&gclid=z#top")
+    b = normalize_url("https://example.com/jobs/1")
+    assert a == b == "https://example.com/jobs/1"
+
+
+def test_dedupe_merges_same_vacancy_two_sources():
+    a = opp(text="short", sources=["djinni"])
+    b = opp(url="http://www.acme.com/jobs/2", text="a much longer text", sources=["dou"])
+    out = dedupe([a, b])
+    assert len(out) == 1
+    assert out[0].text == "a much longer text"
+    assert out[0].sources == ["djinni", "dou"]
+
+
+def test_dedupe_keeps_different_titles():
+    assert len(dedupe([opp(title="Unity Developer"), opp(title="Game Designer")])) == 2
+
+
+def test_dedupe_same_title_different_company():
+    assert len(dedupe([opp(company="Acme"), opp(company="Other")])) == 2
+
+
+def test_dedupe_empty_list():
+    assert dedupe([]) == []
+
+
+def test_dedupe_idempotent():
+    items = [opp(sources=["a"]), opp(text="longer", sources=["b"]), opp(title="Other")]
+    once = dedupe(items)
+    assert [o.to_dict() for o in dedupe(once)] == [o.to_dict() for o in once]
+
+
+def test_normalize_company_ltd_suffix_and_case():
+    assert normalize_company("Acme Games Ltd.") == normalize_company("ACME games")

@@ -1,0 +1,12 @@
+{
+  "target": [
+    "AI Automation Lead", "Agentic AI Engineer", "AI Engineering Lead", "Head of QA",
+    "Quality Engineering Manager", "QA Automation Lead", "Engineering Productivity Lead",
+    "Developer Experience Lead", "AI Enablement Lead", "Test Automation Architect",
+    "Staff SDET", "Principal QA Engineer", "AI Tools Engineer"
+  ],
+  "adjacent": [
+    "AI-Native Engineering Lead", "Agentic Workflow Engineer", "Engineering Automation Lead",
+    "AI Developer Experience Lead", "Quality Engineering Manager"
+  ]
+}

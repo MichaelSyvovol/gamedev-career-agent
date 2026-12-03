@@ -1,0 +1,50 @@
+from __future__ import annotations
+
+
+def _name(d: dict) -> str:
+    return str(d.get("source") or d.get("name") or "?")
+
+
+def coverage(sources_read: list[dict], failed: list[dict], skipped: list[dict]) -> str:
+    out = ["## Coverage", ""]
+    if not sources_read:
+        out += ["**NO SOURCES READ** - this run says nothing about what exists.", ""]
+    out.append(f"Read ({len(sources_read)}):")
+    out += [f"- {_name(s)}: {s.get('count', '?')} postings" for s in sources_read] or ["- none"]
+    out.append(f"\nFailed ({len(failed)}):")
+    out += [f"- {_name(s)}: {s.get('error') or s.get('reason') or 'unknown error'}" for s in failed] or ["- none"]
+    out.append(f"\nSkipped ({len(skipped)}):")
+    out += [f"- {_name(s)}: {s.get('reason') or 'unspecified'}" for s in skipped] or ["- none"]
+    return "\n".join(out) + "\n"
+
+
+def _score(r: dict) -> float:
+    return float(r["score"]) if r.get("score") not in (None, "") else float("-inf")
+
+
+def _list(title: str, rows: list[dict]) -> list[str]:
+    if not rows:
+        return []
+    return ["", f"## {title}", ""] + [
+        f"- {r.get('company', '')} - {r.get('title', '')} ({r.get('score', '')}): {r.get('reason') or 'no reason recorded'}"
+        for r in rows]
+
+
+def digest(rows: list[dict], top_n: int = 10, sources_read: list[dict] | None = None,
+           failed: list[dict] | None = None, skipped: list[dict] | None = None) -> str:
+    ranked = sorted((r for r in rows if r.get("band") not in ("reserve", "reject")),
+                    key=_score, reverse=True)
+    out = ["# Digest", ""]
+    if ranked:
+        out += ["| # | Score | Band | Company | Title |", "|---|---|---|---|---|"]
+        out += [f"| {i} | {r.get('score', '')} | {r.get('band', '')} | {r.get('company', '')} | {r.get('title', '')} |"
+                for i, r in enumerate(ranked[:top_n], 1)]
+    elif sources_read:
+        out.append("No candidates above the reserve band in the sources read (see coverage).")
+    else:
+        out.append("**NO SOURCES READ** - nothing can be concluded about the market.")
+    out += _list("Reserve", sorted((r for r in rows if r.get("band") == "reserve"), key=_score, reverse=True))
+    out += _list("Rejected", sorted((r for r in rows if r.get("band") == "reject"), key=_score, reverse=True))
+    if sources_read is not None:
+        out += ["", coverage(sources_read, failed or [], skipped or []).rstrip()]
+    return "\n".join(out) + "\n"

@@ -1,0 +1,99 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import time
+import uuid
+from pathlib import Path
+
+RECIPIENT_KEYS = ("to", "cc", "bcc", "recipient", "recipients", "conversation_id", "job_id", "thread_id")
+ATTACHMENT_KEYS = ("attachments", "attachment", "cv_id", "cv_ids", "files")
+
+
+def action_hash(tool: str, recipient: str, attachments: list[str], content: str) -> str:
+    canonical = json.dumps(
+        {"tool": tool, "recipient": recipient, "attachments": sorted(attachments), "content": content},
+        sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _flat(value) -> list[str]:
+    items = value if isinstance(value, (list, tuple)) else [value]
+    return [x if isinstance(x, str) else json.dumps(x, sort_keys=True, ensure_ascii=False) for x in items]
+
+
+def action_from_tool_input(tool_input: dict) -> tuple[str, list[str], str]:
+    recipient = ",".join(s for k in RECIPIENT_KEYS if k in tool_input for s in _flat(tool_input[k]))
+    attachments = [s for k in ATTACHMENT_KEYS if k in tool_input for s in _flat(tool_input[k])]
+    rest = {k: v for k, v in tool_input.items() if k not in RECIPIENT_KEYS and k not in ATTACHMENT_KEYS}
+    if not rest:
+        content = ""
+    elif len(rest) == 1 and isinstance(next(iter(rest.values())), str):
+        content = next(iter(rest.values()))
+    else:
+        content = json.dumps(rest, sort_keys=True, ensure_ascii=False, indent=2)
+    return recipient, attachments, content
+
+
+def write_record(root: Path, tool: str, recipient: str, attachments: list[str], content: str,
+                 ttl_seconds: int = 900, now: float | None = None) -> Path:
+    now = time.time() if now is None else now
+    digest = action_hash(tool, recipient, attachments, content)
+    folder = Path(root) / "approvals"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{int(now * 1000)}-{digest[:12]}-{uuid.uuid4().hex[:8]}.json"
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"hash": digest, "tool": tool, "created": now,
+                               "expires": now + ttl_seconds, "used": False}), encoding="utf-8")
+    os.replace(tmp, path)
+    return path
+
+
+def _is_number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def check_and_consume(root: Path, tool: str, recipient: str, attachments: list[str], content: str,
+                      now: float | None = None) -> tuple[bool, str]:
+    try:
+        now = time.time() if now is None else now
+        folder = Path(root) / "approvals"
+        if not folder.is_dir():
+            return False, "approvals folder missing"
+        want = action_hash(tool, recipient, attachments, content)
+        records = []
+        for path in sorted(folder.glob("*.json")):
+            try:
+                rec = json.loads(path.read_text(encoding="utf-8"))
+                if (not isinstance(rec, dict) or not isinstance(rec.get("hash"), str)
+                        or not isinstance(rec.get("tool"), str) or not isinstance(rec.get("used"), bool)
+                        or not _is_number(rec.get("expires"))):
+                    raise ValueError("unexpected record shape")
+            except (OSError, ValueError) as e:
+                return False, f"unreadable approval record {path.name}: {e}"
+            records.append((path, rec))
+        matches = [(p, r) for p, r in records if r["hash"] == want and r["tool"] == tool]
+        if not matches:
+            return False, "no approval record for this exact action"
+        saw_used = saw_expired = False
+        for path, rec in matches:
+            if rec["used"]:
+                saw_used = True
+            elif now >= rec["expires"]:
+                saw_expired = True
+            else:
+                try:
+                    fd = os.open(path.with_suffix(".claim"), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                except FileExistsError:
+                    saw_used = True
+                    continue
+                os.close(fd)
+                rec["used"] = True
+                tmp = path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(rec), encoding="utf-8")
+                os.replace(tmp, path)
+                return True, f"approved by {path.name}"
+        return False, "approval record already used" if saw_used else "approval record expired" if saw_expired else "no usable approval record"
+    except Exception as e:  # fail closed on anything unexpected
+        return False, f"approval check failed: {type(e).__name__}: {e}"
