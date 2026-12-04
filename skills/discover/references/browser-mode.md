@@ -8,7 +8,7 @@ Only the owner, in a terminal: `python "<plugin root>/scripts/browse_budget.py" 
 
 First visit to a site with no consent: ask the owner "always / once / no". On always or once, give them the one-line command to run once with `!` (for example `! python "<plugin root>/scripts/browse_budget.py" optin --site <host> --scope once`). On no, skip the site and write nothing.
 
-LinkedIn and Facebook are never in the preset; the owner can opt in explicitly, and then the stricter limits are enforced by the script: at most 8 loads a day, at least 20 s apart (plus jitter), signed-in account at risk, stop at any security check. `www.` and other subdomains count as the same site.
+LinkedIn and Facebook are never in the preset; the owner can opt in explicitly, and then the stricter limits are enforced by the script: at most 8 loads a day, at least 20 s apart (plus jitter), signed-in account at risk, stop at any security check. A leading `www.` is ignored for every site, and subdomains of LinkedIn and Facebook count as those sites.
 
 ## Queue
 

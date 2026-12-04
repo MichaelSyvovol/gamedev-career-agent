@@ -31,7 +31,7 @@ def _read_json(path: Path, default):
 
 
 def _canon(site: str) -> str:
-    site = site.lower()
+    site = site.lower().removeprefix("www.")
     return next((k for k in SITE_LIMITS if site == k or site.endswith("." + k)), site)
 
 
@@ -152,7 +152,7 @@ def main(argv=None) -> int:
     if not sys.stdin.isatty():
         print("Refused: opt-in must be typed by the owner in a terminal.", file=sys.stderr)
         return 2
-    print(f"Sites: {", ".join(sites)}\nThis site's terms may forbid automated reading. Browsing it with a browser tool, even slowly, can still\n"
+    print(f"Sites: {', '.join(sites)}\nThis site's terms may forbid automated reading. Browsing it with a browser tool, even slowly, can still\n"
           f"break those terms and may get your IP blocked. Rules the plugin follows: public pages only, no login, read only, never\n"
           f"bypass a captcha, at least {MIN_GAP_S}s between page loads, at most {DAILY_CAP} loads a day, 24 h stop after any block.")
     if not a.yes:

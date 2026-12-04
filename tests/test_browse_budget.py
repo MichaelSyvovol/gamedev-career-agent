@@ -127,3 +127,15 @@ def test_queue_add_next_done_status(tmp_path):
     run(tmp_path, "queue", "add", "--site", "x.com", "--url", "u1")
     assert run(tmp_path, "queue", "next", "--site", "x.com", "--n", "5").stdout.split() == ["u2", "u3"]
     assert json.loads(run(tmp_path, "queue", "status").stdout) == {"x.com": 2}
+
+
+def test_script_parses_on_python_310():
+    import ast
+    ast.parse(SCRIPT.read_text(encoding="utf-8"), feature_version=(3, 10))
+
+
+def test_notlinkedin_not_folded_and_www_stripped():
+    bb = _load()
+    assert bb._canon("notlinkedin.com") == "notlinkedin.com"
+    assert bb._canon("www.example.com") == "example.com"
+    assert bb._canon("m.linkedin.com") == "linkedin.com"
