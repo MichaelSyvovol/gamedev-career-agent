@@ -156,20 +156,20 @@ def test_approve_escapes_control_characters(tmp_path):
     assert b"tab\there\nnext line" in out
 
 
-def _board_job(root, state="approved"):
+def _board_job(root, state="approved", id="a1", url="https://x.test/a1", email="Subject: Hello\n\nBody text\n"):
     from hunter import board, store, tracker
     from hunter.datadir import job_dir
     from hunter.models import Opportunity
-    o = Opportunity(id="a1", title="T", company="Acme", source_url="https://x.test/a1", sources=["s"], text="x")
+    o = Opportunity(id=id, title="T", company="Acme", source_url=url, sources=["s"], text="Apply by email.")
     store.save(root, [o])
     tracker.upsert(root, o, "discovered")
     tracker.upsert(root, o, "scored", score=7.0, band="good")
     tracker.upsert(root, o, "drafted")
-    j = job_dir(root, "a1")
+    j = job_dir(root, id)
     for n in ("cv.md", "cover-letter.txt", "email.txt"):
-        (j / n).write_text(n, encoding="utf-8")
+        (j / n).write_text(email if n == "email.txt" else n, encoding="utf-8")
     if state == "approved":
-        assert board.apply_moves(root, [{"id": "a1", "to": "approved", "draft_hash": board.draft_hash(j)}])[0]["ok"]
+        assert board.apply_moves(root, [{"id": id, "to": "approved", "draft_hash": board.draft_hash(j)}])[0]["ok"]
     return j
 
 

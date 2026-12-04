@@ -17,6 +17,14 @@ GATED_TOOLS = frozenset({
     "mcp__claude_ai_djinni__update_subscription",
     "mcp__claude_ai_djinni__delete_subscription",
     "mcp__claude_ai_djinni__archive_conversation",
+    "mcp__djinni__apply_to_job",
+    "mcp__djinni__reply_in_conversation",
+    "mcp__djinni__upload_cv",
+    "mcp__djinni__update_profile",
+    "mcp__djinni__create_subscription",
+    "mcp__djinni__update_subscription",
+    "mcp__djinni__delete_subscription",
+    "mcp__djinni__archive_conversation",
     "mcp__claude_ai_Gmail__send_message",
     "mcp__claude_ai_Gmail__reply",
     "mcp__claude_ai_Gmail__forward",
@@ -197,9 +205,10 @@ def _evaluate(raw: bytes, env, now):
     if not isinstance(tool_input, dict):
         return _deny("malformed tool_input for a gated tool"), tool, tool_input, None
     root = datadir.resolve_data_dir(env)
-    if approval.board_approved(root, tool_input.get("job_id")):
-        return (_decision("ask", "the owner approved this job's drafts on the board; confirm this exact action in the prompt."),
-                tool, tool_input, None)
+    hit = approval.board_job_for_call(root, tool, tool_input)
+    if hit:
+        return (_decision("ask", f"the owner approved job {hit[0]}'s drafts on the board (matched {hit[1]}); "
+                                 "confirm this exact action in the prompt."), tool, tool_input, None)
     recipient, attachments, content = approval.action_from_tool_input(tool_input)
     ok, reason = approval.check_and_consume(root, tool, recipient, attachments, content,
                                             now=now, fields=tool_input)

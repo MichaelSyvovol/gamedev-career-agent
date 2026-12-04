@@ -452,36 +452,88 @@ def test_gmail_create_draft_asks(data, tool):
     assert "owner must confirm" in out["permissionDecisionReason"]
 
 
-def _board_approve(data):
+def _board_job(data, **kw):
     from test_approval import _board_job
-    return _board_job(data)
+    return _board_job(data, **kw)
+
+
+DJ = "mcp__djinni__apply_to_job"
+SEND = "mcp__claude_ai_Gmail__send_message"
+MAIL = "Subject: Gameplay role\nTo: Hire@Example.com\n\nHello, I would like to apply.\n"
+
+
+def _djinni(data, **kw):
+    return _board_job(data, id="djinni-860544", url="https://djinni.co/jobs/860544-unity-dev/", **kw)
+
+
+def _ask(data, tool, ti):
+    return run_hook(data, {"tool_name": tool, "tool_input": ti})["permissionDecision"]
 
 
 def test_board_approved_ask(data):
-    _board_approve(data)
-    out = run_hook(data, {"tool_name": APPLY, "tool_input": {"job_id": "a1", "cover_letter": "x"}})
-    assert out["permissionDecision"] == "ask" and "board" in out["permissionDecisionReason"]
+    _djinni(data)
+    out = run_hook(data, {"tool_name": DJ, "tool_input": {"job_id": 860544, "cover_letter": "x"}})
+    assert out["permissionDecision"] == "ask" and "djinni-860544" in out["permissionDecisionReason"]
+    assert _ask(data, DJ, {"job_id": "860544"}) == "ask"
 
 
 def test_board_approved_stale_hash_denied(data):
-    j = _board_approve(data)
+    j = _djinni(data)
     (j / "cover-letter.txt").write_text("changed", encoding="utf-8")
-    out = run_hook(data, {"tool_name": APPLY, "tool_input": {"job_id": "a1", "cover_letter": "x"}})
-    assert out["permissionDecision"] == "deny"
+    assert _ask(data, DJ, {"job_id": 860544}) == "deny"
 
 
 def test_no_approval_still_denied(data):
-    _board_approve(data)
-    for ti in ({"job_id": "other"}, {"cover_letter": "x"}, {"job_id": ["a1"]}):
-        assert run_hook(data, {"tool_name": APPLY, "tool_input": ti})["permissionDecision"] == "deny"
+    _djinni(data)
+    for ti in ({"job_id": 86054}, {"job_id": 8605440}, {"job_id": 0}, {"cover_letter": "x"}, {"job_id": [860544]},
+               {"job_id": True}, {"job_id": "djinni-860544"}):
+        assert _ask(data, DJ, ti) == "deny"
+
+
+def test_djinni_two_matching_rows_denied(data):
+    _djinni(data)
+    _board_job(data, id="other-row", url="https://djinni.co/jobs/860544", email=MAIL)
+    assert _ask(data, DJ, {"job_id": 860544}) == "deny"
 
 
 def test_board_approval_wrong_tracker_state_denied(data):
     from hunter import tracker
-    _board_approve(data)
-    tracker.owner_move(data, "a1", "applied", "")
-    out = run_hook(data, {"tool_name": APPLY, "tool_input": {"job_id": "a1"}})
-    assert out["permissionDecision"] == "deny"
+    _djinni(data)
+    tracker.owner_move(data, "djinni-860544", "applied", "")
+    assert _ask(data, DJ, {"job_id": 860544}) == "deny"
+
+
+def test_gmail_send_matches_approved_recipient_and_subject(data):
+    _board_job(data, email=MAIL)
+    ti = {"to": ["hire@example.com"], "subject": "Gameplay role", "body": "x"}
+    out = run_hook(data, {"tool_name": SEND, "tool_input": ti})
+    assert out["permissionDecision"] == "ask" and "a1" in out["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize("ti", [
+    {"to": ["hire@example.com"], "subject": "Other", "body": "x"},
+    {"to": ["hire@example.com"], "bcc": ["x@y.z"], "subject": "Gameplay role"},
+    {"to": ["hire@example.com"], "cc": "x@y.z", "subject": "Gameplay role"},
+    {"to": ["hire@example.com", "x@y.z"], "subject": "Gameplay role"},
+    {"to": ["x@y.z"], "subject": "Gameplay role"},
+    {"to": ["hire@example.com"]},
+])
+def test_gmail_send_mismatch_denied(data, ti):
+    _board_job(data, email=MAIL)
+    assert _ask(data, SEND, ti) == "deny"
+
+
+def test_gmail_send_stale_or_ambiguous_denied(data):
+    j = _board_job(data, email=MAIL)
+    ti = {"to": ["hire@example.com"], "subject": "Gameplay role"}
+    _board_job(data, id="b2", url="https://x.test/b2", email=MAIL)
+    assert _ask(data, SEND, ti) == "deny"  # two approved jobs match
+    (j / "cv.md").write_text("changed", encoding="utf-8")
+    assert _ask(data, SEND, ti) == "ask"  # b2 alone now matches
+
+
+def test_real_djinni_tool_names_are_gated(data):
+    assert _ask(data, "mcp__djinni__update_profile", {"x": 1}) == "deny"
 
 
 @pytest.mark.parametrize("tool", [
