@@ -1,5 +1,7 @@
+import http.client
 import json
 import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -98,7 +100,7 @@ def test_get_json_rejects_http_and_oversize(monkeypatch):
         def __exit__(self, *a): pass
         def read(self, n): return b"x" * n
 
-    monkeypatch.setattr(watchlist.urllib.request, "urlopen", lambda req, timeout: R())
+    monkeypatch.setattr(watchlist._opener, "open", lambda req, timeout: R())
     with pytest.raises(ValueError, match="larger"):
         watchlist._get_json("https://api.lever.co/x")
 
@@ -126,7 +128,82 @@ def test_star_does_not_change_score(tmp_path):
 
 def test_star_ranks_first_in_digest_with_marker():
     rows = [{"id": "1", "company": "Big", "title": "T", "score": 95, "band": "priority"},
-            {"id": "2", "company": "Mine", "title": "T", "score": 80, "band": "prepare", "star": True}]
+            {"id": "2", "company": "Mine", "title": "T", "score": 91, "band": "priority", "star": True}]
     out = report.digest(rows, sources_read=[{"source": "x", "count": 2}])
     assert out.index("Mine [star]") < out.index("Big")
-    assert "| 95 |" in out and "| 80 |" in out
+    assert "| 95 |" in out and "| 91 |" in out
+
+
+def test_fetch_survives_incomplete_read_and_odd_payload(tmp_path, preset):
+    d = tmp_path / "d"
+    watchlist.add(d, "Mine", "https://jobs.ashbyhq.com/mine", preset)
+
+    def get(url):
+        if "ashby" in url:
+            raise http.client.IncompleteRead(b"abc")
+        if "greenhouse" in url:
+            return {"jobs": [{"id": 1, "title": "T", "absolute_url": "https://x/1", "company_name": "C", "location": None}]}
+        return [{"id": "z", "text": "Lever job", "hostedUrl": "https://jobs.lever.co/b/z", "createdAt": 1e30, "categories": None}]
+
+    res = watchlist.fetch(d, preset, get=get, delay=0)
+    assert [f["source"] for f in res["failed"]] == ["watchlist:Mine"]
+    assert {r["source"] for r in res["read"]} == {"watchlist:Preset A", "watchlist:Preset B"}
+    assert next(o for o in res["postings"] if o.title == "Lever job").published is None
+
+
+def test_redirect_to_non_https_refused():
+    h = watchlist._HttpsOnlyRedirect()
+    req = urllib.request.Request("https://api.lever.co/v0/postings/x")
+    with pytest.raises(urllib.error.HTTPError, match="non-https"):
+        h.redirect_request(req, None, 302, "Found", {}, "http://evil.example/x")
+    assert h.redirect_request(req, None, 302, "Found", {}, "https://api.eu.lever.co/x").full_url == "https://api.eu.lever.co/x"
+
+
+def test_redirect_failure_recorded_per_studio(tmp_path, preset):
+    def get(url):
+        raise urllib.error.HTTPError(url, 302, "redirect to a non-https URL refused", {}, None)
+
+    res = watchlist.fetch(tmp_path / "d", preset, get=get, delay=0)
+    assert len(res["failed"]) == 2 and res["read"] == []
+
+
+def test_storage_keeps_only_owner_and_toggles_and_reads_updated_preset(tmp_path, preset):
+    d = tmp_path / "d"
+    watchlist.add(d, "Mine", "https://jobs.lever.co/mine", preset)
+    watchlist.set_enabled(d, False, preset, name="Preset A")
+    st = json.loads((d / "watchlist.json").read_text(encoding="utf-8"))
+    assert [r["name"] for r in st["owner"]] == ["Mine"] and st["preset_overrides"] == {"greenhouse/a": False}
+    assert not list(d.glob(".watchlist-*"))
+    doc = json.loads(preset.read_text(encoding="utf-8"))
+    doc["studios"].append({"name": "Preset C", "ats": "ashby", "slug": "c", "url": "https://jobs.ashbyhq.com/c"})
+    preset.write_text(json.dumps(doc), encoding="utf-8")
+    assert names(watchlist.resolve(d, preset)[0]) == ["Mine", "Preset B", "Preset C"]
+
+
+def test_old_format_file_is_read_and_migrated(tmp_path, preset):
+    d = tmp_path / "d"
+    d.mkdir()
+    old = [{"name": "Mine", "url": "", "ats": "lever", "slug": "mine", "origin": "owner", "enabled": True},
+           {"name": "Preset A", "url": "", "ats": "greenhouse", "slug": "a", "origin": "preset", "enabled": False},
+           {"name": "Preset B", "url": "", "ats": "lever", "slug": "b", "origin": "preset", "enabled": True}]
+    (d / "watchlist.json").write_text(json.dumps(old), encoding="utf-8")
+    assert names(watchlist.resolve(d, preset)[0]) == ["Mine", "Preset B"]
+    watchlist.add(d, "Other", "https://jobs.lever.co/o", preset)
+    st = json.loads((d / "watchlist.json").read_text(encoding="utf-8"))
+    assert isinstance(st, dict) and names(watchlist.resolve(d, preset)[0]) == ["Mine", "Other", "Preset B"]
+
+
+def test_star_ranks_only_within_band():
+    rows = [{"id": "1", "company": "Big", "title": "T", "score": 92, "band": "priority"},
+            {"id": "2", "company": "Mine", "title": "T", "score": 72, "band": "check", "star": True},
+            {"id": "3", "company": "Plain", "title": "T", "score": 75, "band": "check"}]
+    out = report.digest(rows, sources_read=[{"source": "x", "count": 3}])
+    assert out.index("Big") < out.index("Mine [star]") < out.index("Plain")
+
+
+def test_star_accepted_only_as_bool_from_watchlist():
+    raw = {"id": "x", "title": "T", "company": "C", "source_url": "https://x/1"}
+    n = lambda **kw: pipeline._normalise(dict(raw, **kw), 0)[0].star
+    assert n(star=True, sources=["watchlist:Mine"]) is True
+    assert n(star=True, sources=["djinni"]) is False and n(star=True) is False
+    assert n(star="yes", sources=["watchlist:Mine"]) is False and n(star=1, sources=["watchlist:Mine"]) is False

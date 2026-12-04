@@ -12,7 +12,7 @@ _SLUG = re.compile(r"[A-Za-z0-9._-]{1,80}")
 _HOSTS = {
     "boards.greenhouse.io": "greenhouse", "job-boards.greenhouse.io": "greenhouse",
     "boards.eu.greenhouse.io": "greenhouse", "job-boards.eu.greenhouse.io": "greenhouse",
-    "jobs.lever.co": "lever",  # jobs.eu.lever.co needs a different API host: not supported
+    "jobs.lever.co": "lever", "jobs.eu.lever.co": "lever-eu",
     "jobs.ashbyhq.com": "ashby",
     "careers.smartrecruiters.com": "smartrecruiters", "jobs.smartrecruiters.com": "smartrecruiters",
     "apply.workable.com": "workable",
@@ -20,6 +20,7 @@ _HOSTS = {
 _API = {
     "greenhouse": "https://boards-api.greenhouse.io/v1/boards/{}/jobs?content=true",
     "lever": "https://api.lever.co/v0/postings/{}?mode=json",
+    "lever-eu": "https://api.eu.lever.co/v0/postings/{}?mode=json",
     "ashby": "https://api.ashbyhq.com/posting-api/job-board/{}",
     "smartrecruiters": "https://api.smartrecruiters.com/v1/companies/{}/postings",
     "workable": "https://apply.workable.com/api/v1/widget/accounts/{}",
@@ -54,7 +55,10 @@ def _s(v) -> str:
 
 def _date(v) -> str | None:
     if isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0:  # lever: epoch ms
-        return datetime.fromtimestamp(v / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        try:
+            return datetime.fromtimestamp(v / 1000, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        except (OverflowError, OSError, ValueError):
+            return None
     return _s(v) or None
 
 
@@ -117,6 +121,7 @@ def _workable(d, company):
 
 _PARSERS = {"greenhouse": (_greenhouse, lambda p: p.get("jobs") if isinstance(p, dict) else None),
             "lever": (_lever, lambda p: p),
+            "lever-eu": (_lever, lambda p: p),
             "ashby": (_ashby, lambda p: p.get("jobs") if isinstance(p, dict) else None),
             "smartrecruiters": (_smartrecruiters, lambda p: p.get("content") if isinstance(p, dict) else None),
             "workable": (_workable, lambda p: p.get("jobs") if isinstance(p, dict) else None)}

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -16,33 +18,60 @@ FILE = "watchlist.json"
 _KEY = ("ats", "slug")
 
 
-def _read(path: Path) -> list[dict]:
+def _key(r: dict) -> str:
+    return f"{r.get('ats')}/{r.get('slug')}"
+
+
+def _state(path: Path) -> dict:
+    """{owner: [...], preset_enabled: bool, preset_overrides: {ats/slug: bool}}. Reads the old list format too."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
-        return []
-    return [e for e in data if isinstance(e, dict)] if isinstance(data, list) else []
+        data = {}
+    if isinstance(data, list):  # old format: owner rows and copies of preset rows with their enabled flag
+        rows = [e for e in data if isinstance(e, dict)]
+        presets = [e for e in rows if e.get("origin") == "preset"]
+        on = [e.get("enabled", True) for e in presets]
+        block = any(on) or not presets
+        return {"owner": [e for e in rows if e.get("origin") != "preset"], "preset_enabled": block,
+                "preset_overrides": {_key(e): bool(e.get("enabled", True)) for e in presets
+                                     if bool(e.get("enabled", True)) != block}}
+    data = data if isinstance(data, dict) else {}
+    owner = data.get("owner") if isinstance(data.get("owner"), list) else []
+    ov = data.get("preset_overrides") if isinstance(data.get("preset_overrides"), dict) else {}
+    return {"owner": [e for e in owner if isinstance(e, dict)], "preset_enabled": data.get("preset_enabled") is not False,
+            "preset_overrides": {k: v for k, v in ov.items() if isinstance(v, bool)}}
 
 
 def _preset_rows(preset: Path | None) -> list[dict]:
     if not preset:
         return []
     doc = json.loads(Path(preset).read_text(encoding="utf-8"))
-    return [{"name": s["name"], "url": s["url"], "ats": s["ats"], "slug": s["slug"], "origin": "preset", "enabled": True}
+    return [{"name": s["name"], "url": s["url"], "ats": s["ats"], "slug": s["slug"], "origin": "preset"}
             for s in doc.get("studios", []) if isinstance(s, dict)]
 
 
 def load(data_dir: Path, preset: Path | None = None) -> list[dict]:
-    """Stored entries (they carry the enabled flags) plus preset studios not stored yet."""
-    rows = _read(Path(data_dir) / FILE)
-    have = {(r.get("ats"), r.get("slug")) for r in rows}
-    return rows + [r for r in _preset_rows(preset) if (r["ats"], r["slug"]) not in have]
+    """Owner entries, then the preset studios read live from the preset file with the stored toggles applied."""
+    st = _state(Path(data_dir) / FILE)
+    rows = [dict(r, origin="owner") for r in st["owner"]]
+    for r in _preset_rows(preset):
+        r["enabled"] = st["preset_overrides"].get(_key(r), st["preset_enabled"])
+        rows.append(r)
+    return rows
 
 
-def _save(data_dir: Path, rows: list[dict]) -> None:
+def _save(data_dir: Path, st: dict) -> None:
     root = Path(data_dir)
     root.mkdir(parents=True, exist_ok=True)
-    (root / FILE).write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+    fd, tmp = tempfile.mkstemp(dir=root, prefix=".watchlist-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(st, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, root / FILE)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
 
 
 def add(data_dir: Path, name: str, url: str | None = None, preset: Path | None = None) -> dict:
@@ -52,28 +81,39 @@ def add(data_dir: Path, name: str, url: str | None = None, preset: Path | None =
         raise ValueError("name is required")
     kind, slug = (ats.detect_ats(url) if url else None) or (None, None)
     row = {"name": name, "url": url or "", "ats": kind, "slug": slug, "origin": "owner", "enabled": True}
-    rows = [r for r in load(data_dir, preset) if not (r.get("origin") == "owner" and r.get("name", "").lower() == name.lower())]
-    _save(data_dir, rows + [row])
+    st = _state(Path(data_dir) / FILE)
+    st["owner"] = [r for r in st["owner"] if r.get("name", "").lower() != name.lower()] + [row]
+    _save(data_dir, st)
     return row
 
 
 def remove(data_dir: Path, name: str) -> int:
-    rows = _read(Path(data_dir) / FILE)
-    keep = [r for r in rows if not (r.get("origin") == "owner" and r.get("name", "").lower() == name.strip().lower())]
-    _save(data_dir, keep)
-    return len(rows) - len(keep)
+    st = _state(Path(data_dir) / FILE)
+    before = len(st["owner"])
+    st["owner"] = [r for r in st["owner"] if r.get("name", "").lower() != name.strip().lower()]
+    _save(data_dir, st)
+    return before - len(st["owner"])
 
 
 def set_enabled(data_dir: Path, enabled: bool, preset: Path | None = None, name: str | None = None,
                 block: bool = False) -> int:
-    """Toggle one entry by name, or (block=True) every preset entry."""
-    rows = load(data_dir, preset)
+    """Toggle one entry by name, or (block=True) the whole preset block, which also clears single-studio overrides."""
+    st = _state(Path(data_dir) / FILE)
     n = 0
-    for r in rows:
-        if (block and r.get("origin") == "preset") or (name and r.get("name", "").lower() == name.strip().lower()):
-            r["enabled"] = enabled
-            n += 1
-    _save(data_dir, rows)
+    if block:
+        presets = _preset_rows(preset)
+        st["preset_enabled"], st["preset_overrides"], n = enabled, {}, len(presets)
+    if name:
+        low = name.strip().lower()
+        for r in st["owner"]:
+            if r.get("name", "").lower() == low:
+                r["enabled"] = enabled
+                n += 1
+        for r in _preset_rows(preset):
+            if r["name"].lower() == low:
+                st["preset_overrides"][_key(r)] = enabled
+                n += 1
+    _save(data_dir, st)
     return n
 
 
@@ -85,11 +125,21 @@ def resolve(data_dir: Path, preset: Path | None = None) -> tuple[list[dict], lis
     return ok, [r for r in rows if r not in ok]
 
 
+class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.lower().startswith("https://"):
+            raise urllib.error.HTTPError(req.full_url, code, "redirect to a non-https URL refused", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_opener = urllib.request.build_opener(_HttpsOnlyRedirect)
+
+
 def _get_json(url: str):
     if not url.startswith("https://"):
         raise ValueError("only https is read")
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=10) as r:
+    with _opener.open(req, timeout=10) as r:
         body = r.read(MAX_BYTES + 1)
     if len(body) > MAX_BYTES:
         raise ValueError(f"response larger than {MAX_BYTES} bytes")
@@ -107,7 +157,7 @@ def fetch(data_dir: Path, preset: Path | None = None, get=_get_json, delay: floa
         label = f"watchlist:{r['name']}"
         try:
             jobs = ats.parse_jobs(r["ats"], get(ats.api_url(r["ats"], r["slug"])), company=r["name"])
-        except (urllib.error.URLError, OSError, ValueError) as e:  # HTTP errors, timeouts, bad JSON, oversize
+        except Exception as e:  # one studio's HTTP error, IncompleteRead, bad JSON, oversize or odd payload must not stop the rest
             failed.append({"source": label, "error": f"{type(e).__name__}: {e}"})
             continue
         star = r.get("origin") == "owner"

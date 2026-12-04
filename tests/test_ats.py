@@ -9,7 +9,7 @@ FX = Path(__file__).parent / "fixtures" / "ats"
 
 
 def load(name):
-    return json.loads((FX / f"{name}.json").read_text(encoding="utf-8"))
+    return json.loads((FX / f"{name.replace('-eu', '')}.json").read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize("url,expected", [
@@ -21,6 +21,7 @@ def load(name):
     ("https://careers.smartrecruiters.com/Ubisoft2?page=1", ("smartrecruiters", "Ubisoft2")),
     ("https://jobs.smartrecruiters.com/Gameloft/123", ("smartrecruiters", "Gameloft")),
     ("https://apply.workable.com/homa-games/", ("workable", "homa-games")),
+    ("https://jobs.eu.lever.co/innogames/?workplaceType=hybrid", ("lever-eu", "innogames")),
 ])
 def test_detect_each_ats(url, expected):
     assert ats.detect_ats(url) == expected
@@ -28,7 +29,7 @@ def test_detect_each_ats(url, expected):
 
 @pytest.mark.parametrize("url", [
     "https://example.com/careers", "http://jobs.lever.co/x", "https://jobs.lever.co/", "not a url", "",
-    "https://evil.com/jobs.lever.co/x", "https://jobs.lever.co.evil.com/x", "https://jobs.eu.lever.co/innogames",
+    "https://evil.com/jobs.lever.co/x", "https://jobs.lever.co.evil.com/x",
 ])
 def test_detect_unknown_is_none(url):
     assert ats.detect_ats(url) is None
@@ -40,13 +41,14 @@ def test_api_url_each():
     assert ats.api_url("ashby", "a") == "https://api.ashbyhq.com/posting-api/job-board/a"
     assert ats.api_url("smartrecruiters", "a") == "https://api.smartrecruiters.com/v1/companies/a/postings"
     assert ats.api_url("workable", "a") == "https://apply.workable.com/api/v1/widget/accounts/a"
+    assert ats.api_url("lever-eu", "a") == "https://api.eu.lever.co/v0/postings/a?mode=json"
     with pytest.raises(ValueError):
         ats.api_url("greenhouse", "../x")
     with pytest.raises(ValueError):
         ats.api_url("nope", "a")
 
 
-@pytest.mark.parametrize("kind", ["greenhouse", "lever", "ashby", "smartrecruiters", "workable"])
+@pytest.mark.parametrize("kind", ["greenhouse", "lever", "lever-eu", "ashby", "smartrecruiters", "workable"])
 def test_parse_each_fixture(kind):
     jobs = ats.parse_jobs(kind, load(kind), company="Example")
     assert len(jobs) == 2
@@ -83,3 +85,8 @@ def test_parse_malformed_payloads():
     assert ats.parse_jobs("lever", [{"id": "2", "text": "Ok", "hostedUrl": "https://jobs.lever.co/e/2"}], company="") == []
     with pytest.raises(ValueError):
         ats.parse_jobs("nope", [], company="E")
+
+
+def test_lever_epoch_overflow_gives_no_date():
+    j = [{"id": "1", "text": "T", "hostedUrl": "https://jobs.lever.co/e/1", "createdAt": 1e30}]
+    assert ats.parse_jobs("lever", j, company="E")[0].published is None

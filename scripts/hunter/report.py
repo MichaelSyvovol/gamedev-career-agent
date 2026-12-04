@@ -26,8 +26,15 @@ def _score(r: dict) -> float:
     return float(r["score"]) if r.get("score") not in (None, "") else float("-inf")
 
 
-def _rank(r: dict) -> tuple[bool, float]:
-    return bool(r.get("star")), _score(r)
+_BAND_ORDER = {"priority": 4, "prepare": 3, "check": 2, "reserve": 1, "reject": 0}
+
+
+def rank_key(r: dict) -> tuple[int, bool, float]:
+    """Band first; star only breaks ties inside a band; then score."""
+    return _BAND_ORDER.get(r.get("band"), -1), bool(r.get("star")), _score(r)
+
+
+_rank = rank_key
 
 
 def _company(r: dict) -> str:
