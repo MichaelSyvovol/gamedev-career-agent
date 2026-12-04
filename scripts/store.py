@@ -21,15 +21,15 @@ def main(argv=None) -> int:
     s.add_argument("--in", dest="src", type=Path, required=True)
     a = ap.parse_args(argv)
     root = a.root or resolve_data_dir()
-    opps = [Opportunity.from_dict(d) for d in json.loads(a.src.read_text(encoding="utf-8"))]
     try:
+        opps = [Opportunity.from_dict(d) for d in json.loads(a.src.read_text(encoding="utf-8"))]
         if a.cmd == "new":
             new, seen = store.split_new(root, opps)
             a.out.write_text(json.dumps([o.to_dict() for o in new], ensure_ascii=False, indent=2), encoding="utf-8")
             print(f"new {len(new)}, seen {len(seen)}")
         else:
             print(f"saved {len(store.save(root, opps))}")
-    except ValueError as e:
+    except (OSError, ValueError, TypeError, AttributeError) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 1
     return 0

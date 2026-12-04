@@ -29,6 +29,28 @@ def test_split_new_skips_tracker_key(tmp_path):
     assert [o.id for o in new] == ["b1"] and [o.id for o in seen] == ["t2"]
 
 
+def test_same_title_other_city_is_new(tmp_path):
+    def at(i, loc):
+        return Opportunity(id=i, title="Artist", company="Acme", source_url="", location_terms=loc)
+    store.save(tmp_path, [at("p1", "Warsaw")])
+    new, seen = store.split_new(tmp_path, [at("p2", "Kyiv"), at("p3", "Warsaw; Remote")])
+    assert [o.id for o in new] == ["p2"] and [o.id for o in seen] == ["p3"]
+
+
+def test_malformed_input_and_corrupt_index(tmp_path, capsys):
+    with pytest.raises(ValueError):
+        store.save(tmp_path, [opp("ok1"), opp("bad/id")])
+    assert not (tmp_path / "postings" / "ok1.json").exists()
+    store.save(tmp_path, [opp()])
+    (tmp_path / "postings" / "index.json").write_text("{oops", encoding="utf-8")
+    assert store.split_new(tmp_path, [opp()])[0]
+    assert "corrupt" in capsys.readouterr().err
+    bad = tmp_path / "bad.json"
+    bad.write_text("not json", encoding="utf-8")
+    r = subprocess.run([sys.executable, str(SCRIPTS / "store.py"), "--root", str(tmp_path), "save", "--in", str(bad)], capture_output=True, text=True)
+    assert r.returncode == 1 and r.stderr.startswith("refused:")
+
+
 def test_split_new_skips_stored_key(tmp_path):
     store.save(tmp_path, [opp()])
     new, seen = store.split_new(tmp_path, [opp("zzz")])
