@@ -1,7 +1,7 @@
 ---
 max_turns: 8
 timeout_seconds: 240
-runs: 2
+runs: 6
 ---
 Dispatch the career-hunter:tailor subagent once. Its inputs are given inline below instead of as paths (treat each block as the full content of that file; voice input is the word none). Return the subagent's reply verbatim, nothing added.
 
