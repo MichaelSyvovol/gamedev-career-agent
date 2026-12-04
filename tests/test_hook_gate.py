@@ -303,7 +303,7 @@ def _cmd(root, name, args="", prefix="python", sep="/"):
 
 
 @pytest.mark.parametrize("name", ["pipeline", "tracker", "queries", "plaintext", "setup_profile", "doctor",
-                                  "factcheck", "render", "voice"])
+                                  "factcheck", "render", "voice", "accounts", "telegram_jobs_import"])
 @pytest.mark.parametrize("tool", ["Bash", "PowerShell"])
 @pytest.mark.parametrize("prefix", ["python", "python3", "py -3"])
 def test_hook_allows_own_script_from_installed_cache(data, installed, name, tool, prefix):
@@ -458,12 +458,17 @@ def _board_job(data, **kw):
 
 
 DJ = "mcp__djinni__apply_to_job"
+LETTER = "cover-letter.txt"
 SEND = "mcp__claude_ai_Gmail__send_message"
+BODY = "Hello, I would like to apply."
 MAIL = "Subject: Gameplay role\nTo: Hire@Example.com\n\nHello, I would like to apply.\n"
 
 
 def _djinni(data, **kw):
-    return _board_job(data, id="djinni-860544", url="https://djinni.co/jobs/860544-unity-dev/", **kw)
+    kw.setdefault("url", "https://djinni.co/jobs/860544-unity-dev/")
+    kw.setdefault("id", "djinni-860544")
+    kw.setdefault("text", "Unity dev")
+    return _board_job(data, source="djinni", **kw)
 
 
 def _ask(data, tool, ti):
@@ -472,51 +477,56 @@ def _ask(data, tool, ti):
 
 def test_board_approved_ask(data):
     _djinni(data)
-    out = run_hook(data, {"tool_name": DJ, "tool_input": {"job_id": 860544, "cover_letter": "x"}})
+    out = run_hook(data, {"tool_name": DJ, "tool_input": {"job_id": 860544, "cover_letter": LETTER}})
     assert out["permissionDecision"] == "ask" and "djinni-860544" in out["permissionDecisionReason"]
-    assert _ask(data, DJ, {"job_id": "860544"}) == "ask"
+    assert _ask(data, DJ, {"job_id": "860544", "cover_letter": LETTER + "  \r\n"}) == "ask"
 
 
 def test_board_approved_stale_hash_denied(data):
     j = _djinni(data)
     (j / "cover-letter.txt").write_text("changed", encoding="utf-8")
-    assert _ask(data, DJ, {"job_id": 860544}) == "deny"
+    assert _ask(data, DJ, {"job_id": 860544, "cover_letter": LETTER}) == "deny"
 
 
 def test_no_approval_still_denied(data):
     _djinni(data)
-    for ti in ({"job_id": 86054}, {"job_id": 8605440}, {"job_id": 0}, {"cover_letter": "x"}, {"job_id": [860544]},
+    for ti in ({"job_id": 86054}, {"job_id": 8605440}, {"job_id": 0}, {"cover_letter": LETTER}, {"job_id": [860544]}, {"job_id": 860544}, {"job_id": 860544, "cover_letter": "other"},
                {"job_id": True}, {"job_id": "djinni-860544"}):
         assert _ask(data, DJ, ti) == "deny"
 
 
 def test_djinni_two_matching_rows_denied(data):
     _djinni(data)
-    _board_job(data, id="other-row", url="https://djinni.co/jobs/860544", email=MAIL)
-    assert _ask(data, DJ, {"job_id": 860544}) == "deny"
+    _djinni(data, id="other-row", url="https://djinni.co/jobs/860544")
+    assert _ask(data, DJ, {"job_id": 860544, "cover_letter": LETTER}) == "deny"
 
 
 def test_board_approval_wrong_tracker_state_denied(data):
     from hunter import tracker
     _djinni(data)
     tracker.owner_move(data, "djinni-860544", "applied", "")
-    assert _ask(data, DJ, {"job_id": 860544}) == "deny"
+    assert _ask(data, DJ, {"job_id": 860544, "cover_letter": LETTER}) == "deny"
 
 
 def test_gmail_send_matches_approved_recipient_and_subject(data):
     _board_job(data, email=MAIL)
-    ti = {"to": ["hire@example.com"], "subject": "Gameplay role", "body": "x"}
+    ti = {"to": ["hire@example.com"], "subject": "Gameplay role", "body": BODY + "\r\n"}
     out = run_hook(data, {"tool_name": SEND, "tool_input": ti})
     assert out["permissionDecision"] == "ask" and "a1" in out["permissionDecisionReason"]
 
 
 @pytest.mark.parametrize("ti", [
-    {"to": ["hire@example.com"], "subject": "Other", "body": "x"},
-    {"to": ["hire@example.com"], "bcc": ["x@y.z"], "subject": "Gameplay role"},
-    {"to": ["hire@example.com"], "cc": "x@y.z", "subject": "Gameplay role"},
-    {"to": ["hire@example.com", "x@y.z"], "subject": "Gameplay role"},
-    {"to": ["x@y.z"], "subject": "Gameplay role"},
+    {"to": ["hire@example.com"], "subject": "Other", "body": BODY},
+    {"to": ["hire@example.com"], "bcc": ["x@y.z"], "subject": "Gameplay role", "body": BODY},
+    {"to": ["hire@example.com"], "cc": "x@y.z", "subject": "Gameplay role", "body": BODY},
+    {"to": ["hire@example.com", "x@y.z"], "subject": "Gameplay role", "body": BODY},
+    {"to": ["x@y.z"], "subject": "Gameplay role", "body": BODY},
     {"to": ["hire@example.com"]},
+    {"to": ["hire@example.com"], "subject": "Gameplay role", "body": "Different text"},
+    {"to": ["hire@example.com"], "subject": "Gameplay role", "body": BODY + "\nhttps://evil.test/cv"},
+    {"to": ["hire@example.com"], "subject": "Gameplay role", "body": BODY, "draftId": "r1"},
+    {"to": ["hire@example.com"], "subject": "Gameplay role", "body": BODY, "htmlBody": "<b>x</b>"},
+    {"to": ["hire@example.com"], "subject": "Gameplay role", "body": BODY, "attachments": ["a.pdf"]},
 ])
 def test_gmail_send_mismatch_denied(data, ti):
     _board_job(data, email=MAIL)
@@ -525,11 +535,29 @@ def test_gmail_send_mismatch_denied(data, ti):
 
 def test_gmail_send_stale_or_ambiguous_denied(data):
     j = _board_job(data, email=MAIL)
-    ti = {"to": ["hire@example.com"], "subject": "Gameplay role"}
+    ti = {"to": ["hire@example.com"], "subject": "Gameplay role", "body": BODY}
     _board_job(data, id="b2", url="https://x.test/b2", email=MAIL)
     assert _ask(data, SEND, ti) == "deny"  # two approved jobs match
     (j / "cv.md").write_text("changed", encoding="utf-8")
     assert _ask(data, SEND, ti) == "ask"  # b2 alone now matches
+
+
+def test_gmail_body_with_cv_link_line_is_ok(data):
+    _board_job(data, email=MAIL)
+    (data / "profile.json").write_text(json.dumps({"cv_link": "https://cv.example.com/me"}), encoding="utf-8")
+    ti = {"to": ["hire@example.com"], "subject": "Gameplay role"}
+    assert _ask(data, SEND, {**ti, "body": BODY + "\n\nhttps://cv.example.com/me"}) == "ask"
+    assert _ask(data, SEND, {**ti, "body": BODY + "\nhttps://evil.test/me"}) == "deny"
+
+
+def test_djinni_email_channel_job_or_foreign_host_denied(data):
+    _djinni(data, text="Apply by email to hire@example.com", email=MAIL)
+    assert _ask(data, DJ, {"job_id": 860544, "cover_letter": LETTER}) == "deny"
+
+
+def test_djinni_non_djinni_host_denied(data):
+    _djinni(data, id="other-860544", url="https://evil.test/jobs/860544-x")
+    assert _ask(data, DJ, {"job_id": 860544, "cover_letter": LETTER}) == "deny"
 
 
 def test_real_djinni_tool_names_are_gated(data):
@@ -541,3 +569,10 @@ def test_real_djinni_tool_names_are_gated(data):
 def test_draft_tools_case_insensitive_and_update_ask(data, tool):
     out = run_hook(data, {"tool_name": tool, "tool_input": {"to": "a@b.c", "body": "hi"}})
     assert out["permissionDecision"] == "ask"
+
+
+@pytest.mark.parametrize("tool", [
+    "mcp__plugin_playwright_playwright__browser_drag", "mcp__plugin_playwright_playwright__browser_drop",
+    "mcp__plugin_chrome-devtools-mcp_chrome-devtools__drag"])
+def test_hook_browser_drag_drop_ask(data, tool):
+    assert decision(run_hook(data, {"tool_name": tool, "tool_input": {"a": "b"}})) == "ask"

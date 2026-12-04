@@ -156,11 +156,12 @@ def test_approve_escapes_control_characters(tmp_path):
     assert b"tab\there\nnext line" in out
 
 
-def _board_job(root, state="approved", id="a1", url="https://x.test/a1", email="Subject: Hello\n\nBody text\n"):
+def _board_job(root, state="approved", id="a1", url="https://x.test/a1", email="Subject: Hello\n\nBody text\n",
+               source="s", text="Apply by email."):
     from hunter import board, store, tracker
     from hunter.datadir import job_dir
     from hunter.models import Opportunity
-    o = Opportunity(id=id, title="T", company="Acme", source_url=url, sources=["s"], text="Apply by email.")
+    o = Opportunity(id=id, title="T", company="Acme", source_url=url, sources=[source], text=text)
     store.save(root, [o])
     tracker.upsert(root, o, "discovered")
     tracker.upsert(root, o, "scored", score=7.0, band="good")

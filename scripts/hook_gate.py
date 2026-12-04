@@ -47,7 +47,7 @@ OUTBOUND_SHELL = re.compile(
     re.IGNORECASE)
 BROWSER_PREFIXES = ("mcp__claude-in-chrome__", "mcp__plugin_browser-use", "mcp__plugin_chrome-devtools")
 BROWSER_ACTION = re.compile(
-    r"computer|exec|run_code|evaluate|type|fill|select|click|press_key|form_input|javascript", re.IGNORECASE)
+    r"computer|exec|run_code|evaluate|type|fill|select|click|press_key|form_input|javascript|drag|drop", re.IGNORECASE)
 FILE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 SHELL_TOOLS = frozenset({"Bash", "PowerShell"})
 PATH_KEYS = ("file_path", "notebook_path", "path")
@@ -59,7 +59,7 @@ SHELL_MUTATION = re.compile(
     r">|\b(rm|del|mv|move|cp|copy|tee|ni|si|sc|ln|chmod|patch|truncate|rename|install)\b|sed\s+-i|set-content|"
     r"add-content|out-file|remove-item|new-item|move-item|copy-item|rename-item|open\(|write|python[0-9.]*\s+-c|"
     r"git\s+(checkout|apply|restore)", re.IGNORECASE)
-OWN_SCRIPTS = ("pipeline", "tracker", "queries", "plaintext", "setup_profile", "doctor", "factcheck", "render", "voice", "research", "telegram_import", "pdf", "browse_budget", "store", "board")
+OWN_SCRIPTS = ("pipeline", "tracker", "queries", "plaintext", "setup_profile", "doctor", "factcheck", "render", "voice", "research", "telegram_import", "pdf", "browse_budget", "store", "board", "accounts", "telegram_jobs_import")
 UNSAFE_ARG_CHARS = re.compile(r"[;&|`$()<>%^\r\n]")
 
 
@@ -207,8 +207,8 @@ def _evaluate(raw: bytes, env, now):
     root = datadir.resolve_data_dir(env)
     hit = approval.board_job_for_call(root, tool, tool_input)
     if hit:
-        return (_decision("ask", f"the owner approved job {hit[0]}'s drafts on the board (matched {hit[1]}); "
-                                 "confirm this exact action in the prompt."), tool, tool_input, None)
+        return (_decision("ask", f"job {hit[0]}: {hit[1]} match the board-approved drafts. Other fields are not compared; "
+                                 "the owner must confirm the action in the prompt."), tool, tool_input, None)
     recipient, attachments, content = approval.action_from_tool_input(tool_input)
     ok, reason = approval.check_and_consume(root, tool, recipient, attachments, content,
                                             now=now, fields=tool_input)

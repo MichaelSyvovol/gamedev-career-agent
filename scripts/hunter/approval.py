@@ -102,7 +102,7 @@ def check_and_consume(root: Path, tool: str, recipient: str, attachments: list[s
         return False, f"approval check failed: {type(e).__name__}: {e}"
 
 
-def board_approved(root: Path, job_id: str) -> bool:
+def board_approved(root: Path, job_id: str, rows: list[dict] | None = None) -> bool:
     """True only when the job is `approved` in the tracker and approved.json matches the current drafts."""
     try:
         from . import board, tracker
@@ -111,7 +111,7 @@ def board_approved(root: Path, job_id: str) -> bool:
             return False
         job = job_dir(Path(root), job_id, create=False)
         rec = json.loads((job / "approved.json").read_text(encoding="utf-8"))
-        row = next((r for r in tracker.load(Path(root)) if r["id"] == job_id), None)
+        row = next((r for r in (tracker.load(Path(root)) if rows is None else rows) if r["id"] == job_id), None)
         return bool(row and row["state"] == "approved" and isinstance(rec, dict)
                     and rec.get("draft_hash") == board.draft_hash(job))
     except Exception:  # fail closed
@@ -126,11 +126,36 @@ def _addrs(value) -> list[str]:
     return [a.lower() for v in items if isinstance(v, str) for a in _EMAIL.findall(v)]
 
 
-def board_job_for_call(root: Path, tool: str, tool_input: dict) -> tuple[str, str] | None:
-    """Map a gated call to exactly one board-approved job: (job id, what matched). Anything else -> None."""
+def _norm(text) -> str:
+    lines = str(text).replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    return "\n".join(l.rstrip() for l in lines).strip()
+
+
+def _body_ok(body, pay: dict) -> bool:
+    if not isinstance(body, str) or not pay.get("body"):
+        return False
+    want, got = _norm(pay["body"]), _norm(body)
+    link = pay.get("cv_link")
+    return got == want or bool(link) and got.endswith("
+" + link) and got[:-len(link)].rstrip() == want
+
+
+def _payload(root: Path, row: dict) -> dict | None:
+    from . import board, store
+    from .datadir import job_dir
     try:
-        from . import board, store, tracker
-        from .datadir import job_dir
+        link = json.loads((root / "profile.json").read_text(encoding="utf-8")).get("cv_link")
+    except (OSError, ValueError, AttributeError):
+        link = None
+    pay = board.payload(job_dir(root, row["id"], create=False), store.load_posting(root, row["id"]),
+                        (row.get("sources") or "").split(";")[0], link)
+    return pay
+
+
+def board_job_for_call(root: Path, tool: str, tool_input: dict) -> tuple[str, str] | None:
+    """Map a gated call to exactly one board-approved job: (job id, fields matched). Anything else -> None."""
+    try:
+        from . import tracker
         root = Path(root)
         rows = tracker.load(root)
         if tool.endswith("djinni__apply_to_job"):
@@ -139,29 +164,31 @@ def board_job_for_call(root: Path, tool: str, tool_input: dict) -> tuple[str, st
             if not isinstance(n, str) or not n.isascii() or not n.isdigit() or int(n) <= 0:
                 return None
             n = str(int(n))
-            url = re.compile(rf"/jobs/{n}(?:[-/]|$)")
+            url = re.compile(rf"^https://(?:www\.)?djinni\.co/(?:[\w-]+/)?jobs/{n}(?:[-/?#]|$)", re.IGNORECASE)
             hits = [r["id"] for r in rows if r["id"] == f"djinni-{n}" or url.search(r.get("url") or "")]
-            if len(hits) == 1 and board_approved(root, hits[0]):
-                return hits[0], f"Djinni job_id {n}"
-            return None
+            if len(hits) != 1 or not board_approved(root, hits[0], rows):
+                return None
+            row = next(r for r in rows if r["id"] == hits[0])
+            pay = _payload(root, row)
+            if (not pay or pay["channel"] != "djinni" or not _body_ok(tool_input.get("cover_letter"), {"body": pay["body"]})):
+                return None
+            return hits[0], "job id, cover letter"
         if tool.endswith("Gmail__send_message"):
             to = _addrs(tool_input.get("to"))
-            if len(to) != 1 or any(tool_input.get(k) for k in ("cc", "bcc")) or len(set(to)) != 1:
+            if len(to) != 1 or any(tool_input.get(k) for k in ("cc", "bcc", "draftId", "htmlBody", "attachments")):
                 return None
-            if not isinstance(tool_input.get("to"), str) and len(tool_input["to"]) != 1:
+            if not isinstance(tool_input["to"], str) and len(tool_input["to"]) != 1:
                 return None
-            subject = tool_input.get("subject")
             hits = []
             for r in rows:
-                if r["state"] != "approved" or not board_approved(root, r["id"]):
+                if r["state"] != "approved" or not board_approved(root, r["id"], rows):
                     continue
-                pay = board.payload(job_dir(root, r["id"], create=False), store.load_posting(root, r["id"]),
-                                    (r.get("sources") or "").split(";")[0])
-                if (pay and pay["channel"] == "email" and pay["subject"] and subject == pay["subject"]
-                        and _addrs(pay["to"]) == to):
+                pay = _payload(root, r)
+                if (pay and pay["channel"] == "email" and pay["subject"] and tool_input.get("subject") == pay["subject"]
+                        and _addrs(pay["to"]) == to and _body_ok(tool_input.get("body"), pay)):
                     hits.append(r["id"])
             if len(hits) == 1:
-                return hits[0], f"recipient {to[0]} and subject {subject!r}"
+                return hits[0], "recipient, subject, body"
         return None
     except Exception:  # fail closed
         return None
