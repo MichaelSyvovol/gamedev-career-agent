@@ -1,12 +1,12 @@
 ﻿"CONVERSATION ID","CONVERSATION TITLE","FROM","SENDER PROFILE URL","TO","RECIPIENT PROFILE URLS","DATE","SUBJECT","CONTENT","FOLDER","ATTACHMENTS"
-"1","","Test Owner","","Rita Recruiter","","2023-01-01 10:00:00 UTC","","Hi Rita, thanks for the vacancy. I am interested in this role,
+"1","","Test Owner","https://example.com/in/owner","Rita Recruiter","","2023-01-01 10:00:00 UTC","","Hi Rita, thanks for the vacancy. I am interested in this role,
 please send the details and the salary range.","SENT",""
 "1","","Rita Recruiter","","Test Owner","","2023-01-02 10:00:00 UTC","","Received message from somebody else with many words in it.","INBOX",""
-"2","","  test   OWNER ","","Sam","","2023-02-01 10:00:00 UTC","","Привіт, дякую за повідомлення, я напишу тобі згодом і ми все обговоримо.","SENT",""
-"3","","Test Owner","","Ivan","","2023-03-01 10:00:00 UTC","","Привет, спасибо за сообщение, я напишу тебе позже и мы все обсудим вместе.","SENT",""
-"4","","Test Owner","","Sam","","2023-04-01 10:00:00 UTC","","","SENT",""
-"5","","Test Owner","","Ann","","2023-05-01 10:00:00 UTC","","Dear Ann,
+"2","","  test   OWNER ","https://example.com/in/owner","Sam","","2023-02-01 10:00:00 UTC","","Привіт, дякую за повідомлення, я напишу тобі згодом і ми все обговоримо.","SENT",""
+"3","","Test Owner","https://example.com/in/owner","Ivan","","2023-03-01 10:00:00 UTC","","Привет, спасибо за сообщение, я напишу тебе позже и мы все обсудим вместе.","SENT",""
+"4","","Test Owner","https://example.com/in/owner","Sam","","2023-04-01 10:00:00 UTC","","","SENT",""
+"5","","Test Owner","https://example.com/in/owner","Ann","","2023-05-01 10:00:00 UTC","","Dear Ann,
 I am writing to apply for the QA position at your studio because the role matches my experience well.","SENT",""
-"5","","Test Owner","","Bob","","2023-05-02 10:00:00 UTC","","Dear Bob,
+"5","","Test Owner","https://example.com/in/owner","Bob","","2023-05-02 10:00:00 UTC","","Dear Bob,
 I am writing to apply for the QA position at your studio because the role matches my experience well.","SENT",""
-"6","","Test Owner","","Test Owner","","2023-05-03 10:00:00 UTC","","Imposter in the inbox writing with the owner name and many words here.","INBOX",""
+"6","","Test Owner","https://example.com/in/other","Test Owner","","2023-05-03 10:00:00 UTC","","Imposter in the inbox writing with the owner name and many words here.","INBOX",""

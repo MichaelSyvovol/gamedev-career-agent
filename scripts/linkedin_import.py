@@ -48,10 +48,14 @@ def owner_texts(export_dir) -> list[dict]:
             out.append({"text": t, "lang": detect_lang(t), "kind": kind, "date": date or ""})
 
     if me:
-        for r in rows(d / "messages.csv"):
-            if _norm(r.get("FROM", "")) == me and r.get("FOLDER", "SENT").strip().casefold() == "sent":
-                c = r.get("CONTENT", "")
-                add(c, "job-message" if JOB_WORDS.search(f"{r.get('SUBJECT', '')} {r.get('CONVERSATION TITLE', '')} {c}") else "message", r.get("DATE"))
+        mine = [r for r in rows(d / "messages.csv") if _norm(r.get("FROM", "")) == me and r.get("FOLDER", "").strip().upper() != "SPAM"]
+        # FOLDER is the mailbox folder (INBOX/ARCHIVE), not sent/received, so identity comes from the sender profile URL
+        url = Counter(r.get("SENDER PROFILE URL", "").strip() for r in mine if r.get("SENDER PROFILE URL", "").strip()).most_common(1)
+        for r in mine:
+            if url and r.get("SENDER PROFILE URL", "").strip() not in ("", url[0][0]):
+                continue
+            c = r.get("CONTENT", "")
+            add(c, "job-message" if JOB_WORDS.search(f"{r.get('SUBJECT', '')} {r.get('CONVERSATION TITLE', '')} {c}") else "message", r.get("DATE"))
     for r in rows(d / "Profile.csv"):
         add(r.get("Summary"), "summary")
     for r in rows(d / "Profile Summary.csv"):
