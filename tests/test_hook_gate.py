@@ -303,7 +303,7 @@ def _cmd(root, name, args="", prefix="python", sep="/"):
 
 
 @pytest.mark.parametrize("name", ["pipeline", "tracker", "queries", "plaintext", "setup_profile", "doctor",
-                                  "factcheck", "render", "voice", "accounts", "telegram_jobs_import", "linkedin_import"])
+                                  "factcheck", "render", "voice", "accounts", "telegram_jobs_import", "linkedin_import", "gmail_alerts", "watchlist", "market"])
 @pytest.mark.parametrize("tool", ["Bash", "PowerShell"])
 @pytest.mark.parametrize("prefix", ["python", "python3", "py -3"])
 def test_hook_allows_own_script_from_installed_cache(data, installed, name, tool, prefix):
