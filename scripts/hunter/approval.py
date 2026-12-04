@@ -136,8 +136,7 @@ def _body_ok(body, pay: dict) -> bool:
         return False
     want, got = _norm(pay["body"]), _norm(body)
     link = pay.get("cv_link")
-    return got == want or bool(link) and got.endswith("
-" + link) and got[:-len(link)].rstrip() == want
+    return got == want or bool(link) and got.endswith("\n" + link) and got[:-len(link)].rstrip() == want
 
 
 def _payload(root: Path, row: dict) -> dict | None:
