@@ -43,7 +43,7 @@ def _events(root: Path, site: str) -> list[dict]:
 
 def check(root: Path, site: str, now: float) -> tuple[int, str]:
     if site not in _read_json(root / OPTIN_FILE, {}).get("sites", {}):
-        return 2, f"{site} is not opted in; only the owner can opt in, in a terminal: browse_budget.py optin --site {site}"
+        return 2, f"{site} is not opted in; only the owner can opt in, in a terminal: browse_budget.py optin --site {site} --yes"
     ev = _events(root, site)
     blocked = [e["t"] for e in ev if e.get("status") == "blocked"]
     if blocked and now - max(blocked) < COOLDOWN_S:
@@ -62,6 +62,7 @@ def main(argv=None) -> int:
     ap.add_argument("action", choices=("check", "record", "optin", "status"))
     ap.add_argument("--site", required=True)
     ap.add_argument("--status", choices=("ok", "blocked"), default="ok")
+    ap.add_argument("--yes", action="store_true", help="optin only: the owner accepts the risk without the typed prompt (still needs a terminal)")
     ap.add_argument("--root", "--data-dir", dest="root", type=Path)
     a = ap.parse_args(argv)
     root = a.root or resolve_data_dir()
@@ -86,9 +87,15 @@ def main(argv=None) -> int:
     print(f"Site: {site}\nThis site's terms may forbid automated reading. Browsing it with a browser tool, even slowly, can still\n"
           f"break those terms and may get your IP blocked. Rules the plugin follows: public pages only, no login, read only, never\n"
           f"bypass a captcha, at least {MIN_GAP_S}s between page loads, at most {DAILY_CAP} loads a day, 24 h stop after any block.")
-    if input("Type yes to accept this risk for this site: ").strip().lower() != "yes":
-        print("Not opted in.")
-        return 1
+    if not a.yes:
+        try:
+            answer = input("Type yes to accept this risk for this site: ").strip().lower()
+        except EOFError:
+            print("No input: run it in a terminal, or add --yes to accept the risk without the prompt.", file=sys.stderr)
+            return 1
+        if answer != "yes":
+            print("Not opted in.")
+            return 1
     data = _read_json(root / OPTIN_FILE, {})
     data.setdefault("sites", {})[site] = {"opted_in_on": datetime.now(timezone.utc).date().isoformat(), "owner_accepted_terms_risk": True}
     root.mkdir(parents=True, exist_ok=True)

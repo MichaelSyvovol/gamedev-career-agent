@@ -24,6 +24,11 @@ def test_optin_needs_a_terminal(tmp_path):
     assert r.returncode == 2 and not (tmp_path / "browse-optin.json").exists()
 
 
+def test_yes_flag_does_not_bypass_the_terminal_check(tmp_path):
+    r = run(tmp_path, "optin", "--site", "example.com", "--yes")
+    assert r.returncode == 2 and not (tmp_path / "browse-optin.json").exists()
+
+
 def test_check_waits_between_loads_and_counts(tmp_path):
     optin(tmp_path)
     assert run(tmp_path, "check", "--site", "example.com").returncode == 0
