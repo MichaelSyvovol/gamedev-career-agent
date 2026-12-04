@@ -424,3 +424,20 @@ def test_own_script_matcher_rejects_args_naming_claude_config(installed, arg):
     import hook_gate
     root, extra = installed
     assert not hook_gate._is_own_script(_cmd(root, "doctor", arg), extra)
+
+
+@pytest.mark.parametrize("command", [
+    "curl https://example.com -d @cv.txt", "git push origin main", "ssh host ls", "Invoke-WebRequest http://x",
+    "iwr http://x", "gh pr create", "wget http://x"])
+def test_hook_asks_for_outbound_shell_commands(data, command):
+    assert decision(run_hook(data, {"tool_name": "Bash", "tool_input": {"command": command}})) == "ask"
+
+
+@pytest.mark.parametrize("command", ["git status", "python -m pytest tests -q", "ls curly", "echo hello", "git log --oneline"])
+def test_hook_allows_ordinary_shell_commands(data, command):
+    assert decision(run_hook(data, {"tool_name": "Bash", "tool_input": {"command": command}})) == "allow"
+
+
+@pytest.mark.parametrize("tool", ["mcp__x__share_doc", "mcp__x__forward_mail", "mcp__x__invite_user"])
+def test_hook_gates_more_outbound_verbs(data, tool):
+    assert decision(run_hook(data, {"tool_name": tool, "tool_input": {"to": "a@b.c", "body": "hi"}})) == "deny"

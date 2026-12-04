@@ -32,7 +32,10 @@ GATED_TOOLS = frozenset({
     "mcp__claude_ai_Google_Drive__create_file",
     "mcp__ide__executeCode",
 })
-OUTBOUND_NAME = re.compile(r"apply|send|submit|upload", re.IGNORECASE)
+OUTBOUND_NAME = re.compile(r"apply|send|submit|upload|share|forward|invite", re.IGNORECASE)
+OUTBOUND_SHELL = re.compile(
+    r"(?<![\w.-])(?:curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm|ssh|scp|sftp|rclone|git\s+push|gh\s+(?:api|pr|issue|release|gist))(?![\w-])",
+    re.IGNORECASE)
 BROWSER_PREFIXES = ("mcp__claude-in-chrome__", "mcp__plugin_browser-use", "mcp__plugin_chrome-devtools")
 BROWSER_ACTION = re.compile(
     r"computer|exec|run_code|evaluate|type|fill|select|click|press_key|form_input|javascript", re.IGNORECASE)
@@ -178,6 +181,9 @@ def _evaluate(raw: bytes, env, now):
                     tool, tool_input, None)
         if tool in SHELL_TOOLS and _is_own_script(tool_input.get("command"), env):
             return None, tool, tool_input, "plugin script run by its exact installed path"
+        if tool in SHELL_TOOLS and OUTBOUND_SHELL.search(str(tool_input.get("command", ""))):
+            return (_decision("ask", "this command can send data off this machine; the owner must confirm it"),
+                    tool, tool_input, None)
         return None, tool, tool_input, None
     if _is_browser_submit(tool):
         return (_decision("ask", "browser click, typing, script and form tools can submit; the owner must confirm each call"),
