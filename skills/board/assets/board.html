@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Career Hunter Board</title>
+<style>
+/* VOICE everyday tool, the guide's wasteland signboard
+   IDEA a wooden job board in a rust frame, each posting a pinned paper note
+   PICTURE the kanban itself: columns of notes, sideways on a phone
+   COLOUR sunset sky ground, wood board, cream notes, teal actions, gold stars
+   TYPE Cascadia Mono / Consolas headings + Segoe UI / system text
+   LAYOUT title and sync line, sticky tab bar, board full width; phone: one column per screen, swipe sideways */
+:root{--sky1:#f6b27a;--sky2:#e8833a;--sky3:#d9715b;--wood:#6b4a2f;--wood2:#8a5e3b;--ink:#3a2616;--text:#2b1a0e;--rust:#b4532a;--rust2:#c96a35;--rustdk:#8a2f10;--paper:#f4e6c4;--paper2:#fbf1d6;--paper3:#e9d6a8;--teal:#2f8f8a;--tealdk:#1f6b67;--gold:#f2b42b;--pin:#c0281c;--muted:#5a3d24;--body:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;--mono:"Cascadia Mono",Consolas,"SF Mono","Courier New",ui-monospace,monospace;color-scheme:light}
+:root[data-theme=dark],:root[data-theme=light]{color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+html{height:100%}
+body{margin:0;min-height:100%;color:var(--text);font:16px/1.5 var(--body);background:linear-gradient(180deg,var(--sky1),var(--sky2) 55%,var(--sky3)) fixed var(--sky2);overflow-x:clip}
+h1,h2,h3{font-family:var(--mono);margin:0;line-height:1.15}
+a{color:var(--tealdk)}
+:focus-visible{outline:3px solid var(--text);outline-offset:2px;box-shadow:0 0 0 6px var(--gold)}
+.top{padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left));display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;justify-content:space-between}
+h1{font-size:clamp(1.5rem,5vw,2.2rem);text-transform:uppercase;color:var(--paper2);text-shadow:3px 3px 0 var(--ink)}
+.sync{font:.85rem var(--mono);color:var(--text)}
+nav{position:sticky;top:0;z-index:5;background:var(--ink);border-bottom:4px solid var(--rust)}
+nav [role=tablist]{display:flex;gap:6px;overflow-x:auto;padding:6px max(12px,env(safe-area-inset-left));max-width:1240px;margin:0 auto}
+nav button{flex:none;min-height:44px;padding:0 14px;background:none;color:var(--paper2);border:2px solid transparent;border-radius:4px;font:.9rem var(--mono);cursor:pointer;white-space:nowrap}
+nav button:hover{border-color:var(--rust2);background:var(--wood)}
+nav button[aria-selected=true]{background:var(--gold);color:var(--text);border-color:var(--ink)}
+.wrap{max-width:1240px;margin:14px auto 32px;margin-inline:max(8px,env(safe-area-inset-left)) max(8px,env(safe-area-inset-right));padding:6px 14px 22px;border:6px solid var(--rust);border-radius:12px;box-shadow:inset 0 0 0 3px var(--ink),6px 6px 0 var(--ink);color:var(--paper2);background:repeating-linear-gradient(90deg,rgba(0,0,0,.07) 0 2px,transparent 2px 11px),var(--wood)}
+@media(min-width:1260px){.wrap{margin-inline:auto}}
+.notice{background:var(--paper2);color:var(--text);border:3px solid var(--pin);border-radius:6px;padding:10px 12px;margin:12px 0;box-shadow:3px 3px 0 var(--ink)}
+.notice:empty{display:none}
+.board{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x proximity;padding:8px 2px 16px;overscroll-behavior-x:contain}
+.col{flex:0 0 min(84vw,292px);scroll-snap-align:start;background:rgba(43,26,14,.38);border:2px solid var(--ink);border-radius:8px;padding:10px 10px 14px}
+.col.over{outline:4px dashed var(--gold);outline-offset:-4px}
+.col.no{opacity:.55}
+.col h2{font-size:.95rem;text-transform:uppercase;color:var(--paper2);text-shadow:2px 2px 0 var(--ink);display:flex;justify-content:space-between;gap:8px}
+.col .empty{color:var(--paper3);font-size:.9rem;margin:14px 2px 0}
+.note{position:relative;background:var(--paper);color:var(--text);border:3px solid var(--ink);border-radius:5px;box-shadow:3px 3px 0 var(--ink);padding:14px 10px 10px;margin-top:16px}
+.note::before{content:"";position:absolute;top:-9px;left:50%;width:13px;height:13px;margin-left:-6px;border-radius:50%;background:var(--pin);border:2px solid var(--ink)}
+.note:nth-child(odd){transform:rotate(-.5deg)}.note:nth-child(even){transform:rotate(.5deg)}
+.note.lifting{opacity:.35}
+.note.pending{border-style:dashed}
+.ghost{position:fixed;left:0;top:0;z-index:20;pointer-events:none;margin:0;box-shadow:8px 10px 0 rgba(58,38,22,.55)}
+.note h3{font:700 1rem/1.3 var(--body);display:flex;gap:6px;align-items:flex-start;overflow-wrap:anywhere}
+.note h3 a,.note h3 span{flex:1}
+.star{width:20px;height:20px;flex:none;fill:var(--gold);stroke:var(--ink);stroke-width:1.5}
+.meta{font-size:.9rem;color:var(--muted);margin:2px 0 6px;overflow-wrap:anywhere}
+.sum{font-size:.88rem;margin:6px 0;white-space:pre-line;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0}
+.chip{border:2px solid var(--ink);border-radius:999px;padding:0 8px;font:.78rem/1.6 var(--mono);background:var(--paper2);white-space:nowrap}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.chip.ok{background:#cfe6d0}.chip.no{background:#f1c3b8;text-decoration:line-through}
+.b-priority{background:var(--gold)}.b-prepare{background:var(--sky2)}.b-check{background:var(--sky1)}.b-reserve{background:var(--sky3)}.b-reject{background:var(--rustdk);color:var(--paper2)}
+.tag{font:.8rem var(--mono);color:var(--rustdk);margin:4px 0}
+.act{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.grip{width:44px;height:44px;flex:none;display:grid;place-items:center;background:var(--paper3);border:2px solid var(--ink);border-radius:4px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.grip svg{width:20px;height:20px;fill:var(--ink)}
+select,input[type=text]{font:16px var(--body);min-height:44px;border:2px solid var(--ink);border-radius:4px;background:var(--paper2);color:var(--text);padding:0 8px}
+select{flex:1}
+.btn{min-height:44px;padding:0 14px;background:var(--tealdk);color:var(--paper2);border:3px solid var(--ink);border-radius:4px;box-shadow:2px 2px 0 var(--ink);font:700 .85rem var(--mono);cursor:pointer}
+.btn:hover{background:var(--teal)}.btn:disabled{background:var(--paper3);color:var(--muted);cursor:not-allowed}
+.btn.ghostb{background:var(--paper2);color:var(--text)}
+.sheet{background:var(--paper);color:var(--text);border:3px solid var(--ink);border-radius:6px;box-shadow:4px 4px 0 var(--ink);padding:14px;margin:14px 0}
+.sheet h2{font-size:1.05rem;color:var(--rustdk);margin-bottom:6px}
+.site{border-top:2px dashed var(--wood2);padding:10px 0}
+.site:first-of-type{border-top:0}
+.site b{font-family:var(--mono)}
+.small{font-size:.88rem;color:var(--muted);margin:2px 0}
+.seg{display:inline-flex;border:2px solid var(--ink);border-radius:6px;overflow:hidden;margin-top:6px}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label{min-height:44px;min-width:72px;display:grid;place-items:center;padding:0 10px;font:.85rem var(--mono);background:var(--paper2);cursor:pointer;border-left:2px solid var(--ink)}
+.seg label:first-of-type{border-left:0}
+.seg input:checked+label{background:var(--tealdk);color:var(--paper2)}
+.seg input[value=no]:checked+label{background:var(--rustdk)}
+.seg input:focus-visible+label{outline:3px solid var(--gold);outline-offset:-3px}
+pre{background:var(--ink);color:var(--paper2);border-radius:6px;padding:12px;overflow-x:auto;font:.82rem/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--paper3);vertical-align:top}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row input{flex:1 1 200px}
+ul.plain{list-style:none;margin:0;padding:0}
+ul.plain li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--paper3)}
+dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);background:var(--paper);color:var(--text);border:4px solid var(--ink);border-radius:8px;box-shadow:6px 6px 0 var(--ink);padding:16px}
+dialog::backdrop{background:rgba(43,26,14,.6)}
+dialog h2{font-size:1.1rem;color:var(--rustdk)}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 10px;margin:10px 0}
+dt{font:.82rem/1.7 var(--mono);color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}
+.letter{background:var(--paper2);border:2px solid var(--wood2);border-radius:4px;padding:10px;white-space:pre-wrap;max-height:34vh;overflow:auto;font-size:.92rem}
+.live{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;max-width:calc(100vw - 32px);background:var(--ink);color:var(--paper2);padding:10px 14px;border-radius:6px;font-size:.92rem}
+.live:empty{display:none}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media(max-height:500px){.top{padding-block:6px}h1{font-size:1.3rem}nav button{min-height:40px}}
+</style>
+</head>
+<body>
+<header class="top"><h1>Career Hunter Board</h1><p class="sync" id="sync">Connecting to the board data…</p></header>
+<nav aria-label="Board sections"><div role="tablist" id="tabs"></div></nav>
+<main class="wrap"><div class="notice" id="notice" role="status"></div><div id="view" role="tabpanel" tabindex="-1"></div></main>
+<dialog id="panel" aria-labelledby="p-title"></dialog>
+<div class="live" id="live" aria-live="polite"></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 2.5l2.9 6.2 6.6.7-5 4.5 1.4 6.6L12 17.2l-5.9 3.3 1.4-6.6-5-4.5 6.6-.7z"/></symbol><symbol id="i-grip" viewBox="0 0 24 24"><circle cx="8" cy="5" r="2"/><circle cx="16" cy="5" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="19" r="2"/><circle cx="16" cy="19" r="2"/></symbol></svg>
+<script>
+{
+const CHAIN=["discovered","scored","drafted","approved","applied","replied","interview","offer"];
+const COLS=[...CHAIN,"rejected","closed","filtered-out"];
+const READY=[["cv","CV"],["pdf","PDF"],["cover_letter","Letter"],["email","Email"],["factcheck","Fact-check"]];
+const S={db:null,mcp:null,fileArgs:false,uid:null,cards:{},moves:{},sources:{},consent:{},watch:{},accounts:{},salaries:{},meta:null,loaded:false,late:false};
+const $=id=>document.getElementById(id);
+const svgNS="http://www.w3.org/2000/svg";
+// Every external value enters the DOM as a text node or a plain attribute, never as markup.
+const h=(tag,props,...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(props||{})){if(v==null||v===false)continue;if(k==="class")e.className=v;else if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else e.setAttribute(k,v===true?"":String(v))}for(const c of kids.flat(Infinity))if(c!=null&&c!==false)e.append(c instanceof Node?c:String(c));return e};
+const icon=(id,cls)=>{const s=document.createElementNS(svgNS,"svg");s.setAttribute("class",cls);s.setAttribute("aria-hidden","true");const u=document.createElementNS(svgNS,"use");u.setAttribute("href","#"+id);s.append(u);return s};
+const safeUrl=u=>typeof u==="string"&&/^https:\/\//i.test(u)?u:null;
+const link=(u,text)=>safeUrl(u)?h("a",{href:safeUrl(u),target:"_blank",rel:"noopener noreferrer"},text):h("span",{},text);
+const str=v=>v==null?"":String(v);
+const when=iso=>{const d=new Date(iso);return isNaN(d)?str(iso):d.toLocaleString([], {dateStyle:"medium",timeStyle:"short"})};
+const say=msg=>{$("live").textContent=msg;clearTimeout(say.t);say.t=setTimeout(()=>$("live").textContent="",6000)};
+const next=s=>{const i=CHAIN.indexOf(s);let t=i>=0?[...CHAIN.slice(i+1),"rejected","closed"]:s==="closed"?[]:["closed"];if(s==="discovered"||s==="scored")t.push("filtered-out");return t};
+const shown=c=>S.moves[c.id]?.to||c.state;
+const errText=e=>({invalid_argument:"This change is not allowed here.",quota_exceeded:"The board storage is full.",resource_exhausted:"Too many changes at once; wait a moment.",revoked:"Access to the board data ended for this view."}[e?.code]||"Could not save: "+str(e?.message||e));
+
+/* ---------- tabs: add a Settings tab by adding one entry here ---------- */
+const TABS=[
+ {id:"board",label:"Board",render:renderBoard},
+ {id:"salaries",label:"Salaries",render:renderSalaries},
+ {id:"sources",label:"Sources & consents",render:renderSources},
+ {id:"watchlist",label:"Watchlist",render:renderWatch},
+ {id:"accounts",label:"Accounts",render:renderAccounts},
+];
+let tab=TABS.find(t=>"#"+t.id===location.hash)?.id||"board";
+function drawTabs(){const bar=$("tabs");bar.replaceChildren(...TABS.map(t=>h("button",{role:"tab",id:"tab-"+t.id,"aria-selected":t.id===tab?"true":"false","aria-controls":"view",tabindex:t.id===tab?"0":"-1",onclick:()=>go(t.id)},t.label)));$("view").setAttribute("aria-labelledby","tab-"+tab)}
+function go(id,focus){tab=id;if(location.hash!=="#"+id)history.replaceState(null,"","#"+id);drawTabs();render();if(focus)$("tab-"+id).focus()}
+$("tabs").addEventListener("keydown",e=>{const i=TABS.findIndex(t=>t.id===tab);if(e.key==="ArrowRight"||e.key==="ArrowLeft"){e.preventDefault();go(TABS[(i+(e.key==="ArrowRight"?1:TABS.length-1))%TABS.length].id,true)}});
+addEventListener("hashchange",()=>{const t=TABS.find(t=>"#"+t.id===location.hash);if(t&&t.id!==tab)go(t.id)});
+let drag=null;
+function render(){if(drag)return;$("view").replaceChildren(TABS.find(t=>t.id===tab).render());status()}
+function status(){
+ const m=S.meta;$("sync").textContent=!S.db?"Read-only: live data unavailable":m?.at?"Last sync by Claude: "+when(m.at):S.loaded?"Not synced yet":"Connecting to the board data…";
+ const n=$("notice");n.replaceChildren();
+ if(!S.db&&S.ready)n.append("Live data is unavailable in this view (signed out, or the board data is not enabled). The page is read-only and changes are not saved.");
+ else if(S.late&&!S.loaded)n.append("The board data can't be reached yet. What you see may be out of date.");
+ const bad=(m?.results||[]).filter(r=>r&&r.ok===false);
+ if(bad.length)n.append(h("div",{},h("b",{},"Moves Claude refused at the last sync:"),h("ul",{},bad.map(r=>h("li",{},str(r.id)+": "+str(r.reason))))));
+}
+const empty=(title,text)=>h("div",{class:"sheet"},h("h2",{},title),h("p",{},text));
+
+/* ---------- board ---------- */
+function renderBoard(){
+ const cards=Object.values(S.cards);
+ if(!cards.length)return empty(S.loaded?"No cards yet":"Loading the board…",S.loaded?"Ask Claude to sync the board: it pulls your moves and pushes the tracker here.":"Waiting for the board data.");
+ const board=h("div",{class:"board",id:"board"});
+ for(const col of COLS){
+  const list=cards.filter(c=>shown(c)===col).sort((a,b)=>(b.star-a.star)||((b.score??-1)-(a.score??-1)));
+  board.append(h("section",{class:"col","data-state":col,"aria-label":col+", "+list.length+" cards"},h("h2",{},h("span",{},col),h("span",{},String(list.length))),list.length?list.map(noteEl):h("p",{class:"empty"},"Nothing here")));
+ }
+ return board;
+}
+function noteEl(c){
+ const mv=S.moves[c.id],r=c.readiness||{},pay=c.payload;
+ const sel=h("select",{"aria-label":"Move "+str(c.title)+" to",onchange:e=>{const v=e.target.value;e.target.value="";if(v)requestMove(c,v)}},h("option",{value:""},"Move to…"),next(c.state).map(s=>h("option",{value:s},s)));
+ const grip=h("span",{class:"grip","aria-hidden":"true",title:"Drag to another column"},icon("i-grip",""));
+ grip.addEventListener("pointerdown",e=>startDrag(e,c,grip));
+ return h("article",{class:"note"+(mv?" pending":""),"data-id":c.id},
+  h("h3",{},link(c.url,str(c.title)||"(untitled)"),c.star?icon("i-star","star"):null),
+  h("p",{class:"meta"},[str(c.company),str(c.source)].filter(Boolean).join(" · ")),
+  h("div",{class:"chips"},c.score!=null?h("span",{class:"chip"},"Score "+str(c.score)):null,c.band?h("span",{class:"chip b-"+str(c.band)},str(c.band)):null,typeof c.known==="number"?h("span",{class:"chip"},"Known "+Math.round(c.known*100)+"%"):null,c.applied?h("span",{class:"chip ok"},"Applied"):null),
+  c.summary?h("p",{class:"sum"},str(c.summary)):null,
+  c.market?h("p",{class:"small"},"Market: "+(typeof c.market==="object"?str(c.market.summary??JSON.stringify(c.market)):str(c.market))):null,
+  h("div",{class:"chips","aria-label":"Readiness"},READY.map(([k,l])=>h("span",{class:"chip "+(r[k]?"ok":"no")},l,h("span",{class:"vh"},r[k]?" ready":" missing")))),
+  mv?h("p",{class:"tag"},mv.sent?"Sent from Gmail; Claude records it at the next sync":"Moving to "+str(mv.to)+" at the next sync"):null,
+  h("div",{class:"act"},grip,sel,(c.state==="drafted"||pay)&&!mv?h("button",{class:"btn ghostb",onclick:()=>openPanel(c)},"Review"):null));
+}
+function requestMove(c,to){if(!next(c.state).includes(to)){say("Not allowed: "+c.state+" can't move to "+to+".");return}if(to==="approved")openPanel(c);else writeMove(c,{to})}
+async function writeMove(c,data){
+ if(!S.db){say("Not saved: live data is unavailable in this view.");return false}
+ try{await S.db.doc("moves/"+c.id).set({...data,from:c.state,at:new Date().toISOString()});say(str(c.title)+": moved to "+data.to+". Claude applies it at the next sync.");return true}
+ catch(e){say(e instanceof TypeError?"This card's id can't be stored.":errText(e));return false}
+}
+function startDrag(e,c,grip){
+ if(e.button>0)return;e.preventDefault();
+ const src=grip.closest(".note"),r=src.getBoundingClientRect(),ghost=src.cloneNode(true);
+ ghost.classList.add("ghost");ghost.style.width=r.width+"px";document.body.append(ghost);src.classList.add("lifting");
+ drag={c,ghost,src,dx:e.clientX-r.left,dy:e.clientY-r.top,over:null,vx:0,ok:next(c.state)};
+ for(const col of document.querySelectorAll(".col"))if(!drag.ok.includes(col.dataset.state)&&col.dataset.state!==c.state)col.classList.add("no");
+ try{grip.setPointerCapture(e.pointerId)}catch{}
+ const move=ev=>dragTo(ev.clientX,ev.clientY),end=ev=>{grip.removeEventListener("pointermove",move);grip.removeEventListener("pointerup",end);grip.removeEventListener("pointercancel",end);endDrag(ev.type==="pointerup")};
+ grip.addEventListener("pointermove",move);grip.addEventListener("pointerup",end);grip.addEventListener("pointercancel",end);
+ dragTo(e.clientX,e.clientY);requestAnimationFrame(scrollLoop);
+}
+function dragTo(x,y){
+ drag.ghost.style.transform=`translate(${x-drag.dx}px,${y-drag.dy}px) rotate(2deg)`;
+ const b=$("board").getBoundingClientRect(),edge=Math.min(56,b.width/6);
+ drag.vx=x<b.left+edge?-14:x>b.right-edge?14:0;
+ const col=document.elementFromPoint(x,y)?.closest(".col");
+ if(drag.over&&drag.over!==col)drag.over.classList.remove("over");
+ drag.over=col&&drag.ok.includes(col.dataset.state)?col:null;drag.over?.classList.add("over");
+}
+function scrollLoop(){if(!drag)return;if(drag.vx)$("board").scrollLeft+=drag.vx;requestAnimationFrame(scrollLoop)}
+function endDrag(drop){
+ const d=drag;drag=null;d.ghost.remove();d.src.classList.remove("lifting");
+ for(const col of document.querySelectorAll(".col"))col.classList.remove("over","no");
+ if(drop&&d.over)requestMove(d.c,d.over.dataset.state);
+}
+
+/* ---------- approve panel ---------- */
+function openPanel(c){
+ const dlg=$("panel"),p=c.payload&&typeof c.payload==="object"?c.payload:null,r=c.readiness||{},sent=S.moves[c.id]?.sent;
+ const email=p?.channel==="email",hash=typeof c.draft_hash==="string"?c.draft_hash:"";
+ const msg=h("p",{class:"small",role:"status"});
+ const file=email&&S.mcp&&S.fileArgs?h("input",{type:"file",id:"p-cv",accept:"application/pdf"}):null;
+ const send=h("button",{class:"btn",disabled:!p||!hash||!!sent||(email&&!safeEmail(p.to))},email?(S.mcp?"Send from Gmail":"Approve only"):"Approve");
+ send.addEventListener("click",()=>approve(c,p,hash,email,send,msg,file));
+ const why=!hash?"No draft hash: the drafts are incomplete or not synced yet. Ask Claude to finish the drafts and sync.":!p?"No application payload synced yet. Ask Claude to sync the board after drafting.":sent?"Already sent from Gmail.":"";
+ dlg.replaceChildren(...[
+  h("h2",{id:"p-title"},"Approve: "+str(c.title)),
+  h("p",{class:"small"},str(c.company)+" · nothing is sent or approved until you press the button below."),
+  h("dl",{},
+   h("dt",{},"Channel"),h("dd",{},str(p?.channel)||"not set"),
+   h("dt",{},"Recipient"),h("dd",{},str(p?.to)||"not set"),
+   p?.subject?[h("dt",{},"Subject"),h("dd",{},str(p.subject))]:null,
+   h("dt",{},"CV version"),h("dd",{},READY.map(([k,l])=>l+(r[k]?" yes":" no")).join(", "),h("br"),"Draft hash "+(hash?hash.slice(0,12)+"…":"missing")),
+   p?.cv_link?[h("dt",{},"CV link"),h("dd",{},link(p.cv_link,str(p.cv_link)))]:null,
+   c.local?[h("dt",{},"Local drafts"),h("dd",{},str(c.local))]:null),
+  h("div",{class:"letter",tabindex:"0","aria-label":"Letter text"},str(p?.body)||"No letter text synced."),
+  email&&!S.mcp?h("p",{class:"small"},"Gmail is not reachable from this view. Send from Claude Code instead: press Approve only, then ask Claude to send the approved application. Claude Code asks you to confirm the exact email before it goes out."):null,
+  file?h("p",{},h("label",{for:"p-cv"},"Attach the CV PDF (optional; otherwise the CV link above goes in the letter) "),file):null,
+  why?h("p",{class:"tag"},why):null,msg,
+  h("div",{class:"act"},send,h("button",{class:"btn ghostb",onclick:()=>dlg.close()},"Cancel"))].filter(Boolean));
+ dlg.showModal();
+}
+const safeEmail=v=>typeof v==="string"&&/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(v);
+async function approve(c,p,hash,email,btn,msg,file){
+ btn.disabled=true;
+ if(!email||!S.mcp){msg.textContent="Saving…";if(await writeMove(c,{to:"approved",draft_hash:hash})){msg.textContent="Approved. Claude records it at the next sync.";setTimeout(()=>$("panel").close(),900)}else{msg.textContent="Not saved.";btn.disabled=false}return}
+ msg.textContent="Sending…";
+ const input={to:[p.to],subject:str(p.subject),body:str(p.body)+(p.cv_link&&!file?.files?.[0]?"\n\nCV: "+p.cv_link:"")};
+ const f=file?.files?.[0];if(f)input.attachments=[{content:{$file:{data:f,name:f.name,type:f.type||"application/pdf"}},filename:f.name,mimeType:f.type||"application/pdf"}];
+ let res;
+ try{res=await S.mcp.callTool("Gmail","send_message",input)}
+ catch(e){msg.textContent=({needs_reauth:"Reconnect Gmail in claude.ai Settings → Connectors, then try again.",server_not_connected:"Add the Gmail connector in claude.ai Settings → Connectors, then try again.",selection_required:"Choose which Gmail connector to use when claude.ai asks, then try again.",not_in_manifest:"Gmail is not allowed for this page. Allow it when claude.ai asks, or send from Claude Code.",approval_required:"Sending needs your approval: allow Gmail when claude.ai asks, then press the button again.",blocked_by_policy:"Your organization blocks sending from this page.",tool_error:"Gmail refused the message: "+str(e?.message),server_unavailable:"The send may or may not have gone out. Check Gmail Sent before you try again.",upstream_error:"The send may or may not have gone out. Check Gmail Sent before you try again."}[e?.code])||"Not sent: "+str(e?.message||e);btn.disabled=false;return}
+ const id=str(res?.payload?.id);
+ msg.textContent="Sent. Recording it…";
+ msg.textContent=await writeMove(c,{to:"approved",draft_hash:hash,sent:{via:"gmail",message_id:id,at:new Date().toISOString()}})?"Sent and recorded. Claude moves it to applied at the next sync.":"Sent, but the board could not record it. Tell Claude: sent "+str(c.id)+" from Gmail.";
+}
+
+/* ---------- sources & consents ---------- */
+const CHOICES=[["always","Always"],["once","Once (24 h)"],["no","No"]];
+function renderSources(){
+ const list=Object.values(S.sources);
+ if(!list.length)return empty(S.loaded?"No sources synced yet":"Loading…","Ask Claude to sync the board: it copies the site list from the plugin preset.");
+ const can=!!(S.db&&S.uid),groups={};
+ for(const s of list)(groups[str(s.group)||"other"]??=[]).push(s);
+ const out=h("div",{});
+ out.append(h("div",{class:"sheet"},h("h2",{},"How consent works"),h("p",{},"Choose per site. Always and Once let Claude read that site's public pages slowly in your browser at your own risk; Once lasts 24 hours. Claude Code applies your choices only after you run the command below once in your terminal (prefix it with ! in Claude Code)."),can?null:h("p",{class:"tag"},"Your choices can't be saved in this view; the command below still works.")));
+ Object.keys(groups).sort().forEach((g,gi)=>out.append(h("section",{class:"sheet","aria-label":g},h("h2",{},g.replace(/_/g," ")),groups[g].sort((a,b)=>str(a.name).localeCompare(str(b.name))).map((s,i)=>siteEl(s,gi+"-"+i,can)))));
+ const cmd=h("pre",{id:"cmd"},optinCommand()||"Choose Always or Once for at least one site.");
+ out.append(h("div",{class:"sheet"},h("h2",{},"Command for Claude Code"),cmd,h("button",{class:"btn",onclick:e=>copy(cmd.textContent,e.currentTarget)},"Copy command")));
+ return out;
+}
+function siteEl(s,key,can){
+ const host=str(s.id),cur=S.consent[host]||"";
+ return h("div",{class:"site"},
+  h("b",{},str(s.name)||host)," ",link(s.url,host),
+  s.risk?h("p",{class:"small"},"Risk: "+str(s.risk)):null,
+  s.rules?h("p",{class:"small"},"Rules: "+str(s.rules)):null,
+  s.active?h("p",{class:"small"},"Active in Claude Code now: "+str(s.active)):null,
+  h("div",{class:"seg",role:"radiogroup","aria-label":"Consent for "+host},CHOICES.map(([v,l])=>[h("input",{type:"radio",name:"c-"+key,id:"c-"+key+"-"+v,value:v,checked:cur===v,disabled:!can,onchange:()=>saveConsent(host,v)}),h("label",{for:"c-"+key+"-"+v},l)])));
+}
+let consentQ=Promise.resolve();
+function saveConsent(host,v){
+ S.consent={...S.consent,[host]:v};$("cmd")&&($("cmd").textContent=optinCommand()||"Choose Always or Once for at least one site.");
+ consentQ=consentQ.then(()=>S.db.doc("consents/"+S.uid).set({sites:S.consent,updated_at:new Date().toISOString()})).then(()=>say("Saved: "+host+" "+v),e=>say(errText(e)));
+}
+function optinCommand(){
+ const root=str(S.meta?.plugin_root)||"<plugin root>";
+ return ["always","once"].map(sc=>{const hs=Object.keys(S.consent).filter(k=>S.consent[k]===sc&&S.sources[k]).sort();return hs.length?`python "${root}/scripts/browse_budget.py" optin ${hs.map(x=>"--site "+x).join(" ")} --scope ${sc} --yes`:""}).filter(Boolean).join("\n");
+}
+async function copy(text,btn){try{await navigator.clipboard.writeText(text);btn.textContent="Copied"}catch{const r=document.createRange();r.selectNodeContents($("cmd"));getSelection().removeAllRanges();getSelection().addRange(r);btn.textContent="Selected: copy it"}setTimeout(()=>btn.textContent="Copy command",2500)}
+
+/* ---------- watchlist, accounts, salaries ---------- */
+function renderWatch(){
+ const inp=h("input",{type:"text",id:"wl-name","aria-label":"Company name or careers URL",placeholder:"Company name or careers URL",autocomplete:"off"});
+ const add=async e=>{e.preventDefault();const v=inp.value.trim();if(!v)return;if(!S.db){say("Not saved: live data is unavailable.");return}
+  const id=v.toLowerCase().replace(/^https?:\/\//,"").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,80)||"c"+Date.now();
+  try{await S.db.doc("watchlist/"+id).set({name:v,added_at:new Date().toISOString(),by:"page"});inp.value="";say("Added "+v)}catch(err){say(errText(err))}};
+ const items=Object.values(S.watch).sort((a,b)=>str(a.name).localeCompare(str(b.name)));
+ return h("div",{},h("form",{class:"sheet",onsubmit:add},h("h2",{},"Companies to watch"),h("p",{class:"small"},"Claude finds each company's careers page and checks it on every run. Watchlist postings get a star."),h("div",{class:"row"},inp,h("button",{class:"btn",type:"submit",disabled:!S.db},"Add"))),
+  h("div",{class:"sheet"},items.length?h("ul",{class:"plain"},items.map(w=>h("li",{},h("span",{},h("b",{},str(w.name)||str(w.id))," ",w.careers_url?link(w.careers_url,"careers"):null,w.ats?h("span",{class:"small"}," · "+str(w.ats)):null,w.status?h("span",{class:"small"}," · "+str(w.status)):null),
+   h("button",{class:"btn ghostb","aria-label":"Remove "+str(w.name),disabled:!S.db,onclick:async()=>{try{await S.db.doc("watchlist/"+w.id).delete();say("Removed")}catch(e){say(errText(e))}}},"Remove")))):h("p",{},S.loaded?"No companies yet.":"Loading…")));
+}
+function table(heads,rows){return h("div",{class:"scroll"},h("table",{},h("thead",{},h("tr",{},heads.map(x=>h("th",{scope:"col"},x)))),h("tbody",{},rows)))}
+function renderAccounts(){
+ const a=Object.values(S.accounts);
+ if(!a.length)return empty("No accounts yet",S.loaded?"When you register on a job site with Claude's help, it shows up here. Passwords are never stored.":"Loading…");
+ return h("div",{class:"sheet"},h("h2",{},"Job-site accounts"),table(["Site","Registered","Profile filled","Date","Profile"],a.map(x=>h("tr",{},h("td",{},str(x.site||x.id)),h("td",{},x.registered?"yes":"no"),h("td",{},x.profile_filled?"yes":"no"),h("td",{class:"n"},str(x.date)),h("td",{},x.profile_url?link(x.profile_url,"open"):"")))));
+}
+function renderSalaries(){
+ const s=Object.values(S.salaries);
+ if(!s.length)return empty("No market data yet",S.loaded?"Salary research has not run yet. Ask Claude to research salaries; the matrix appears here.":"Loading…");
+ return h("div",{class:"sheet"},h("h2",{},"Salary market"),table(["Role","Level","Region","Min","Max","Currency","Source","Date","Sample"],s.map(x=>h("tr",{},h("td",{},str(x.role)),h("td",{},str(x.level)),h("td",{},str(x.region)),h("td",{class:"n"},str(x.min)),h("td",{class:"n"},str(x.max)),h("td",{},str(x.currency)),h("td",{},x.url?link(x.url,str(x.source)||"source"):str(x.source)),h("td",{class:"n"},str(x.date)),h("td",{class:"n"},str(x.sample))))));
+}
+
+/* ---------- data ---------- */
+function watchCol(path,key){
+ return S.db.collection(path).onSnapshot(q=>{const o={};for(const d of q.docs)o[d.id]={...d.data(),id:d.id};S[key]=o;if(!q.metadata.fromCache)loaded();render()},e=>{loaded();say("Board data stopped updating: "+str(e?.code));render()});
+}
+function loaded(){S.loaded=true;clearTimeout(S.timer)}
+async function start(){
+ drawTabs();render();
+ const timer=setTimeout(()=>{S.late=true;render()},10000);S.timer=timer;
+ const [db,user,mcp]=await Promise.all([claude.use("db"),claude.use("user"),claude.use("mcp")].map(p=>p.catch(()=>null)));
+ S.ready=true;S.db=db;S.mcp=mcp;
+ if(mcp)mcp.listTools().then(r=>{S.fileArgs=!!r?.fileArgs}).catch(()=>{});
+ if(!db){clearTimeout(timer);S.loaded=true;render();return}
+ S.uid=user?await user.id().catch(()=>null):null;
+ watchCol("cards","cards");watchCol("moves","moves");watchCol("sources","sources");watchCol("watchlist","watch");watchCol("accounts","accounts");watchCol("salaries","salaries");
+ db.doc("meta/sync").onSnapshot(d=>{S.meta=d.exists?d.data():null;render()},()=>{});
+ if(S.uid)db.doc("consents/"+S.uid).onSnapshot(d=>{if(!d.metadata.hasPendingWrites){S.consent={...(d.data()?.sites||{})};if(tab==="sources")render()}},()=>{});
+}
+if(window.claude?.use)start();else{drawTabs();S.ready=true;render()}
+}
+</script>
+</body>
+</html>

@@ -32,6 +32,8 @@ Run the plugin scripts exactly as written in these steps: one plain `python "<sc
 
 **Waiting rule.** Run every subagent in the foreground and wait for all of their replies before the next step. Never end your turn while a matcher or auditor is still pending: in a headless run (`claude -p`) a reply that arrives after the turn ended is lost and the digest never gets written.
 
+**Board.** If `<data dir>/board.json` exists, run the `board` skill's sync (pull, then push) before step 1 and its push after step 8.
+
 1. **Prepare.** Work in the folder of `postings.json`.
    - Every posting needs a unique string `id`. If any lacks one, write a copy `postings-ids.json` with ids `eval-1`, `eval-2`, ... and use the copy everywhere below.
    - A posting with `html` and no `text`: pipe the HTML on stdin through `python "${CLAUDE_PLUGIN_ROOT}/scripts/plaintext.py"` and use the output as its text in the batch files. Read no raw HTML.

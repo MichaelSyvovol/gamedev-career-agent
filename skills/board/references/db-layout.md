@@ -1,0 +1,56 @@
+# Board db layout
+
+The board artifact's `db` is a UI copy. `tracker.tsv` and `history.jsonl` in the data folder stay the source of truth. "Agent" below means Claude running the `board` skill with the claude-artifacts `db_*` tools; it writes as the artifact's owner. "Page" means `assets/board.html` running in the owner's browser.
+
+## Declaration
+
+Pass this whole object to `declare_capabilities` after the first publish (and again only if it changes):
+
+```json
+{
+  "db": {"rules": [
+    {"path": "cards", "read": "view", "write": "admin"},
+    {"path": "sources", "read": "view", "write": "admin"},
+    {"path": "accounts", "read": "view", "write": "admin"},
+    {"path": "salaries", "read": "view", "write": "admin"},
+    {"path": "meta", "read": "view", "write": "admin"},
+    {"path": "moves", "read": "admin", "write": "admin"},
+    {"path": "watchlist", "read": "admin", "write": "admin"},
+    {"path": "consents", "read": "view", "write": "self"},
+    {"path": "consents/{self}", "read": "view", "write": "interact"}
+  ]},
+  "user": {},
+  "mcp": {"servers": [{"server": "Gmail", "tools": ["send_message"]}]}
+}
+```
+
+## Paths
+
+| Path | Writer | Reader | Fields |
+|---|---|---|---|
+| `cards/{id}` | agent (sync push) | page | Every field of one `board.py export` card: `id`, `title`, `company`, `source`, `url`, `score`, `band`, `known`, `summary`, `state`, `readiness{cv,pdf,cover_letter,email,factcheck}`, `applied`, `star`, `market`. Optional, added by the agent: `payload` (below), `draft_hash`, `local` (the job's draft folder path). |
+| `moves/{id}` | page (owner's drag, "Move to…", Approve or Send) | agent (sync pull) | `to`, `from`, `at`; `draft_hash` when `to` is `approved`; `sent{via:"gmail", message_id, at}` when the page sent the email. The agent deletes each move after `board.py pull` and reports refusals in `meta/sync.results`. |
+| `consents/{self}` | page (owner's switches) | page | `sites{<host>: "always"|"once"|"no"}`, `updated_at`. Display only: see "Consent rows" below. |
+| `sources/{host}` | agent | page | `name`, `url`, `group`, `region`, `risk`, `rules`, `active`. One per preset entry with a URL; `{host}` is the URL host without `www.` (LinkedIn and Facebook subdomains fold to `linkedin.com` / `facebook.com`). |
+| `watchlist/{id}` | page (owner adds or removes) and agent (resolution results) | agent, page | `name` (company name or careers URL as typed), `added_at`, `by`; agent may add `careers_url`, `ats`, `status`. `{id}` is a lowercase slug of the name. |
+| `accounts/{site}` | agent | page | `site`, `registered`, `profile_filled`, `date`, `profile_url`. Never a password. |
+| `salaries/{cell}` | agent | page | `role`, `level`, `region`, `min`, `max`, `currency`, `period`, `source`, `url`, `date`, `sample`. |
+| `meta/sync` | agent | page | `at` (UTC ISO time of the sync), `plugin_root` (the plugin folder, used by the page's copy command), `cards` (count), `results` (the `board.py pull` result lines of the last pull: `{id, ok, reason}`). |
+
+### `payload`
+
+`{channel: "email"|"form"|"djinni", to, subject, body, cv_link}`. `to` is the recipient address for email, the form or posting URL otherwise. `body` is the letter text exactly as drafted. `cv_link` is an `https://` link to the CV if the owner has one; the page appends it to the email when no PDF is attached.
+
+## Field rules
+
+- Document ids must match `[A-Za-z0-9_.~:@+-]+`, at most 200 bytes. Tracker ids already do; skip and report any card whose id does not.
+- Every op on an existing document needs `ifVersion`: read versions with `db_list` first. At most 50 ops per `db_write`, one call at a time, 2 s between large calls.
+- The page treats every value as text and links only `https://` URLs.
+
+## Consent rows
+
+The `self` rule stops other viewers from writing someone's consent row, but it does not stop the agent: the agent writes with the owner's identity, and a test `db_write` to `consents/<owner id>` was accepted (2026-12-05). So a consent row is not proof of the owner's choice. The agent never copies `consents/*` into `browse-optin.json`. The Sources tab instead builds the `browse_budget.py optin` command from the owner's switches, and the owner runs it once in a terminal (`!` prefix in Claude Code).
+
+## Who may send
+
+Only the page sends email, and only from the owner's click on "Send from Gmail" (Gmail connector `send_message` through the `mcp` capability). The agent never sends because of a `moves/{id}` row: a row with `to: "approved"` only records the approval through `board.py pull`, which checks `draft_hash` against the current drafts. Form, ATS and Djinni applications still go through the normal gated flow afterwards.
