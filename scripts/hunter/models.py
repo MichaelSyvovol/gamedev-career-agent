@@ -49,6 +49,7 @@ class Profile:
     skills: list[str]
     target_roles: list[str]
     cv_path: str | None = None
+    community_sources: dict = field(default_factory=dict)  # {telegram: [...], facebook: [...]}
 
     def to_dict(self) -> dict:
         return asdict(self)

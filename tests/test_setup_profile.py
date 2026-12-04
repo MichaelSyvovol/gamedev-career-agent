@@ -88,3 +88,19 @@ def test_setup_scoring_comes_from_the_gamedev_preset(tmp_path):
     cp, data = setup(tmp_path, ANSWERS, "--confirm")
     written = json.loads((data / "scoring.json").read_text(encoding="utf-8"))
     assert written == {"weights": preset["weights"], "min_known_share": preset["min_known_share"]}
+
+
+def test_validate_watchlist_and_communities(tmp_path):
+    good = {**ANSWERS, "watchlist": [{"name": "Acme Games", "url": "https://acme.example/careers"}, {"name": "Beta"}],
+            "community_sources": {"telegram": ["https://t.me/gamedev_jobs", "@gamedevjobs", "t.me/some_chan"],
+                                  "facebook": ["https://www.facebook.com/groups/gamedevua"]}}
+    cp, data = setup(tmp_path, good, "--confirm")
+    assert cp.returncode == 0, cp.stderr
+    prof = json.loads((data / "profile.json").read_text(encoding="utf-8"))
+    assert prof["community_sources"]["telegram"][1] == "@gamedevjobs" and "watchlist" in cp.stdout
+    for bad in ({"watchlist": [{"url": "https://a.example"}]}, {"watchlist": [{"name": "A", "url": "http://a.example"}]},
+                {"watchlist": "Acme"}, {"community_sources": {"telegram": ["https://evil.example/x"]}},
+                {"community_sources": {"facebook": ["https://facebook.com/someone"]}},
+                {"community_sources": {"discord": []}}, {"community_sources": {"telegram": "@abcde"}}):
+        cp, d2 = setup(tmp_path, {**ANSWERS, **bad}, "--confirm")
+        assert cp.returncode == 1, bad
