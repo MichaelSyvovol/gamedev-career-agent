@@ -4,7 +4,7 @@ For boards whose terms forbid automated reading (today: DOU, Game Dev DOU, InGam
 
 ## Who decides
 
-Only the owner, in a terminal: `python "<plugin root>/scripts/browse_budget.py" optin --site <host>`. The command refuses without a TTY, shows the warning and needs a typed `yes`. The agent never runs `optin` and never writes `browse-optin.json`. LinkedIn is never opted in, with or without this mode.
+Only the owner, in a terminal: `python "<plugin root>/scripts/browse_budget.py" optin --site <host>`. The command refuses without a TTY, shows the warning and needs a typed `yes`. The agent never runs `optin` and never writes `browse-optin.json`. LinkedIn is not part of the preset and is never opted in by default; the owner can opt in explicitly, and then the stricter limits apply (at most 8 loads, at least 20 s apart, signed-in account at risk, stop at any security check).
 
 ## Rules for every page load
 
