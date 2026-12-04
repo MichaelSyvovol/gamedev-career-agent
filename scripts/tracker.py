@@ -11,7 +11,7 @@ from hunter.datadir import resolve_data_dir  # noqa: E402
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Read the Career Hunter tracker, or move an item to a state the agent may set.")
-    ap.add_argument("--root", type=Path, default=None, help="data folder (default: CAREER_HUNTER_DATA)")
+    ap.add_argument("--root", "--data-dir", dest="root", type=Path, default=None, help="data folder (default: CAREER_HUNTER_DATA)")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list")
     h = sub.add_parser("history")
