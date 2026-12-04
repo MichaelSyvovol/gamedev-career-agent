@@ -246,3 +246,15 @@ def test_factcheck_voice_label_uses_posting_language(data):
     run(FACTCHECK, data, "--id", "j1")
     out = json.loads((data / "jobs" / "j1" / "factcheck.json").read_text(encoding="utf-8"))
     assert " uk samples" in out["voice_label"]
+
+
+def test_pdf_cli_needs_cv_html_and_browser_override(data, tmp_path):
+    script = ROOT / "scripts" / "pdf.py"
+    make_job(data)
+    r = run(script, data, "--id", "j1")
+    assert r.returncode == 2 and "cv.html" in r.stderr
+    (data / "jobs" / "j1" / "cv.html").write_text("<p>x</p>", encoding="utf-8")
+    import os
+    env = {**os.environ, "CAREER_HUNTER_BROWSER": str(tmp_path / "missing.exe")}
+    r = subprocess.run([sys.executable, str(script), "--data-dir", str(data), "--id", "j1"], capture_output=True, text=True, env=env)
+    assert r.returncode == 1 and "print to PDF" in r.stderr

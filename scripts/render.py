@@ -35,7 +35,7 @@ def _next_md(check: dict, files: list[str], root: Path) -> str:
         f"Fact-check. Verdict: {check['verdict']}",
         "Notes for the owner:", *notes, "", check.get("voice_label", ""), "",
         "Files in this folder:", *[f"- {f}" for f in files], "",
-        "PDF: open `cv.html` in a browser and print to PDF (A4). The PDF route stays open until you decide otherwise.", "",
+        f"PDF: run `python \"{(PLUGIN_ROOT / 'scripts' / 'pdf.py').as_posix()}\" --id <id>` (uses an installed Chrome or Edge, no new dependency); if it fails, open `cv.html` in a browser and print to PDF (A4).", "",
         "To send or apply: the agent does not send. Ask the agent to write the exact tool input to "
         f"`{(root / 'pending').as_posix()}/<n>.json`, then run this in your own terminal and type `yes` there:", "",
         f"    {approve} --tool <tool name> --input-file {(root / 'pending').as_posix()}/<n>.json", ""])
