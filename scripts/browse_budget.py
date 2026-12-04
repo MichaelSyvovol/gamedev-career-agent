@@ -1,0 +1,101 @@
+import argparse
+import json
+import random
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from hunter.datadir import resolve_data_dir  # noqa: E402
+
+MIN_GAP_S = 12
+JITTER_S = 8
+DAILY_CAP = 40
+COOLDOWN_S = 24 * 3600
+OPTIN_FILE = "browse-optin.json"
+LOG_FILE = "browse-log.jsonl"
+
+
+def _read_json(path: Path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return default
+
+
+def _events(root: Path, site: str) -> list[dict]:
+    try:
+        lines = (root / LOG_FILE).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    out = []
+    for line in lines:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if e.get("site") == site:
+            out.append(e)
+    return out
+
+
+def check(root: Path, site: str, now: float) -> tuple[int, str]:
+    if site not in _read_json(root / OPTIN_FILE, {}).get("sites", {}):
+        return 2, f"{site} is not opted in; only the owner can opt in, in a terminal: browse_budget.py optin --site {site}"
+    ev = _events(root, site)
+    blocked = [e["t"] for e in ev if e.get("status") == "blocked"]
+    if blocked and now - max(blocked) < COOLDOWN_S:
+        return 3, f"cooldown: the site blocked or challenged a read; stop for {int((COOLDOWN_S - (now - max(blocked))) / 3600) + 1} h"
+    today = datetime.fromtimestamp(now, timezone.utc).date().isoformat()
+    n = sum(1 for e in ev if datetime.fromtimestamp(e["t"], timezone.utc).date().isoformat() == today)
+    if n >= DAILY_CAP:
+        return 3, f"daily cap of {DAILY_CAP} page loads reached for {site}"
+    last = max((e["t"] for e in ev), default=0)
+    wait = max(0.0, last + MIN_GAP_S + random.uniform(0, JITTER_S) - now)
+    return 0, f"ok: wait {wait:.0f} s before the next page load ({n}/{DAILY_CAP} today)"
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description="Per-site budget for slow browser reads. Opt-in is owner-only (terminal).")
+    ap.add_argument("action", choices=("check", "record", "optin", "status"))
+    ap.add_argument("--site", required=True)
+    ap.add_argument("--status", choices=("ok", "blocked"), default="ok")
+    ap.add_argument("--root", "--data-dir", dest="root", type=Path)
+    a = ap.parse_args(argv)
+    root = a.root or resolve_data_dir()
+    site = a.site.lower()
+    now = time.time()
+    if a.action == "check":
+        code, msg = check(root, site, now)
+        print(msg, file=sys.stderr if code else sys.stdout)
+        return code
+    if a.action == "record":
+        root.mkdir(parents=True, exist_ok=True)
+        with open(root / LOG_FILE, "a", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps({"t": now, "site": site, "status": a.status}) + "\n")
+        return 0
+    if a.action == "status":
+        print(json.dumps({"optin": _read_json(root / OPTIN_FILE, {}).get("sites", {}).get(site),
+                          "events_today": check(root, site, now)[1]}, ensure_ascii=False))
+        return 0
+    if not sys.stdin.isatty():
+        print("Refused: opt-in must be typed by the owner in a terminal.", file=sys.stderr)
+        return 2
+    print(f"Site: {site}\nThis site's terms may forbid automated reading. Browsing it with a browser tool, even slowly, can still\n"
+          f"break those terms and may get your IP blocked. Rules the plugin follows: public pages only, no login, read only, never\n"
+          f"bypass a captcha, at least {MIN_GAP_S}s between page loads, at most {DAILY_CAP} loads a day, 24 h stop after any block.")
+    if input("Type yes to accept this risk for this site: ").strip().lower() != "yes":
+        print("Not opted in.")
+        return 1
+    data = _read_json(root / OPTIN_FILE, {})
+    data.setdefault("sites", {})[site] = {"opted_in_on": datetime.now(timezone.utc).date().isoformat(), "owner_accepted_terms_risk": True}
+    root.mkdir(parents=True, exist_ok=True)
+    (root / OPTIN_FILE).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    print("Opted in.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
