@@ -129,9 +129,35 @@ def test_queue_add_next_done_status(tmp_path):
     assert json.loads(run(tmp_path, "queue", "status").stdout) == {"x.com": 2}
 
 
-def test_script_parses_on_python_310():
-    import ast
-    ast.parse(SCRIPT.read_text(encoding="utf-8"), feature_version=(3, 10))
+def fstring_quote_reuse(src):
+    """Lines where an f-string replacement field reuses its own delimiter (SyntaxError before 3.12; ast.parse feature_version does not catch it)."""
+    import io
+    import tokenize
+    stack, bad = [], []
+    for t in tokenize.generate_tokens(io.StringIO(src).readline):
+        if t.type == getattr(tokenize, "FSTRING_END", -1):
+            stack.pop()
+            continue
+        quote = None
+        if t.type == getattr(tokenize, "FSTRING_START", -1) or (stack and t.type == tokenize.STRING):
+            quote = t.string.lstrip("fFrRbBuU")[:3 if t.string.lstrip("fFrRbBuU")[:3] in ('"""', "'''") else 1]
+        if stack and quote == stack[-1]:
+            bad.append(t.start[0])
+        if t.type == getattr(tokenize, "FSTRING_START", -1):
+            stack.append(quote)
+    return bad
+
+
+def test_scripts_have_no_fstring_quote_reuse():
+    for f in (SCRIPT.parent).glob("**/*.py"):
+        assert fstring_quote_reuse(f.read_text(encoding="utf-8")) == [], f
+
+
+def test_fstring_quote_reuse_detector_catches_old_line():
+    if sys.version_info < (3, 12):
+        return  # older Pythons reject the line at parse time
+    assert fstring_quote_reuse('x = f"{", ".join(a)}"') == [1]
+    assert fstring_quote_reuse("x = f\"{', '.join(a)}\"") == []
 
 
 def test_notlinkedin_not_folded_and_www_stripped():
@@ -139,3 +165,12 @@ def test_notlinkedin_not_folded_and_www_stripped():
     assert bb._canon("notlinkedin.com") == "notlinkedin.com"
     assert bb._canon("www.example.com") == "example.com"
     assert bb._canon("m.linkedin.com") == "linkedin.com"
+    assert bb.SITE_LIMITS.get(bb._canon("notlinkedin.com")) is None
+    assert bb.SITE_LIMITS[bb._canon("www.linkedin.com")] == (8, 20)
+
+
+def test_notlinkedin_gets_default_cap_in_check(tmp_path):
+    import time
+    optin(tmp_path, "notlinkedin.com")
+    _log(tmp_path, "notlinkedin.com", [time.time() - 1000 - i for i in range(8)])
+    assert run(tmp_path, "check", "--site", "notlinkedin.com").returncode == 0
