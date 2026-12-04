@@ -146,8 +146,8 @@ const svgNS="http://www.w3.org/2000/svg";
 const h=(tag,props,...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(props||{})){if(v==null||v===false)continue;if(k==="class")e.className=v;else if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else e.setAttribute(k,v===true?"":String(v))}for(const c of kids.flat(Infinity))if(c!=null&&c!==false)e.append(c instanceof Node?c:String(c));return e};
 const icon=(id,cls)=>{const s=document.createElementNS(svgNS,"svg");s.setAttribute("class",cls);s.setAttribute("aria-hidden","true");const u=document.createElementNS(svgNS,"use");u.setAttribute("href","#"+id);s.append(u);return s};
 const safeUrl=u=>{if(typeof u!=="string")return null;let x;try{x=new URL(u.trim())}catch{return null}
- const host=x.hostname.toLowerCase().replace(/\.$/,"");
- if(x.protocol!=="https:"||x.username||x.password||!host.includes(".")||host.startsWith("[")||/^[\d.]+$/.test(host)||/^0x[\da-f]+$/i.test(host)||host==="localhost"||/\.(localhost|local|internal)$/.test(host))return null;
+ const host=x.hostname.toLowerCase().replace(/\.+$/,"");
+ if(x.protocol!=="https:"||x.username||x.password||!host.includes(".")||host.startsWith("[")||host.split(".").every(l=>/^(0x[\da-f]+|\d+)$/i.test(l))||/^https:\/\/[^\/?#]*@/i.test(u.trim())||host==="localhost"||/\.(localhost|local|internal)$/.test(host))return null;
  return u.trim()};
 const link=(u,text)=>safeUrl(u)?h("a",{href:safeUrl(u),target:"_blank",rel:"noopener noreferrer"},text):h("span",{},text);
 const str=v=>v==null?"":String(v);
