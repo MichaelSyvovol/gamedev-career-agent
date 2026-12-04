@@ -67,7 +67,7 @@ select{flex:1}
 .site{border-top:2px dashed var(--wood2);padding:10px 0}
 .site:first-of-type{border-top:0}
 .site b{font-family:var(--mono)}
-.small{font-size:.88rem;color:var(--muted);margin:2px 0}
+.small{font-size:.88rem;color:var(--muted);margin:2px 0;overflow-wrap:anywhere}
 .seg{display:inline-flex;border:2px solid var(--ink);border-radius:6px;overflow:hidden;margin-top:6px}
 .seg input{position:absolute;opacity:0;pointer-events:none}
 .seg label{min-height:44px;min-width:72px;display:grid;place-items:center;padding:0 10px;font:.85rem var(--mono);background:var(--paper2);cursor:pointer;border-left:2px solid var(--ink)}
@@ -168,6 +168,8 @@ function noteEl(c){
   h("p",{class:"meta"},[str(c.company),str(c.source)].filter(Boolean).join(" · ")),
   h("div",{class:"chips"},c.score!=null?h("span",{class:"chip"},"Score "+str(c.score)):null,c.band?h("span",{class:"chip b-"+str(c.band)},str(c.band)):null,typeof c.known==="number"?h("span",{class:"chip"},"Known "+Math.round(c.known*100)+"%"):null,c.applied?h("span",{class:"chip ok"},"Applied"):null),
   c.summary?h("p",{class:"sum"},str(c.summary)):null,
+  c.salary?h("p",{class:"small"},"Salary: "+str(c.salary)):null,
+  c.local?h("p",{class:"small"},"Drafts: "+str(c.local)):null,
   c.market?h("p",{class:"small"},"Market: "+(typeof c.market==="object"?str(c.market.summary??JSON.stringify(c.market)):str(c.market))):null,
   h("div",{class:"chips","aria-label":"Readiness"},READY.map(([k,l])=>h("span",{class:"chip "+(r[k]?"ok":"no")},l,h("span",{class:"vh"},r[k]?" ready":" missing")))),
   mv?h("p",{class:"tag"},mv.sent?"Sent from Gmail; Claude records it at the next sync":"Moving to "+str(mv.to)+" at the next sync"):null,
@@ -176,6 +178,7 @@ function noteEl(c){
 function requestMove(c,to){if(!next(c.state).includes(to)){say("Not allowed: "+c.state+" can't move to "+to+".");return}if(to==="approved")openPanel(c);else writeMove(c,{to})}
 async function writeMove(c,data){
  if(!S.db){say("Not saved: live data is unavailable in this view.");return false}
+ if(S.moves[c.id]?.sent&&!data.sent){say("Already sent from Gmail: Claude records it at the next sync. Move it after that.");return false}
  try{await S.db.doc("moves/"+c.id).set({...data,from:c.state,at:new Date().toISOString()});say(str(c.title)+": moved to "+data.to+". Claude applies it at the next sync.");return true}
  catch(e){say(e instanceof TypeError?"This card's id can't be stored.":errText(e));return false}
 }
@@ -202,48 +205,68 @@ function scrollLoop(){if(!drag)return;if(drag.vx)$("board").scrollLeft+=drag.vx;
 function endDrag(drop){
  const d=drag;drag=null;d.ghost.remove();d.src.classList.remove("lifting");
  for(const col of document.querySelectorAll(".col"))col.classList.remove("over","no");
+ render();
  if(drop&&d.over)requestMove(d.c,d.over.dataset.state);
 }
 
 /* ---------- approve panel ---------- */
+const SENT=new Set(); // cards sent from this page in this session, even if recording the move failed
+const canon=v=>v===null||typeof v!=="object"?JSON.stringify(v):Array.isArray(v)?"["+v.map(canon).join(",")+"]":"{"+Object.keys(v).sort().map(k=>JSON.stringify(k)+":"+canon(v[k])).join(",")+"}";
+const sha256=async t=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t)))].map(b=>b.toString(16).padStart(2,"0")).join("");
+const safeEmail=v=>typeof v==="string"&&/^[^\s@<>,;"'`]+@[^\s@<>,;"'`]+\.[^\s@<>,;"'`]+$/.test(v);
 function openPanel(c){
- const dlg=$("panel"),p=c.payload&&typeof c.payload==="object"?c.payload:null,r=c.readiness||{},sent=S.moves[c.id]?.sent;
- const email=p?.channel==="email",hash=typeof c.draft_hash==="string"?c.draft_hash:"";
- const msg=h("p",{class:"small",role:"status"});
+ const dlg=$("panel"),p=c.payload&&typeof c.payload==="object"?c.payload:null,r=c.readiness||{};
+ const sent=S.moves[c.id]?.sent||SENT.has(c.id),email=p?.channel==="email",hash=typeof c.draft_hash==="string"?c.draft_hash:"";
+ const msg=h("p",{class:"small",role:"status"}),cv=safeUrl(p?.cv_link);
+ const toIn=email&&S.mcp&&!p.to?h("input",{type:"text",id:"p-to",inputmode:"email",autocomplete:"off","aria-describedby":"p-to-help"}):null;
  const file=email&&S.mcp&&S.fileArgs?h("input",{type:"file",id:"p-cv",accept:"application/pdf"}):null;
- const send=h("button",{class:"btn",disabled:!p||!hash||!!sent||(email&&!safeEmail(p.to))},email?(S.mcp?"Send from Gmail":"Approve only"):"Approve");
- send.addEventListener("click",()=>approve(c,p,hash,email,send,msg,file));
- const why=!hash?"No draft hash: the drafts are incomplete or not synced yet. Ask Claude to finish the drafts and sync.":!p?"No application payload synced yet. Ask Claude to sync the board after drafting.":sent?"Already sent from Gmail.":"";
+ const ready=()=>!!p&&!!hash&&!sent&&(!email||!S.mcp||safeEmail(p.to||toIn?.value.trim()));
+ const send=h("button",{class:"btn",disabled:!ready()},email?(S.mcp?"Send from Gmail":"Approve only"):"Approve");
+ toIn?.addEventListener("input",()=>{send.disabled=!ready()});
+ send.addEventListener("click",()=>approve(c,p,hash,email,send,msg,file,toIn));
+ const why=!hash?"No draft hash: the drafts are incomplete or not synced yet. Ask Claude to finish the drafts and sync.":!p?"No application payload synced yet. Ask Claude to sync the board after drafting.":sent?"Already sent from Gmail. Check Gmail Sent; Claude records it at the next sync.":"";
  dlg.replaceChildren(...[
   h("h2",{id:"p-title"},"Approve: "+str(c.title)),
   h("p",{class:"small"},str(c.company)+" · nothing is sent or approved until you press the button below."),
   h("dl",{},
    h("dt",{},"Channel"),h("dd",{},str(p?.channel)||"not set"),
-   h("dt",{},"Recipient"),h("dd",{},str(p?.to)||"not set"),
+   h("dt",{},"Recipient"),h("dd",{},str(p?.to)||(email?"not in the drafts":"not set")),
    p?.subject?[h("dt",{},"Subject"),h("dd",{},str(p.subject))]:null,
    h("dt",{},"CV version"),h("dd",{},READY.map(([k,l])=>l+(r[k]?" yes":" no")).join(", "),h("br"),"Draft hash "+(hash?hash.slice(0,12)+"…":"missing")),
-   p?.cv_link?[h("dt",{},"CV link"),h("dd",{},link(p.cv_link,str(p.cv_link)))]:null,
+   cv?[h("dt",{},"CV link"),h("dd",{},link(cv,cv))]:null,
    c.local?[h("dt",{},"Local drafts"),h("dd",{},str(c.local))]:null),
   h("div",{class:"letter",tabindex:"0","aria-label":"Letter text"},str(p?.body)||"No letter text synced."),
+  toIn?h("p",{},h("label",{for:"p-to"},"Recipient email "),toIn,h("span",{class:"small",id:"p-to-help"}," The drafts name no recipient: type the address from the posting.")):null,
   email&&!S.mcp?h("p",{class:"small"},"Gmail is not reachable from this view. Send from Claude Code instead: press Approve only, then ask Claude to send the approved application. Claude Code asks you to confirm the exact email before it goes out."):null,
   file?h("p",{},h("label",{for:"p-cv"},"Attach the CV PDF (optional; otherwise the CV link above goes in the letter) "),file):null,
   why?h("p",{class:"tag"},why):null,msg,
   h("div",{class:"act"},send,h("button",{class:"btn ghostb",onclick:()=>dlg.close()},"Cancel"))].filter(Boolean));
  dlg.showModal();
 }
-const safeEmail=v=>typeof v==="string"&&/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(v);
-async function approve(c,p,hash,email,btn,msg,file){
+async function approve(c,p,hash,email,btn,msg,file,toIn){
  btn.disabled=true;
- if(!email||!S.mcp){msg.textContent="Saving…";if(await writeMove(c,{to:"approved",draft_hash:hash})){msg.textContent="Approved. Claude records it at the next sync.";setTimeout(()=>$("panel").close(),900)}else{msg.textContent="Not saved.";btn.disabled=false}return}
+ if(!hash||!p||SENT.has(c.id)){msg.textContent="Refused: no complete drafts, or already sent.";return}
+ let ph="";
+ try{ph=await sha256(canon(p))}catch{}
+ if(!ph||ph!==c.payload_hash){msg.textContent="Refused: the letter shown does not match what Claude exported. Ask Claude to sync the board, then try again.";return}
+ const rec={to:"approved",draft_hash:hash,payload_hash:ph};
+ if(!email||!S.mcp){msg.textContent="Saving…";if(await writeMove(c,rec)){msg.textContent="Approved. Claude records it at the next sync.";setTimeout(()=>$("panel").close(),900)}else{msg.textContent="Not saved.";btn.disabled=false}return}
+ const to=p.to||toIn?.value.trim();
+ if(!safeEmail(to)){msg.textContent="Type a valid recipient address.";btn.disabled=false;return}
  msg.textContent="Sending…";
- const input={to:[p.to],subject:str(p.subject),body:str(p.body)+(p.cv_link&&!file?.files?.[0]?"\n\nCV: "+p.cv_link:"")};
- const f=file?.files?.[0];if(f)input.attachments=[{content:{$file:{data:f,name:f.name,type:f.type||"application/pdf"}},filename:f.name,mimeType:f.type||"application/pdf"}];
+ const f=file?.files?.[0],cv=safeUrl(p.cv_link);
+ const input={to:[to],subject:str(p.subject),body:str(p.body)+(cv&&!f?"\n\nCV: "+cv:"")};
+ if(f)input.attachments=[{content:{$file:{data:f,name:f.name,type:f.type||"application/pdf"}},filename:f.name,mimeType:f.type||"application/pdf"}];
  let res;
  try{res=await S.mcp.callTool("Gmail","send_message",input)}
- catch(e){msg.textContent=({needs_reauth:"Reconnect Gmail in claude.ai Settings → Connectors, then try again.",server_not_connected:"Add the Gmail connector in claude.ai Settings → Connectors, then try again.",selection_required:"Choose which Gmail connector to use when claude.ai asks, then try again.",not_in_manifest:"Gmail is not allowed for this page. Allow it when claude.ai asks, or send from Claude Code.",approval_required:"Sending needs your approval: allow Gmail when claude.ai asks, then press the button again.",blocked_by_policy:"Your organization blocks sending from this page.",tool_error:"Gmail refused the message: "+str(e?.message),server_unavailable:"The send may or may not have gone out. Check Gmail Sent before you try again.",upstream_error:"The send may or may not have gone out. Check Gmail Sent before you try again."}[e?.code])||"Not sent: "+str(e?.message||e);btn.disabled=false;return}
- const id=str(res?.payload?.id);
+ catch(e){
+  const unsure=e?.code==="server_unavailable"||e?.code==="upstream_error";
+  if(unsure)SENT.add(c.id); // the send may have gone out: never offer a second send in this session
+  msg.textContent=({needs_reauth:"Reconnect Gmail in claude.ai Settings → Connectors, then try again.",server_not_connected:"Add the Gmail connector in claude.ai Settings → Connectors, then try again.",selection_required:"Choose which Gmail connector to use when claude.ai asks, then try again.",not_in_manifest:"Gmail is not allowed for this page. Allow it when claude.ai asks, or send from Claude Code.",approval_required:"Sending needs your approval: allow Gmail when claude.ai asks, then press the button again.",blocked_by_policy:"Your organization blocks sending from this page.",tool_error:"Gmail refused the message: "+str(e?.message)}[e?.code])||(unsure?"The send may or may not have gone out. Check Gmail Sent; this page will not send it again.":"Not sent: "+str(e?.message||e));
+  btn.disabled=unsure;return}
+ SENT.add(c.id);
  msg.textContent="Sent. Recording it…";
- msg.textContent=await writeMove(c,{to:"approved",draft_hash:hash,sent:{via:"gmail",message_id:id,at:new Date().toISOString()}})?"Sent and recorded. Claude moves it to applied at the next sync.":"Sent, but the board could not record it. Tell Claude: sent "+str(c.id)+" from Gmail.";
+ msg.textContent=await writeMove(c,{...rec,sent:{via:"gmail",message_id:str(res?.payload?.id),to,at:new Date().toISOString()}})?"Sent and recorded. Claude moves it to applied at the next sync.":"Sent, but the board could not record it. Check Gmail Sent and tell Claude: sent "+str(c.id)+" from Gmail. This page will not send it again.";
 }
 
 /* ---------- sources & consents ---------- */
@@ -275,8 +298,11 @@ function saveConsent(host,v){
  consentQ=consentQ.then(()=>S.db.doc("consents/"+S.uid).set({sites:S.consent,updated_at:new Date().toISOString()})).then(()=>say("Saved: "+host+" "+v),e=>say(errText(e)));
 }
 function optinCommand(){
- const root=str(S.meta?.plugin_root)||"<plugin root>";
- return ["always","once"].map(sc=>{const hs=Object.keys(S.consent).filter(k=>S.consent[k]===sc&&S.sources[k]).sort();return hs.length?`python "${root}/scripts/browse_budget.py" optin ${hs.map(x=>"--site "+x).join(" ")} --scope ${sc} --yes`:""}).filter(Boolean).join("\n");
+ const pr=str(S.meta?.plugin_root),root=/^[\w .:\/\\~+()-]+$/.test(pr)?pr:"<plugin root>";
+ const pick=sc=>Object.keys(S.consent).filter(k=>S.consent[k]===sc&&S.sources[k]&&/^[a-z0-9.-]+$/i.test(k)).sort();
+ const no=pick("no");
+ return [...["always","once"].map(sc=>{const hs=pick(sc);return hs.length?`python "${root}/scripts/browse_budget.py" optin ${hs.map(x=>"--site "+x).join(" ")} --scope ${sc} --yes`:""}),
+  no.length?`# No = no change for: ${no.join(" ")} (to revoke one already opted in, delete it from browse-optin.json in the data folder)`:""].filter(Boolean).join("\n");
 }
 async function copy(text,btn){try{await navigator.clipboard.writeText(text);btn.textContent="Copied"}catch{const r=document.createRange();r.selectNodeContents($("cmd"));getSelection().removeAllRanges();getSelection().addRange(r);btn.textContent="Selected: copy it"}setTimeout(()=>btn.textContent="Copy command",2500)}
 

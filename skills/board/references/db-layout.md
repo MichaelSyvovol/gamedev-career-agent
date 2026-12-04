@@ -28,9 +28,9 @@ Pass this whole object to `declare_capabilities` after the first publish (and ag
 
 | Path | Writer | Reader | Fields |
 |---|---|---|---|
-| `cards/{id}` | agent (sync push) | page | Every field of one `board.py export` card: `id`, `title`, `company`, `source`, `url`, `score`, `band`, `known`, `summary`, `state`, `readiness{cv,pdf,cover_letter,email,factcheck}`, `applied`, `star`, `market`. Optional, added by the agent: `payload` (below), `draft_hash`, `local` (the job's draft folder path). |
-| `moves/{id}` | page (owner's drag, "Move to…", Approve or Send) | agent (sync pull) | `to`, `from`, `at`; `draft_hash` when `to` is `approved`; `sent{via:"gmail", message_id, at}` when the page sent the email. The agent deletes each move after `board.py pull` and reports refusals in `meta/sync.results`. |
-| `consents/{self}` | page (owner's switches) | page | `sites{<host>: "always"|"once"|"no"}`, `updated_at`. Display only: see "Consent rows" below. |
+| `cards/{id}` | agent (sync push) | page | Every field of one `board.py export` card, unchanged: `id`, `title`, `company`, `source`, `url`, `score`, `band`, `known`, `summary`, `state`, `readiness{cv,pdf,cover_letter,email,factcheck}`, `applied`, `star`, `market`, `salary` (range text or ""), `local` (the job folder when any draft exists, else null), `draft_hash` (null unless `cv.md`, `cover-letter.txt` and `email.txt` all exist), `payload` (below, null without `draft_hash`), `payload_hash`. |
+| `moves/{id}` | page (owner's drag, "Move to…", Approve or Send) | agent (sync pull) | `to`, `from`, `at`; `draft_hash` and `payload_hash` when `to` is `approved`; `sent{via:"gmail", message_id, to, at}` when the page sent the email. The page never overwrites a move that has `sent`. The agent deletes each move after `board.py pull` and reports refusals in `meta/sync.results`. |
+| `consents/{self}` | page (owner's switches); the agent can also write it, because it writes as the owner | page | `sites{<host>: "always"|"once"|"no"}`, `updated_at`. Display only: see "Consent rows" below. |
 | `sources/{host}` | agent | page | `name`, `url`, `group`, `region`, `risk`, `rules`, `active`. One per preset entry with a URL; `{host}` is the URL host without `www.` (LinkedIn and Facebook subdomains fold to `linkedin.com` / `facebook.com`). |
 | `watchlist/{id}` | page (owner adds or removes) and agent (resolution results) | agent, page | `name` (company name or careers URL as typed), `added_at`, `by`; agent may add `careers_url`, `ats`, `status`. `{id}` is a lowercase slug of the name. |
 | `accounts/{site}` | agent | page | `site`, `registered`, `profile_filled`, `date`, `profile_url`. Never a password. |
@@ -39,7 +39,14 @@ Pass this whole object to `declare_capabilities` after the first publish (and ag
 
 ### `payload`
 
-`{channel: "email"|"form"|"djinni", to, subject, body, cv_link}`. `to` is the recipient address for email, the form or posting URL otherwise. `body` is the letter text exactly as drafted. `cv_link` is an `https://` link to the CV if the owner has one; the page appends it to the email when no PDF is attached.
+Built by `board.py export` from the job folder: `{channel, to, subject, body, cv_link}`.
+
+- `channel`: `email` when the posting text or `NEXT.md` names an address or asks for applications by email (a heuristic); otherwise `djinni` for Djinni postings and `form` for the rest.
+- `to`: the `To:` line of `email.txt` when it has one, else null. `render.py` writes only `Subject:` today, so for email the page asks the owner to type the recipient.
+- `subject`, `body`: from `email.txt` (header lines split off) for email; `body` is `cover-letter.txt` otherwise.
+- `cv_link`: `cv_link` from `profile.json` when it starts with `https://`, else null.
+
+`payload_hash` is SHA-256 of the payload as canonical JSON (keys sorted, no spaces, UTF-8, non-ASCII unescaped). The page recomputes it from the payload it shows and refuses Approve or Send on a mismatch, and refuses both when `draft_hash` is null. Send uses the payload fields untouched (plus the typed recipient when `to` is null) and records `draft_hash` and `payload_hash` in the move.
 
 ## Field rules
 

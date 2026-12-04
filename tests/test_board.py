@@ -10,8 +10,8 @@ from hunter.models import Opportunity
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
 
 
-def seed(root, i="a1", title="Gameplay Programmer", state="drafted", text="One.\nTwo.\nThree.\nFour."):
-    o = Opportunity(id=i, title=title, company="Acme", source_url=f"https://x.test/{i}", sources=["s1"], text=text)
+def seed(root, i="a1", title="Gameplay Programmer", state="drafted", text="One.\nTwo.\nThree.\nFour.", src="s1", **kw):
+    o = Opportunity(id=i, title=title, company="Acme", source_url=f"https://x.test/{i}", sources=[src], text=text, **kw)
     store.save(root, [o])
     tracker.upsert(root, o, "discovered")
     tracker.upsert(root, o, "scored", score=7.5, band="good")
@@ -157,3 +157,70 @@ def test_known_from_newest_run_result(tmp_path):
 def test_non_dict_move_gets_error_result(tmp_path):
     r = board.apply_moves(tmp_path, ["x", None])
     assert [x["ok"] for x in r] == [False, False]
+
+
+def drafts(root, email="Subject: Hello\n\nBody text\n", i="a1"):
+    j = job_dir(root, i)
+    (j / "cv.md").write_text("cv", encoding="utf-8")
+    (j / "cover-letter.txt").write_text("Dear team,\nletter\n", encoding="utf-8")
+    (j / "email.txt").write_text(email, encoding="utf-8")
+    return j
+
+
+def test_card_draft_hash_and_email_payload(tmp_path):
+    seed(tmp_path, text="Send your CV to jobs@acme.test")
+    j = drafts(tmp_path, "To: jobs@acme.test\nSubject: Hello\n\nBody text\n")
+    c = board.build_cards(tmp_path)[0]
+    assert c["draft_hash"] == board.draft_hash(j) and c["local"] == str(j)
+    assert c["payload"] == {"channel": "email", "to": "jobs@acme.test", "subject": "Hello", "body": "Body text",
+                            "cv_link": None}
+    assert c["payload_hash"] == board.payload_hash(c["payload"])
+
+
+def test_email_payload_without_recipient_leaves_to_null(tmp_path):
+    seed(tmp_path, text="Apply by email, please.")
+    drafts(tmp_path)
+    p = board.build_cards(tmp_path)[0]["payload"]
+    assert p["channel"] == "email" and p["to"] is None and p["subject"] == "Hello" and p["body"] == "Body text"
+
+
+def test_form_and_djinni_payload_use_cover_letter(tmp_path):
+    seed(tmp_path)
+    seed(tmp_path, i="d1", src="djinni")
+    drafts(tmp_path)
+    drafts(tmp_path, i="d1")
+    by = {c["id"]: c["payload"] for c in board.build_cards(tmp_path)}
+    assert by["a1"] == {"channel": "form", "to": None, "subject": None, "body": "Dear team,\nletter", "cv_link": None}
+    assert by["d1"]["channel"] == "djinni"
+
+
+def test_no_hash_or_payload_without_all_drafts(tmp_path):
+    seed(tmp_path, text="mail jobs@acme.test")
+    j = drafts(tmp_path)
+    (j / "email.txt").unlink()
+    c = board.build_cards(tmp_path)[0]
+    assert c["draft_hash"] is None and c["payload"] is None and c["payload_hash"] is None
+    assert c["local"] == str(j)
+    seed(tmp_path, i="b2")
+    assert next(x for x in board.build_cards(tmp_path) if x["id"] == "b2")["local"] is None
+
+
+def test_cv_link_https_only(tmp_path):
+    seed(tmp_path)
+    drafts(tmp_path)
+    for link, want in (("https://cv.test/me.pdf", "https://cv.test/me.pdf"), ("http://cv.test/me.pdf", None),
+                       ("javascript:alert(1)", None)):
+        (tmp_path / "profile.json").write_text(json.dumps({"cv_link": link}), encoding="utf-8")
+        assert board.build_cards(tmp_path)[0]["payload"]["cv_link"] == want
+
+
+def test_payload_hash_is_canonical_json():
+    want = board.hashlib.sha256('{"a":null,"b":"é\\n"}'.encode("utf-8")).hexdigest()
+    assert board.payload_hash({"b": "é\n", "a": None}) == want
+
+
+def test_card_salary_range(tmp_path):
+    seed(tmp_path, salary_min=3000, salary_max=4500, salary_currency="USD", salary_period="month")
+    seed(tmp_path, i="b2", salary_max=5000)
+    by = {c["id"]: c["salary"] for c in board.build_cards(tmp_path)}
+    assert by == {"a1": "3000-4500 USD/month", "b2": "5000"}

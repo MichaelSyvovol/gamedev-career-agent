@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import html
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -35,6 +36,52 @@ def draft_hash(job_dir: Path) -> str:
     return h.hexdigest()
 
 
+# shortcut: any address or "apply by email" phrase in the posting or NEXT.md means the email channel; upgrade
+# when drafts record the channel explicitly.
+_EMAIL_APPLY = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+|appl(?:y|ication)s? (?:by|via) e-?mail"
+                          r"|send (?:us )?(?:your )?(?:cv|resume|application)", re.IGNORECASE)
+
+
+def _read(path: Path) -> str | None:
+    try:
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
+def _https(url) -> str | None:
+    return url if isinstance(url, str) and url.lower().startswith("https://") else None
+
+
+def payload_hash(payload: dict) -> str:
+    # Same bytes as the page's JSON.stringify over sorted keys.
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+                          .encode("utf-8")).hexdigest()
+
+
+def payload(job: Path, posting: Opportunity | None, source: str, cv_link: str | None = None) -> dict | None:
+    email, letter = _read(job / "email.txt"), _read(job / "cover-letter.txt")
+    if email is None or letter is None or not (job / "cv.md").is_file():
+        return None
+    head, _, rest = email.partition("\n\n")
+    fields = dict(re.findall(r"^(Subject|To): *(.*)$", head, re.MULTILINE)) if rest else {}
+    said = " ".join(t for t in (posting.text if posting else "", _read(job / "NEXT.md") or "") if t)
+    if _EMAIL_APPLY.search(said):
+        channel, subject, body = "email", fields.get("Subject") or None, (rest if fields else email).strip()
+    else:
+        channel, subject, body = ("djinni" if source == "djinni" else "form"), None, letter.strip()
+    return {"channel": channel, "to": fields.get("To") or None if channel == "email" else None,
+            "subject": subject, "body": body, "cv_link": _https(cv_link)}
+
+
+def _salary(p: Opportunity | None) -> str:
+    if not p or (p.salary_min is None and p.salary_max is None):
+        return ""
+    lo, hi = p.salary_min, p.salary_max
+    rng = f"{lo}-{hi}" if lo is not None and hi is not None and lo != hi else str(lo if lo is not None else hi)
+    return rng + (f" {p.salary_currency}" if p.salary_currency else "") + (f"/{p.salary_period}" if p.salary_period else "")
+
+
 def _known(root: Path) -> dict[str, float]:
     out: dict[str, float] = {}
     for p in sorted((Path(root) / "runs").glob("*/result.json")):  # oldest first, newest wins
@@ -54,23 +101,37 @@ def _summary(text: str) -> str:
 
 
 def card(row: dict, posting: Opportunity | None, job: Path | None, market: dict | None,
-         starred: set[str] = frozenset(), known: float | None = None) -> dict:
+         starred: set[str] = frozenset(), known: float | None = None, cv_link: str | None = None) -> dict:
+    source = row["sources"].split(";")[0] if row["sources"] else ""
+    try:
+        dh = draft_hash(job) if job else None
+    except OSError:
+        dh = None
+    pay = payload(job, posting, source, cv_link) if dh else None
+    drafts = bool(job) and any((job / n).is_file() for n in DRAFT_FILES)
     return {
         "id": row["id"], "title": row["title"], "company": row["company"], "url": row["url"],
-        "source": row["sources"].split(";")[0] if row["sources"] else "",
+        "source": source,
         "score": row["score"], "band": row["band"], "known": known,
         "summary": _summary(posting.text) if posting else "", "state": row["state"],
         "readiness": readiness(job) if job else dict.fromkeys(READY_KEYS, False),
         "applied": bool(posting and posting.applied) or row["state"] in _APPLIED,
-        "star": row["company"] in starred, "market": market,
+        "star": row["company"] in starred, "market": market, "salary": _salary(posting),
+        "local": str(job) if drafts else None, "draft_hash": dh, "payload": pay,
+        "payload_hash": payload_hash(pay) if pay else None,
     }
 
 
 def build_cards(root: Path, starred: set[str] = frozenset()) -> list[dict]:
     out, known = [], _known(root)
+    try:
+        cv_link = json.loads((Path(root) / "profile.json").read_text(encoding="utf-8")).get("cv_link")
+    except (OSError, ValueError, AttributeError):
+        cv_link = None
     for r in tracker.load(root):
         job = job_dir(root, r["id"], create=False)
-        out.append(card(r, store.load_posting(root, r["id"]), job if job.is_dir() else None, None, starred, known.get(r["id"])))
+        out.append(card(r, store.load_posting(root, r["id"]), job if job.is_dir() else None, None, starred,
+                        known.get(r["id"]), cv_link))
     return out
 
 

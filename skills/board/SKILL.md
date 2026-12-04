@@ -40,7 +40,7 @@ Run when the owner asks, and at the start and the end of every discover or evalu
 **Push (after a pull, and at the end of a run):**
 
 1. `python "${CLAUDE_PLUGIN_ROOT}/scripts/board.py" export --out "<run>/board-cards.json"`.
-2. Optionally enrich drafted cards: `local` (the job's folder `<data>/jobs/<id>/`) and `payload` (`references/db-layout.md`), with `body` copied verbatim from the job's `email.txt` (channel email) or `cover-letter.txt` (other channels). Never invent a recipient: leave `payload` out if the posting gives no address or form URL. `draft_hash` is not in the export yet, so the page keeps Approve disabled until it is; say so if the owner asks to approve on the board.
+2. Upload the exported cards as they are. The export already carries `draft_hash`, `payload` and `payload_hash` (`references/db-layout.md`); never edit them, or the page refuses to send.
 3. `db_list` collection `cards` (page through `nextCursor`) for versions. `db_write` one `set` per card (`ifVersion` when it exists), at most 50 ops per call. Delete cards whose id is no longer in the export.
 4. Sources, only on create or when `presets/gamedev/sources.json` changed: Read it and `<data>/browse-optin.json`, and write one `sources/{host}` per entry with a URL (fields and host rule in `references/db-layout.md`; `risk` from `terms_findings` when the host has an entry, else "Terms not checked"; `rules` with the limits `browse_budget.py` enforces; `active` from the opt-in file).
 5. `db_write` `meta/sync`: `at` (now, UTC ISO), `plugin_root` (`${CLAUDE_PLUGIN_ROOT}` with forward slashes), `cards` (count), `results` (the pull lines, or `[]`).
@@ -57,4 +57,5 @@ Give the owner the file path and say plainly: the page is read-only, moves made 
 ## Limits to state when relevant
 
 - The board is as fresh as the last sync (`meta/sync.at` is shown on the page).
-- Sending from the page needs the Gmail connector in claude.ai and the owner's allow; a PDF can be attached only where the viewer supports file arguments, otherwise the letter carries `cv_link`.
+- Sending from the page needs the Gmail connector in claude.ai and the owner's allow; a PDF can be attached only where the viewer supports file arguments, otherwise the letter carries `cv_link` (from `profile.json`, https only).
+- The email channel is a heuristic, and the recipient is typed by the owner on the page until drafts record it.
