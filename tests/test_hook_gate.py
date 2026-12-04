@@ -450,3 +450,42 @@ def test_gmail_create_draft_asks(data, tool):
     out = run_hook(data, {"tool_name": tool, "tool_input": tool_input})
     assert out["permissionDecision"] == "ask"
     assert "owner must confirm" in out["permissionDecisionReason"]
+
+
+def _board_approve(data):
+    from test_approval import _board_job
+    return _board_job(data)
+
+
+def test_board_approved_ask(data):
+    _board_approve(data)
+    out = run_hook(data, {"tool_name": APPLY, "tool_input": {"job_id": "a1", "cover_letter": "x"}})
+    assert out["permissionDecision"] == "ask" and "board" in out["permissionDecisionReason"]
+
+
+def test_board_approved_stale_hash_denied(data):
+    j = _board_approve(data)
+    (j / "cover-letter.txt").write_text("changed", encoding="utf-8")
+    out = run_hook(data, {"tool_name": APPLY, "tool_input": {"job_id": "a1", "cover_letter": "x"}})
+    assert out["permissionDecision"] == "deny"
+
+
+def test_no_approval_still_denied(data):
+    _board_approve(data)
+    for ti in ({"job_id": "other"}, {"cover_letter": "x"}, {"job_id": ["a1"]}):
+        assert run_hook(data, {"tool_name": APPLY, "tool_input": ti})["permissionDecision"] == "deny"
+
+
+def test_board_approval_wrong_tracker_state_denied(data):
+    from hunter import tracker
+    _board_approve(data)
+    tracker.owner_move(data, "a1", "applied", "")
+    out = run_hook(data, {"tool_name": APPLY, "tool_input": {"job_id": "a1"}})
+    assert out["permissionDecision"] == "deny"
+
+
+@pytest.mark.parametrize("tool", [
+    "mcp__claude_ai_gmail__create_draft", "mcp__claude_ai_Gmail__update_draft"])
+def test_draft_tools_case_insensitive_and_update_ask(data, tool):
+    out = run_hook(data, {"tool_name": tool, "tool_input": {"to": "a@b.c", "body": "hi"}})
+    assert out["permissionDecision"] == "ask"

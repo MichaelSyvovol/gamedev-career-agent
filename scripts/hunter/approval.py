@@ -99,3 +99,19 @@ def check_and_consume(root: Path, tool: str, recipient: str, attachments: list[s
         return False, "approval record already used" if saw_used else "approval record expired" if saw_expired else "no usable approval record"
     except Exception as e:  # fail closed on anything unexpected
         return False, f"approval check failed: {type(e).__name__}: {e}"
+
+
+def board_approved(root: Path, job_id: str) -> bool:
+    """True only when the job is `approved` in the tracker and approved.json matches the current drafts."""
+    try:
+        from . import board, tracker
+        from .datadir import job_dir
+        if not isinstance(job_id, str):
+            return False
+        job = job_dir(Path(root), job_id, create=False)
+        rec = json.loads((job / "approved.json").read_text(encoding="utf-8"))
+        row = next((r for r in tracker.load(Path(root)) if r["id"] == job_id), None)
+        return bool(row and row["state"] == "approved" and isinstance(rec, dict)
+                    and rec.get("draft_hash") == board.draft_hash(job))
+    except Exception:  # fail closed
+        return False

@@ -154,3 +154,38 @@ def test_approve_escapes_control_characters(tmp_path):
         assert bad not in out, bad
     assert b"\\x1b" in out and b"\\x0d" in out
     assert b"tab\there\nnext line" in out
+
+
+def _board_job(root, state="approved"):
+    from hunter import board, store, tracker
+    from hunter.datadir import job_dir
+    from hunter.models import Opportunity
+    o = Opportunity(id="a1", title="T", company="Acme", source_url="https://x.test/a1", sources=["s"], text="x")
+    store.save(root, [o])
+    tracker.upsert(root, o, "discovered")
+    tracker.upsert(root, o, "scored", score=7.0, band="good")
+    tracker.upsert(root, o, "drafted")
+    j = job_dir(root, "a1")
+    for n in ("cv.md", "cover-letter.txt", "email.txt"):
+        (j / n).write_text(n, encoding="utf-8")
+    if state == "approved":
+        assert board.apply_moves(root, [{"id": "a1", "to": "approved", "draft_hash": board.draft_hash(j)}])[0]["ok"]
+    return j
+
+
+def test_board_approved_true_then_false_when_stale(tmp_path):
+    from hunter.approval import board_approved
+    j = _board_job(tmp_path)
+    assert board_approved(tmp_path, "a1")
+    (j / "cv.md").write_text("changed", encoding="utf-8")
+    assert not board_approved(tmp_path, "a1")
+
+
+def test_board_approved_false_without_record_state_or_job(tmp_path):
+    from hunter.approval import board_approved
+    j = _board_job(tmp_path)
+    (j / "approved.json").unlink()
+    assert not board_approved(tmp_path, "a1")
+    assert not board_approved(tmp_path, "missing")
+    assert not board_approved(tmp_path, "../x")
+    assert not board_approved(tmp_path, 5)

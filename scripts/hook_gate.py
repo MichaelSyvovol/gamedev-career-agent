@@ -32,7 +32,7 @@ GATED_TOOLS = frozenset({
     "mcp__claude_ai_Google_Drive__create_file",
     "mcp__ide__executeCode",
 })
-DRAFT_TOOL = re.compile(r"mcp__[\w-]*Gmail[\w-]*__create_draft")
+DRAFT_TOOL = re.compile(r"mcp__[\w-]*gmail[\w-]*__(?:create|update)_draft", re.IGNORECASE)
 OUTBOUND_NAME = re.compile(r"apply|send|submit|upload|share|forward|invite", re.IGNORECASE)
 OUTBOUND_SHELL = re.compile(
     r"(?<![\w.-])(?:curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm|ssh|scp|sftp|rclone|git\s+push|gh\s+(?:api|pr|issue|release|gist))(?![\w-])",
@@ -196,8 +196,12 @@ def _evaluate(raw: bytes, env, now):
         return None, tool, tool_input, None
     if not isinstance(tool_input, dict):
         return _deny("malformed tool_input for a gated tool"), tool, tool_input, None
+    root = datadir.resolve_data_dir(env)
+    if approval.board_approved(root, tool_input.get("job_id")):
+        return (_decision("ask", "the owner approved this job's drafts on the board; confirm this exact action in the prompt."),
+                tool, tool_input, None)
     recipient, attachments, content = approval.action_from_tool_input(tool_input)
-    ok, reason = approval.check_and_consume(datadir.resolve_data_dir(env), tool, recipient, attachments, content,
+    ok, reason = approval.check_and_consume(root, tool, recipient, attachments, content,
                                             now=now, fields=tool_input)
     if ok:
         return (_decision("ask", f"{reason}. Approval record consumed; confirm this exact action in the prompt."),
