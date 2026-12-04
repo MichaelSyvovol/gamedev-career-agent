@@ -80,3 +80,11 @@ def test_profile_confidence_lowers_status_never_raises(tmp_path):
     assert effective_status(3, "reliable") == "tentative"
     assert "tentative" in label("uk", 10, cap)
     assert profile_cap(tmp_path, "en") is None
+
+
+def test_borrowed_profile_label(tmp_path):
+    from hunter.voice import label, profile_cap
+    (tmp_path / "voice").mkdir()
+    (tmp_path / "voice" / "profile-en.md").write_text("- Confidence: tentative; borrowed from the uk profile; 1 en sample\n", encoding="utf-8")
+    cap = profile_cap(tmp_path, "en")
+    assert cap == "borrowed" and "borrowed" in label("en", 1, cap)

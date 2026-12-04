@@ -8,7 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hunter.datadir import job_dir, load_profile, resolve_data_dir  # noqa: E402
 from hunter.drafts import check_shape  # noqa: E402
 from hunter.factcheck import CvUnavailable, Problem, check_cv, check_message, content_hash, load_cv_text  # noqa: E402
-from hunter.voice import inventory, label  # noqa: E402
+from hunter.voice import inventory, label, profile_cap  # noqa: E402
 
 DRAFTS = ("cv.json", "letter.json", "email.json")
 
@@ -51,7 +51,7 @@ def main(argv=None) -> int:
         if not folder.is_dir():
             raise ValueError(f"no job folder {folder}")
         posting = json.loads((folder / "posting.json").read_text(encoding="utf-8-sig"))
-        posting = {"title": str(posting["title"]), "company": str(posting["company"]), "text": str(posting["text"])}
+        posting = {"title": str(posting["title"]), "company": str(posting["company"]), "text": str(posting["text"]), "language": str(posting.get("language", "en"))}
     except (OSError, ValueError, KeyError, TypeError) as e:  # CvUnavailable is a ValueError
         print(f"input error: {e}", file=sys.stderr)
         return 2
@@ -59,6 +59,7 @@ def main(argv=None) -> int:
     if not present:
         print("input error: no cv.json, letter.json or email.json in the job folder", file=sys.stderr)
         return 2
+    lang = "uk" if posting.get("language") == "uk" else "en"
     problems: list[tuple[str, Problem]] = []
     for name in present:
         doc, err = _read(folder / name)
@@ -72,7 +73,7 @@ def main(argv=None) -> int:
         "problems": [row(n, p) for n, p in blocks],
         "notes": [row(n, p) for n, p in notes],
         "hashes": {n: content_hash(folder / n) for n in ("posting.json", *present)},
-        "voice_label": label("en", inventory(root).get("en", 0)),
+        "voice_label": label(lang, inventory(root).get(lang, 0), profile_cap(root, lang)),
     }
     (folder / "factcheck.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     for prefix, items in (("", result["problems"]), ("note ", result["notes"])):

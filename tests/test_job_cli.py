@@ -239,3 +239,10 @@ def test_render_prints_ats_warnings(data):
     make_job(data, cv=cv)
     run(FACTCHECK, data, "--id", "j1")
     assert "ATS warning: no 'Skills' heading" in run(RENDER, data, "--id", "j1").stdout
+
+
+def test_factcheck_voice_label_uses_posting_language(data):
+    make_job(data, posting={**POSTING, "language": "uk"}, cv=load("cv-good.json"))
+    run(FACTCHECK, data, "--id", "j1")
+    out = json.loads((data / "jobs" / "j1" / "factcheck.json").read_text(encoding="utf-8"))
+    assert " uk samples" in out["voice_label"]

@@ -41,7 +41,7 @@ def profile_cap(root: Path, lang: str) -> str | None:
     """Confidence the profile file itself declares; it may only lower the count-based status."""
     f = root / "voice" / f"profile-{lang}.md"
     try:
-        m = re.search(r"^- Confidence:\s*(tentative|provisional|reliable)", f.read_text(encoding="utf-8"), re.M | re.I)
+        m = re.search(r"^- Confidence:\s*(?:tentative;\s*)?(borrowed|tentative|provisional|reliable)", f.read_text(encoding="utf-8"), re.M | re.I)
     except OSError:
         return None
     return m.group(1).lower() if m else None
@@ -53,6 +53,8 @@ def effective_status(n: int, cap: str | None = None) -> str:
 
 
 def label(lang: str, n: int, cap: str | None = None) -> str:
+    if cap == "borrowed" and n < MIN_SAMPLES:
+        return f"Voice: tentative profile borrowed from another language at the owner's instruction ({n} {lang} samples)"
     if n < MIN_SAMPLES:
         return f"Voice: neutral professional register ({n} {lang} samples; a voice profile needs {MIN_SAMPLES})"
     return f"Voice: {effective_status(n, cap)} profile ({n} {lang} samples)"
