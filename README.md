@@ -19,7 +19,7 @@ Works (tested with invented fixtures, standard-library Python only):
 
 Not covered by fixtures or automated tests: reading postings from Djinni (the connector is called by the discover skill in a live session) and how the model scores with the matcher agent.
 
-Does not exist yet: native PDF output (use browser print of `cv.html`), Ukrainian drafts, apply-assist, ATS adapters, liveness checks, company research, follow-up drafting.
+Does not exist yet: native PDF output (use browser print of `cv.html`), apply-assist, ATS adapters, liveness checks, follow-up drafting. Ukrainian drafts (for Ukrainian postings) and company research exist and are described below.
 
 Terms checked 2026-12-04: InGameJob and DOU forbid automated reading, so the plugin reads them only from text you paste. Unverified: whether postings are still live, Ukrainian role titles in drafts. Eval suite: 24 of 25 cases at 1.0 in the last full run, one case (`voice-too-few-samples`) is flaky.
 
