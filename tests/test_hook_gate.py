@@ -325,7 +325,7 @@ def test_hook_allows_job_scripts_with_id(data, installed, name):
 
 @pytest.mark.parametrize("tail", [
     "; python -c \"print(1)\"", " && python -c x", " | sh", " & calc", " `whoami`", " $(whoami)", " > out.txt",
-    " < in.txt", "\npython -c x", "\r\nrm x", " --note \"$(id)\"", " (Remove-Item x)", " ;python -c x", "&python -c x"])
+    " < in.txt", "\npython -c x", "\r\nrm x", " --note \"$(id)\"", " (Remove-Item x)", " ;python -c x", "&python -c x", " %APPDATA%", " ^&calc"])
 def test_own_script_matcher_rejects_chained_or_forged_commands(installed, tail):
     import hook_gate
     root, extra = installed
@@ -417,3 +417,10 @@ def test_gate_log_malformed_input_is_logged_as_deny(data):
     "mcp__claude-in-chrome__javascript_tool", "mcp__plugin_browser-use_browser-use__browser_exec"])
 def test_hook_browser_script_tools_ask(data, tool):
     assert decision(run_hook(data, {"tool_name": tool, "tool_input": {}})) == "ask"
+
+
+@pytest.mark.parametrize("arg", ["--data-dir C:/Users/o/.claude/settings.json", "--file C:/Users/o/.claude-personal/hooks/x.json"])
+def test_own_script_matcher_rejects_args_naming_claude_config(installed, arg):
+    import hook_gate
+    root, extra = installed
+    assert not hook_gate._is_own_script(_cmd(root, "doctor", arg), extra)

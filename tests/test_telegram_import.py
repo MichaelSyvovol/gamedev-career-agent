@@ -39,3 +39,16 @@ def test_folder_and_full_export_layout(tmp_path):
     script = Path(__file__).parents[1] / "scripts" / "telegram_import.py"
     r = subprocess.run([sys.executable, str(script), "--file", str(exp), "--from-name", "Me", "--lang", "en", "--data-dir", str(tmp_path)], capture_output=True, text=True)
     assert r.returncode == 0 and "2 messages" in r.stdout
+
+
+def test_cli_never_overwrites_existing_samples(tmp_path):
+    d = tmp_path / "voice" / "samples" / "uk"
+    d.mkdir(parents=True)
+    (d / "telegram-002.txt").write_text("keep me", encoding="utf-8")
+    (d / "other.txt").write_text("x", encoding="utf-8")
+    f = tmp_path / "result.json"
+    f.write_text(json.dumps({"messages": [{"type": "message", "from": "Me", "text": LONG}] * 2}))
+    script = Path(__file__).parents[1] / "scripts" / "telegram_import.py"
+    subprocess.run([sys.executable, str(script), "--file", str(f), "--from-name", "Me", "--lang", "uk", "--data-dir", str(tmp_path)], check=True)
+    assert (d / "telegram-002.txt").read_text(encoding="utf-8") == "keep me"
+    assert len(list(d.glob("*.txt"))) == 4

@@ -56,7 +56,7 @@ Nothing outbound happens without the owner. Layers:
 
 Every gated decision (allow, ask, deny) is appended as one JSON line to `<data>/gate-log.jsonl`: timestamp, tool, decision, a SHA-256 hash of the action and the reason. Content is never logged. A logging failure does not change the decision. Calls that pass silently (ungated tools, ordinary file and shell commands) are not logged.
 
-Unverified (see `docs/approval-hook-check.md`, status NOT RUN): whether the hook fires for MCP tools; whether `disable-model-invocation: true` blocks the model, so layer 3 is a soft guard; which shell runs plugin hooks on Windows and whether exit 2 blocks in a live session; the Windows Store `python` stub case; `ask` behaviour when the tool is already on the owner's allow list. Text matching of protected paths is a speed bump, not a sandbox. The gated-name list is a fixed list plus a name pattern; new outbound tools may pass until added.
+Verified live (see `docs/approval-hook-check.md`): the hook fires for Bash and for MCP tools. Unverified there: whether `disable-model-invocation: true` blocks the model, so layer 3 is a soft guard; which shell runs plugin hooks on Windows and whether exit 2 blocks in a live session; the Windows Store `python` stub case; `ask` behaviour when the tool is already on the owner's allow list. Text matching of protected paths is a speed bump, not a sandbox. The gated-name list is a fixed list plus a name pattern; new outbound tools may pass until added.
 
 ## Tests
 

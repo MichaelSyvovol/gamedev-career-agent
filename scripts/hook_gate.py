@@ -48,7 +48,7 @@ SHELL_MUTATION = re.compile(
     r"add-content|out-file|remove-item|new-item|move-item|copy-item|rename-item|open\(|write|python[0-9.]*\s+-c|"
     r"git\s+(checkout|apply|restore)", re.IGNORECASE)
 OWN_SCRIPTS = ("pipeline", "tracker", "queries", "plaintext", "setup_profile", "doctor", "factcheck", "render", "voice", "research", "telegram_import")
-UNSAFE_ARG_CHARS = re.compile(r"[;&|`$()<>\r\n]")
+UNSAFE_ARG_CHARS = re.compile(r"[;&|`$()<>%^\r\n]")
 
 
 def _hunter():
@@ -124,7 +124,7 @@ def _is_own_script(command, env) -> bool:
     args = m.group(3) or ""
     if UNSAFE_ARG_CHARS.search(args):
         return False
-    return not any(t in args for t in SHELL_TOKENS + PROTECTED_SHELL_TOKENS)
+    return not (any(t in args for t in SHELL_TOKENS + PROTECTED_SHELL_TOKENS) or PROTECTED_SHELL_WRITE.search(args))
 
 
 def _names_protected_shell(text: str, env) -> bool:

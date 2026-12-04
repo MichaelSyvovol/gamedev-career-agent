@@ -1,6 +1,6 @@
 # Harness upgrade proposal
 
-**Status:** proposal for the owner's decision, nothing implemented. Written 2026-12-03 after a read-only look at the structure of a mature reference harness the owner pointed to. Only structural practices are described here. No content, names, paths or wording from that harness are copied into this repository.
+**Status:** items 1 and 2 are implemented (`posting-auditor` agent; `references/` and Ukrainian triggers in the skills); items 3 to 6 are still proposals for the owner's decision. Written 2026-12-03 after a read-only look at the structure of a mature reference harness the owner pointed to. Only structural practices are described here. No content, names, paths or wording from that harness are copied into this repository.
 
 ## Why the current plugin looks thin
 

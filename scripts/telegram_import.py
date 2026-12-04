@@ -66,8 +66,11 @@ def main(argv=None) -> int:
         return 0
     d = (a.root or resolve_data_dir()) / "voice" / "samples" / a.lang
     d.mkdir(parents=True, exist_ok=True)
-    start = len(list(d.glob("*.txt")))
-    for i, t in enumerate(found, start + 1):
+    i = 0
+    for t in found:
+        i += 1
+        while (d / f"telegram-{i:03d}.txt").exists():
+            i += 1
         (d / f"telegram-{i:03d}.txt").write_text(t, encoding="utf-8")
     return 0
 

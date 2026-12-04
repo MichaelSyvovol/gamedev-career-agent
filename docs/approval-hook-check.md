@@ -1,6 +1,11 @@
-# Approval hook check (unverified until run)
+# Approval hook check
 
-Status: NOT RUN. This check needs a headless `claude -p` session with the plugin loaded. It was written, not executed. Until it is run, both questions below are unverified and the README must call layer 3 a soft guard.
+Status: partly verified in live headless `claude -p` runs on 2026-12-03 and 2026-12-04 (Windows, plugin loaded with `--plugin-dir`, and once installed from the local marketplace):
+
+- Verified: the PreToolUse hook fires for Bash (a command that writes into the approvals folder was denied; the gate log records it) and for MCP tools (a Playwright `browser_press_key` call returned `ask` and left a log line). Owner-run scripts called by their plugin path are allowed and logged.
+- Still unverified: whether `disable-model-invocation: true` stops the model from invoking a command, the Windows Store `python` stub case, and `ask` behaviour when the tool is already on the owner's allow list. The README keeps layer 3 as a soft guard.
+
+The manual procedure below is kept so the check can be repeated.
 
 Questions:
 
