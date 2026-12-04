@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+import ipaddress
 import json
 import os
 import re
@@ -28,8 +29,10 @@ def search_query(since: date | None, label: str | None = None) -> str:
     return f"from:({senders}) {when}" + (f' label:"{label}"' if label else "")
 
 
-def unwrap(url: str) -> str:
+def unwrap(url: str, _depth: int = 0) -> str:
     u = html.unescape(url).strip()
+    if _depth >= 5:
+        return u
     try:
         p = urlsplit(u)
     except ValueError:
@@ -46,8 +49,22 @@ def unwrap(url: str) -> str:
     for key in _REDIRECT_KEYS:
         for target in parse_qs(p.query).get(key, []):
             if re.match(r"https?://", target, re.I):
-                return unwrap(target)
+                return unwrap(target, _depth + 1)
     return u
+
+
+def _public_host(u: str) -> bool:
+    try:
+        host = (urlsplit(u).hostname or "").rstrip(".")
+    except ValueError:
+        return False
+    if not host or host == "localhost" or host.endswith((".local", ".localhost", ".internal")) or "." not in host:
+        return False
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return True
+    return False  # any IP literal
 
 
 def extract_job_links(body: str) -> list[str]:
@@ -55,10 +72,9 @@ def extract_job_links(body: str) -> list[str]:
     seen: dict[str, str] = {}
     for r in raw:
         u = unwrap(r)
-        if not re.match(r"https?://", u, re.I) or _SKIP.search(u) or not _JOB.search(urlsplit(u).path):
+        if not re.match(r"https?://", u, re.I) or _SKIP.search(u) or not _public_host(u) or not _JOB.search(urlsplit(u).path):
             continue
-        canonical = u if u.startswith("https://www.linkedin.com/jobs/view/") else normalize_url(u)
-        seen.setdefault(normalize_url(u), canonical)
+        seen.setdefault(normalize_url(u), normalize_url(u))
     return list(seen.values())
 
 

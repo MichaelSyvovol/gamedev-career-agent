@@ -39,7 +39,7 @@ def test_links_deduped_and_normalised():
     plain text https://jobs.dou.ua/companies/x/vacancies/1/?utm_source=a end"""
     assert g.extract_job_links(body) == [
         "https://djinni.co/jobs/5-unity",
-        "https://www.linkedin.com/jobs/view/42/",
+        "https://linkedin.com/jobs/view/42",
         "https://jobs.dou.ua/companies/x/vacancies/1",
     ]
 
@@ -55,3 +55,19 @@ def test_state_roundtrip_and_cli(tmp_path, capsys):
     f.write_text('<a href="https://wellfound.com/jobs/77-dev">x</a>', encoding="utf-8")
     cli.main(["--data-dir", str(tmp_path), "links", "--body-file", str(f)])
     assert json.loads(capsys.readouterr().out) == ["https://wellfound.com/jobs/77-dev"]
+
+
+def test_private_hosts_and_bad_redirects_dropped():
+    body = """<a href="https://t.example.com/c?url=http://169.254.169.254/jobs/1">a</a>
+    <a href="https://t.example.com/c?url=https://localhost:8080/jobs/a">b</a>
+    <a href="http://10.0.0.5/jobs/2">c</a><a href="https://[::1]/jobs/3">d</a>
+    <a href="https://printer.local/jobs/4">e</a>
+    <a href="https://t.example.com/jobs/9?url=ftp://x/jobs/1">f</a>"""
+    assert g.extract_job_links(body) == ["https://t.example.com/jobs/9?url=ftp%3A%2F%2Fx%2Fjobs%2F1"]
+
+
+def test_unwrap_depth_guard():
+    u = "https://djinni.co/jobs/1"
+    for _ in range(8):
+        u = "https://t.example.com/c?url=" + u.replace(":", "%3A").replace("/", "%2F")
+    assert g.unwrap(u).startswith("https://t.example.com/c?url=")
