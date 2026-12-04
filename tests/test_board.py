@@ -1,0 +1,120 @@
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from hunter import board, store, tracker
+from hunter.datadir import job_dir
+from hunter.models import Opportunity
+
+SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
+
+
+def seed(root, i="a1", title="Gameplay Programmer", state="drafted", text="One.\nTwo.\nThree.\nFour."):
+    o = Opportunity(id=i, title=title, company="Acme", source_url=f"https://x.test/{i}", sources=["s1"], text=text)
+    store.save(root, [o])
+    tracker.upsert(root, o, "discovered")
+    tracker.upsert(root, o, "scored", score=7.5, band="good")
+    if state != "scored":
+        tracker.upsert(root, o, state)
+    return o
+
+
+def fill(root, i="a1"):
+    j = job_dir(root, i)
+    for n in ("cv.md", "cover-letter.txt", "email.txt"):
+        (j / n).write_text(n, encoding="utf-8")
+    return j
+
+
+def test_card_fields(tmp_path):
+    seed(tmp_path)
+    c = board.build_cards(tmp_path, starred={"Acme"})[0]
+    assert (c["title"], c["company"], c["source"], c["url"]) == ("Gameplay Programmer", "Acme", "s1", "https://x.test/a1")
+    assert (c["score"], c["band"], c["state"], c["star"], c["applied"]) == (7.5, "good", "drafted", True, False)
+    assert c["known"] is None and c["market"] is None
+    assert len(c["summary"].splitlines()) <= 3 and len(c["summary"]) <= 300
+    assert set(c["readiness"]) == {"cv", "pdf", "cover_letter", "email", "factcheck"}
+    assert board.build_cards(tmp_path)[0]["star"] is False
+
+
+def test_readiness_flags(tmp_path):
+    j = job_dir(tmp_path, "a1")
+    assert not any(board.readiness(j).values())
+    (j / "cv.md").write_text("x", encoding="utf-8")
+    (j / "cv.pdf").write_bytes(b"x")
+    (j / "factcheck.json").write_text(json.dumps({"verdict": "problems", "problems": [{}]}), encoding="utf-8")
+    r = board.readiness(j)
+    assert r["cv"] and r["pdf"] and not r["email"] and not r["factcheck"]
+    (j / "factcheck.json").write_text(json.dumps({"verdict": "clean", "problems": []}), encoding="utf-8")
+    assert board.readiness(j)["factcheck"]
+    (j / "factcheck.json").write_text("{bad", encoding="utf-8")
+    assert not board.readiness(j)["factcheck"]
+
+
+def test_apply_moves_rejects_forbidden(tmp_path):
+    seed(tmp_path)
+    res = board.apply_moves(tmp_path, [{"id": "a1", "to": "discovered"}, {"id": "zz", "to": "closed"},
+                                       {"id": "a1", "to": "bogus"}, {"id": "../x", "to": "closed"}])
+    assert [r["ok"] for r in res] == [False] * 4 and all(r["reason"] for r in res)
+    assert [r["state"] for r in tracker.load(tmp_path)] == ["drafted"]
+    try:
+        tracker.owner_move(tmp_path, "a1", "approved", "")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError
+
+
+def test_approved_needs_matching_hash(tmp_path):
+    seed(tmp_path)
+    j = fill(tmp_path)
+    assert not board.apply_moves(tmp_path, [{"id": "a1", "to": "approved"}])[0]["ok"]
+    assert not board.apply_moves(tmp_path, [{"id": "a1", "to": "approved", "draft_hash": "nope"}])[0]["ok"]
+    assert not (j / "approved.json").exists()
+    h = board.draft_hash(j)
+    assert board.apply_moves(tmp_path, [{"id": "a1", "to": "approved", "draft_hash": h}])[0]["ok"]
+    rec = json.loads((j / "approved.json").read_text(encoding="utf-8"))
+    assert rec["draft_hash"] == h and rec["via"] == "board" and rec["approved_at"]
+    assert tracker.load(tmp_path)[0]["state"] == "approved"
+    assert tracker.history(tmp_path, "a1")[-1]["to"] == "approved"
+    (j / "cv.md").write_text("changed", encoding="utf-8")
+    assert board.draft_hash(j) != h
+
+
+def test_owner_states_allowed_from_board(tmp_path):
+    seed(tmp_path)
+    j = fill(tmp_path)
+    board.apply_moves(tmp_path, [{"id": "a1", "to": "approved", "draft_hash": board.draft_hash(j)}])
+    res = board.apply_moves(tmp_path, [{"id": "a1", "to": s} for s in ("applied", "replied", "interview", "offer")])
+    assert all(r["ok"] for r in res)
+    assert tracker.load(tmp_path)[0]["state"] == "offer"
+    assert board.apply_moves(tmp_path, [{"id": "a1", "to": "rejected"}])[0]["ok"]
+
+
+def test_static_html_has_readonly_notice(tmp_path):
+    seed(tmp_path)
+    h = board.render_html(board.build_cards(tmp_path))
+    assert "static" in h and "changes are not saved" in h
+    assert "http://" not in h.replace("https://x.test", "") and "<script" not in h
+    for s in ("discovered", "offer", "rejected", "closed", "filtered-out"):
+        assert s in h
+
+
+def test_html_escapes_text(tmp_path):
+    seed(tmp_path, title="<script>alert(1)</script>")
+    h = board.render_html(board.build_cards(tmp_path))
+    assert "<script>" not in h and "&lt;script&gt;" in h
+
+
+def test_cli(tmp_path):
+    seed(tmp_path)
+    run = lambda *a: subprocess.run([sys.executable, str(SCRIPTS / "board.py"), "--root", str(tmp_path), *a],  # noqa: E731
+                                    capture_output=True, text=True)
+    assert run("export", "--out", str(tmp_path / "c.json")).returncode == 0
+    assert json.loads((tmp_path / "c.json").read_text(encoding="utf-8"))[0]["id"] == "a1"
+    (tmp_path / "m.json").write_text(json.dumps([{"id": "a1", "to": "closed"}]), encoding="utf-8")
+    assert run("pull", "--in", str(tmp_path / "m.json")).returncode == 0
+    assert tracker.load(tmp_path)[0]["state"] == "closed"
+    assert run("html", "--out", str(tmp_path / "b.html")).returncode == 0
+    assert "changes are not saved" in (tmp_path / "b.html").read_text(encoding="utf-8")
