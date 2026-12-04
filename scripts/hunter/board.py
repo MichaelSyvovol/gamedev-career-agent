@@ -101,10 +101,11 @@ def _summary(text: str) -> str:
 
 
 def salary_compare(posting: Opportunity | None, matrix: dict | None, fx: dict | None) -> str:
-    if not posting or not matrix or not fx or (posting.salary_min is None and posting.salary_max is None):
+    if (not posting or not matrix or not fx or not posting.salary_period
+            or (posting.salary_min is None and posting.salary_max is None)):
         return "unknown"
     try:
-        usd = [None if v is None else mkt.to_usd_month(v, posting.salary_currency or "", posting.salary_period or "month", fx)
+        usd = [None if v is None else mkt.to_usd_month(v, posting.salary_currency or "", posting.salary_period, fx)
                for v in (posting.salary_min, posting.salary_max)]
     except ValueError:
         return "unknown"

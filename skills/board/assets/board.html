@@ -95,7 +95,8 @@ dt{font:.82rem/1.7 var(--mono);color:var(--muted)}dd{margin:0;overflow-wrap:anyw
 .letter{background:var(--paper2);border:2px solid var(--wood2);border-radius:4px;padding:10px;white-space:pre-wrap;max-height:34vh;overflow:auto;font-size:.92rem}
 .live{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;max-width:calc(100vw - 32px);background:var(--ink);color:var(--paper2);padding:10px 14px;border-radius:6px;font-size:.92rem}
 .live:empty{display:none}
-.cmp{border-style:solid}.cmp-below{background:#f1c3b8}.cmp-within{background:#cfe6d0}.cmp-above{background:#f6dc9a}
+.cmp{border-style:solid}.cmp-below{background:#f1c3b8}.cmp-within{background:#cfe6d0}.cmp-above{background:#f6dc9a}.cmp-basis_differs{background:var(--paper3)}
+.dot{position:absolute;top:6px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--tealdk);border:2px solid var(--ink)}
 .sal-ctl{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;margin:8px 0 4px}
 .sal-ctl label.l{display:block;font:.8rem var(--mono);color:var(--muted)}
 .rng{margin:10px 0 4px}.rng-row{display:grid;grid-template-columns:5.2rem 1fr;gap:2px 10px;align-items:center;padding:6px 0;border-top:1px dashed var(--wood2)}
@@ -126,7 +127,7 @@ dt{font:.82rem/1.7 var(--mono);color:var(--muted)}dd{margin:0;overflow-wrap:anyw
 {
 const CHAIN=["discovered","scored","drafted","approved","applied","replied","interview","offer"];
 const COLS=[...CHAIN,"rejected","closed","filtered-out"];
-const CMP={below:["\u25BC","Below market"],within:["\u25CF","Within market"],above:["\u25B2","Above market"]};
+const CMP={below:["\u25BC","Below market"],within:["\u25CF","Within market"],above:["\u25B2","Above market"],basis_differs:["\u2260","Basis differs"]};
 const LEVELS=["junior","middle","senior","lead","head"];
 const MKTS=[["ua","Ukraine"],["remote-eu","Remote EU"],["remote-us","Remote US"]];
 const READY=[["cv","CV"],["pdf","PDF"],["cover_letter","Letter"],["email","Email"],["factcheck","Fact-check"]];
@@ -195,7 +196,7 @@ function noteEl(c){
  return h("article",{class:"note"+(mv?" pending":""),"data-id":c.id},
   h("h3",{},link(c.url,str(c.title)||"(untitled)"),c.star?icon("i-star","star"):null),
   h("p",{class:"meta"},[str(c.company),str(c.source)].filter(Boolean).join(" · ")),
-  h("div",{class:"chips"},c.score!=null?h("span",{class:"chip"},"Score "+str(c.score)):null,c.band?h("span",{class:"chip b-"+str(c.band)},str(c.band)):null,typeof c.known==="number"?h("span",{class:"chip"},"Known "+Math.round(c.known*100)+"%"):null,c.applied?h("span",{class:"chip ok"},"Applied"):null,CMP[c.salary_compare]?h("span",{class:"chip cmp cmp-"+c.salary_compare},CMP[c.salary_compare][0]+" "+CMP[c.salary_compare][1]):null),
+  h("div",{class:"chips"},c.score!=null?h("span",{class:"chip"},"Score "+str(c.score)):null,c.band?h("span",{class:"chip b-"+str(c.band)},str(c.band)):null,typeof c.known==="number"?h("span",{class:"chip"},"Known "+Math.round(c.known*100)+"%"):null,c.applied?h("span",{class:"chip ok"},"Applied"):null,Object.hasOwn(CMP,c.salary_compare)?h("span",{class:"chip cmp cmp-"+c.salary_compare},CMP[c.salary_compare][0]+" "+CMP[c.salary_compare][1]):null),
   c.summary?h("p",{class:"sum"},str(c.summary)):null,
   c.salary?h("p",{class:"small"},"Salary: "+str(c.salary)):null,
   c.local?h("p",{class:"small"},"Drafts: "+str(c.local)):null,
@@ -354,34 +355,40 @@ function renderAccounts(){
  return h("div",{class:"sheet"},h("h2",{},"Job-site accounts"),table(["Site","Registered","Profile filled","Date","Profile"],a.map(x=>h("tr",{},h("td",{},str(x.site||x.id)),h("td",{},x.registered?"yes":"no"),h("td",{},x.profile_filled?"yes":"no"),h("td",{class:"n"},str(x.date)),h("td",{},x.profile_url?link(x.profile_url,"open"):"")))));
 }
 const usd=v=>Number.isFinite(v)?"$"+Math.round(v).toLocaleString("en-US"):"n/a";
+const num=Number.isFinite;
+const kind=c=>num(c.p25)&&num(c.p75)?"spread":num(c.range_low)&&num(c.range_high)?"range":"dot";
+const BASIS={gross:"gross",net:"net",mixed:"mixed gross/net"};
 function renderSalaries(){
- const cells=Object.values(S.salaries).filter(x=>x&&LEVELS.includes(x.level)&&Number.isFinite(x.median)&&Number.isFinite(x.p25)&&Number.isFinite(x.p75));
+ const cells=Object.values(S.salaries).filter(x=>x&&LEVELS.includes(x.level)&&num(x.median));
  if(!cells.length)return empty("No market data yet",S.loaded?"Salary research has not run yet. Ask Claude to research salaries; the matrix appears here.":"Loading…");
  const roles=[...new Set(cells.map(x=>str(x.role)))].sort();
  if(!roles.includes(S.sal.role))S.sal.role=roles[0];
  const mine=cells.filter(x=>x.role===S.sal.role);
  const at=(lv,m)=>mine.find(x=>x.level===lv&&x.market===m);
- const set=(k,v)=>{S.sal[k]=v;render()};
- const sel=h("select",{id:"sal-role",onchange:e=>set("role",e.target.value)},roles.map(r=>h("option",{value:r,selected:r===S.sal.role},r)));
- const seg=h("div",{class:"seg",role:"radiogroup","aria-label":"Market"},MKTS.map(([m,l])=>[h("input",{type:"radio",name:"sal-m",id:"sm-"+m,value:m,checked:m===S.sal.market,onchange:()=>set("market",m)}),h("label",{for:"sm-"+m},l)]));
+ const set=(k,v,fid)=>{S.sal[k]=v;render();$(fid)?.focus()};
+ const sel=h("select",{id:"sal-role",onchange:e=>set("role",e.target.value,"sal-role")},roles.map(r=>h("option",{value:r,selected:r===S.sal.role},r)));
+ const seg=h("div",{class:"seg",role:"radiogroup","aria-label":"Market"},MKTS.map(([m,l])=>[h("input",{type:"radio",name:"sal-m",id:"sm-"+m,value:m,checked:m===S.sal.market,onchange:()=>set("market",m,"sm-"+m)}),h("label",{for:"sm-"+m},l)]));
  const nice=m=>{const st=[250,500,1000,2000,2500,5000,10000,20000].find(x=>x*4>=m)||50000;return st*4};
- const topSel=nice(Math.max(1,...mine.filter(x=>x.market===S.sal.market).map(x=>x.p75)));
+ const hi=c=>kind(c)==="spread"?c.p75:kind(c)==="range"?c.range_high:c.median;
+ const topSel=nice(Math.max(1,...mine.filter(x=>x.market===S.sal.market).map(hi)));
  const topAll=nice(Math.max(1,...mine.map(x=>x.median)));
  const pctOf=top=>v=>Math.max(0,Math.min(100,v/top*100)).toFixed(2)+"%";
  const pct=pctOf(topSel),pctA=pctOf(topAll),top=topSel;
  const rows=LEVELS.map(lv=>{const c=at(lv,S.sal.market);
   if(!c)return h("div",{class:"rng-row"},h("span",{class:"rng-lv"},lv),h("span",{class:"small"},"No data"));
-  const lo=c.low_confidence===true||c.n<3;
+  const lo=c.low_confidence===true,k=kind(c),src=str(c.range_source)||"one source";
+  const what=k==="spread"?usd(c.p25)+" to "+usd(c.p75)+" (P25 to P75 of source medians), median "+usd(c.median):k==="range"?usd(c.range_low)+" to "+usd(c.range_high)+" (range from "+src+"), median "+usd(c.median):"median "+usd(c.median)+" (single value, no range)";
+  const nSrc=Array.isArray(c.sources)?c.sources.length:0;
+  const mark=k==="dot"?h("div",{class:"dot",style:"left:"+pct(c.median)}):[h("div",{class:"bar"+(lo||k==="range"?" low":""),style:"left:"+pct(k==="spread"?c.p25:c.range_low)+";width:calc("+pct(k==="spread"?c.p75:c.range_high)+" - "+pct(k==="spread"?c.p25:c.range_low)+")"}),h("div",{class:"med",style:"left:"+pct(c.median)})];
   return h("div",{class:"rng-row"},h("span",{class:"rng-lv"},lv),
-   h("div",{class:"trk",role:"img","aria-label":lv+": median "+usd(c.median)+", range "+usd(c.p25)+" to "+usd(c.p75)+" per month, "+c.n+" samples"+(lo?", low confidence":"")},
-    h("div",{class:"bar"+(lo?" low":""),style:"left:"+pct(c.p25)+";width:calc("+pct(c.p75)+" - "+pct(c.p25)+")"}),h("div",{class:"med",style:"left:"+pct(c.median)})),
-   h("span",{class:"rng-txt"},usd(c.p25)+" to "+usd(c.p75)+", median "+usd(c.median)+" · n "+str(c.n)+" ",lo?h("span",{class:"lowc"},"low confidence"):null));});
+   h("div",{class:"trk",role:"img","aria-label":lv+": "+what+" per month, "+nSrc+" source"+(nSrc===1?"":"s")+", "+str(c.n_samples)+" samples"+(lo?", low confidence":"")},mark),
+   h("span",{class:"rng-txt"},what+" · "+nSrc+" src, n "+str(c.n_samples)+" ",lo?h("span",{class:"lowc"},"low confidence"):null,c.basis&&BASIS[c.basis]?h("span",{class:"small"}," · "+BASIS[c.basis]):null));});
  const axis=h("div",{class:"axis","aria-hidden":"true"},h("span"),h("div",{},[0,.25,.5,.75,1].map(f=>h("span",{},"$"+(top*f/1000)+"k"))));
  const cmp=LEVELS.map(lv=>{const cs=MKTS.map(([m,l])=>[m,l,at(lv,m)]).filter(x=>x[2]);
-  return h("div",{class:"rng-row"},h("span",{class:"rng-lv"},lv),cs.length?h("div",{},cs.map(([m,l,c])=>h("div",{class:"mk"},h("span",{},m==="ua"?"UA":m==="remote-eu"?"EU":"US"),h("div",{style:"display:flex;align-items:center;gap:6px"},h("div",{class:"mbar m-"+m,style:"width:calc("+pctA(c.median)+" * .62)"}),h("span",{},usd(c.median)+(c.n<3?" (low n)":"")))))):h("span",{class:"small"},"No data"));});
- const tbl=table(["Level","Market","P25","Median","P75","n","Sources"],mine.sort((a,b)=>LEVELS.indexOf(a.level)-LEVELS.indexOf(b.level)||str(a.market).localeCompare(str(b.market))).map(c=>h("tr",{},h("td",{},c.level),h("td",{},str(c.market)),h("td",{class:"n"},usd(c.p25)),h("td",{class:"n"},usd(c.median)),h("td",{class:"n"},usd(c.p75)),h("td",{class:"n"},str(c.n)+(c.n<3?" (low)":"")),h("td",{},(Array.isArray(c.sources)?c.sources:[]).map(x=>h("div",{},link(x.url,str(x.source)||"source")," ",h("span",{class:"small"},str(x.date)+" · n "+str(x.n))))))));
+  return h("div",{class:"rng-row"},h("span",{class:"rng-lv"},lv),cs.length?h("div",{},cs.map(([m,l,c])=>h("div",{class:"mk"},h("span",{},m==="ua"?"UA":m==="remote-eu"?"EU":"US"),h("div",{style:"display:flex;align-items:center;gap:6px"},h("div",{class:"mbar m-"+m,style:"width:calc("+pctA(c.median)+" * .62)"}),h("span",{},usd(c.median)+(c.low_confidence?" (low confidence)":"")))))):h("span",{class:"small"},"No data"));});
+ const tbl=table(["Level","Market","P25","Median","P75","Source range","Sources","n","Basis","Links"],mine.sort((a,b)=>LEVELS.indexOf(a.level)-LEVELS.indexOf(b.level)||str(a.market).localeCompare(str(b.market))).map(c=>h("tr",{},h("td",{},c.level),h("td",{},str(c.market)),h("td",{class:"n"},num(c.p25)?usd(c.p25):"n/a"),h("td",{class:"n"},usd(c.median)),h("td",{class:"n"},num(c.p75)?usd(c.p75):"n/a"),h("td",{class:"n"},kind(c)==="range"?usd(c.range_low)+" to "+usd(c.range_high):"n/a"),h("td",{class:"n"},str(Array.isArray(c.sources)?c.sources.length:0)+(c.low_confidence?" (low confidence)":"")),h("td",{class:"n"},str(c.n_samples)),h("td",{},BASIS[c.basis]||"unknown"),h("td",{},(Array.isArray(c.sources)?c.sources:[]).map(x=>h("div",{},link(x.url,str(x.source)||"source")," ",h("span",{class:"small"},str(x.date)+" · n "+str(x.n))))))));
  return h("div",{},
-  h("div",{class:"sheet"},h("h2",{},"Salary market: "+S.sal.role),h("p",{class:"small"},"USD per month, "+(S.market?.fx_date?"rates of "+str(S.market.fx_date):"approximate rates")+". Bar = P25 to P75 of source medians, red tick = median. Dashed bar = fewer than 3 samples."),
+  h("div",{class:"sheet"},h("h2",{},"Salary market: "+S.sal.role),h("p",{class:"small"},"USD per month, "+(S.market?.fx_date?"rates of "+str(S.market.fx_date):"approximate rates")+". Bar = P25 to P75 of source medians (two or more sources); hatched bar = the one source's own range; dot = a single value; red tick = median. Sources differ on gross or net pay and the cell shows it when known; a mix is not comparable."),
    h("div",{class:"sal-ctl"},h("div",{},h("label",{class:"l",for:"sal-role"},"Role"),sel),h("div",{},h("span",{class:"l",style:"font:.8rem var(--mono);color:var(--muted)"},"Market"),seg)),
    h("div",{class:"rng"},rows,axis)),
   h("div",{class:"sheet"},h("h2",{},"Median by market"),h("p",{class:"small"},"Same role, each level, three markets."),h("div",{class:"rng"},cmp)),

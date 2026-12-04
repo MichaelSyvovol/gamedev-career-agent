@@ -13,7 +13,10 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Salary market points and matrix.")
     ap.add_argument("--root", "--data-dir", dest="root", type=Path, default=None)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("add").add_argument("--json", dest="point", required=True)
+    add = sub.add_parser("add")
+    src = add.add_mutually_exclusive_group(required=True)
+    src.add_argument("--json", dest="point")
+    src.add_argument("--file", dest="file", type=Path)
     sub.add_parser("build")
     sub.add_parser("export").add_argument("--out", type=Path, required=True)
     a = ap.parse_args(argv)
@@ -21,14 +24,15 @@ def main(argv=None) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     try:
         if a.cmd == "add":
-            p = market.add(root, json.loads(a.point))
+            raw = json.loads(a.file.read_text(encoding="utf-8") if a.file else a.point)
+            p = market.add(root, raw)
             print(f"added {market.key(p.role, p.level, p.market)}")
         elif a.cmd == "build":
             print(f"built {len(market.rebuild(root)['matrix'])} cells")
         else:
             a.out.write_text(json.dumps(market.cells(root), ensure_ascii=False, indent=2), encoding="utf-8")
             print(f"wrote {a.out}")
-    except (ValueError, KeyError, TypeError) as e:
+    except (ValueError, KeyError, TypeError, OSError) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 1
     return 0

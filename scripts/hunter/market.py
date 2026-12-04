@@ -25,11 +25,14 @@ class Point:
     url: str | None
     date: str
     n: int = 1
+    basis: str = "unknown"  # gross|net|unknown
 
     @classmethod
     def from_dict(cls, d: dict) -> "Point":
         p = cls(**{k: d[k] for k in ("role", "level", "market", "low", "high", "median", "currency", "period",
-                                     "source", "url", "date", "n")})
+                                     "source", "url", "date", "n")}, basis=d.get("basis", "unknown"))
+        if p.basis not in ("gross", "net", "unknown"):
+            raise ValueError("basis must be gross, net or unknown")
         if not all(isinstance(getattr(p, k), str) and getattr(p, k).strip() for k in ("role", "level", "market", "source", "date")):
             raise ValueError("role, level, market, source and date are required text")
         p.level, p.market = p.level.lower(), p.market.lower()
@@ -74,24 +77,36 @@ def build(points: list[Point], fx: dict | None = None) -> dict[str, dict]:
         groups.setdefault(key(p.role, p.level, p.market), []).append((p, lo, hi, med))
     out = {}
     for k, rows in groups.items():
-        meds = [r[3] for r in rows]
-        # shortcut: p25/p75 come from the spread of source medians, or the source's own range when only one
-        # source exists; upgrade to sample-weighted quantiles when sources report raw n per band.
-        p25, p75 = (rows[0][1], rows[0][2]) if len(rows) == 1 else (_q(meds, 0), _q(meds, 2))
-        n = sum(r[0].n for r in rows)
-        out[k] = {"role": rows[0][0].role.strip(), "level": rows[0][0].level, "market": rows[0][0].market,
-                  "median": round(statistics.median(meds)), "p25": round(p25), "p75": round(p75), "n": n,
-                  "sources": [{"source": r[0].source, "url": r[0].url, "date": r[0].date, "n": r[0].n} for r in rows],
-                  "low_confidence": n < 3}
+        latest: dict[str, tuple] = {}  # one source = one point: the latest date wins
+        for r in rows:
+            if r[0].source.strip().lower() not in latest or r[0].date >= latest[r[0].source.strip().lower()][0].date:
+                latest[r[0].source.strip().lower()] = r
+        kept = list(latest.values())
+        meds = [r[3] for r in kept]
+        n = sum(r[0].n for r in kept)
+        cell = {"role": kept[0][0].role.strip(), "level": kept[0][0].level, "market": kept[0][0].market,
+                "median": round(statistics.median(meds)), "n_samples": n,
+                "sources": [{"source": r[0].source, "url": r[0].url, "date": r[0].date, "n": r[0].n} for r in kept],
+                "low_confidence": len(kept) < 2 or n < 3,
+                "basis": kept[0][0].basis if len({r[0].basis for r in kept}) == 1 else "mixed"}
+        if len(kept) == 1:  # one source has no spread of medians: show its own range, no percentiles
+            r = kept[0]
+            cell.update(p25=None, p75=None, range_low=round(r[1]) if r[1] != r[2] else None,
+                        range_high=round(r[2]) if r[1] != r[2] else None, range_source=r[0].source)
+        else:
+            cell.update(p25=round(_q(meds, 0)), p75=round(_q(meds, 2)), range_low=None, range_high=None, range_source=None)
+        out[k] = cell
     return out
 
 
-def compare(card_range: tuple[float | None, float | None] | None, cell: dict | None) -> str:
-    if not card_range or not cell:
+def compare(card_range: tuple[float | None, float | None] | None, cell: dict | None, card_basis: str = "unknown") -> str:
+    if not card_range or not cell or cell.get("low_confidence") or cell.get("p25") is None or cell.get("p75") is None:
         return "unknown"
     lo, hi = card_range
     if lo is None and hi is None:
         return "unknown"
+    if "unknown" not in (card_basis, cell.get("basis", "unknown")) and card_basis != cell.get("basis"):
+        return "basis_differs"
     lo, hi = (lo if lo is not None else hi), (hi if hi is not None else lo)
     if hi < cell["p25"]:
         return "below"
@@ -144,24 +159,46 @@ def cells(root: Path) -> dict:
     return {"cells": cells, "fx_date": d.get("fx_date"), "currency": "USD", "period": "month"}
 
 
-def _level_of(card_level: str | None, title: str) -> str | None:
-    text = f"{card_level or ''} {title}".lower()
-    for lv, words in (("head", ("head of", "director", "vp ")), ("lead", ("lead", "principal", "staff", "manager")),
-                      ("senior", ("senior", "sr.", "sr ")), ("junior", ("junior", "jr", "intern", "trainee")),
-                      ("middle", ("middle", "mid-level", "mid ", "regular"))):
-        if any(w in text for w in words):
-            return lv
+_LEVEL_WORDS = {"head": r"head of|director|vp", "lead": r"lead|principal|staff|manager",
+                "senior": r"senior|sr\.?", "junior": r"junior|jr\.?|intern|trainee", "middle": r"middle|mid-level|mid|regular"}
+
+
+def _word(pat: str) -> re.Pattern:
+    return re.compile(rf"(?<!\w)(?:{pat})(?!\w)", re.IGNORECASE)
+
+
+def _level_of(text: str) -> str | None:
+    found = {lv for lv, pat in _LEVEL_WORDS.items() if _word(pat).search(text or "")}
+    return found.pop() if len(found) == 1 else None  # none or several levels: unknown
+
+
+def _market_of(location: str, work_mode: str) -> str | None:
+    loc = (location or "").lower()
+    us = bool(_word(r"usa|us|u\.s\.|united states").search(loc))
+    eu = bool(_word(r"eu|europe|european union|emea").search(loc))
+    ua = "ukrain" in loc
+    if us and (eu or ua):
+        return None
+    if us:
+        return "remote-us"
+    if work_mode == "remote" and (eu or ua):
+        return "remote-eu"
+    if work_mode in ("onsite", "hybrid") and ua and not eu:
+        return "ua"
     return None
 
 
 def card_cell(matrix: dict, title: str, level: str | None, location: str, work_mode: str) -> dict | None:
-    """Heuristic: longest role name found in the title, level from posting or the rest of the title, market from location."""
-    loc = (location or "").lower()
-    mk = "ua" if ("ukrain" in loc and work_mode != "remote") else "remote-us" if any(
-        w in loc for w in ("usa", "united states", "us only")) else "remote-eu"
-    roles = sorted({c["role"] for c in matrix.values() if c["role"].lower() in title.lower()}, key=len, reverse=True)
-    if not roles:
+    """Heuristic: whole-word role name in the title (a tie between roles is unknown), level from the posting or the
+    rest of the title, market only when location and work mode say so clearly."""
+    mk = _market_of(location, work_mode)
+    roles = {c["role"] for c in matrix.values() if _word(re.escape(c["role"])).search(title)}
+    if not mk or not roles:
         return None
-    rest = re.sub(re.escape(roles[0]), " ", title, flags=re.IGNORECASE)
-    lv = _level_of(level, rest)
-    return next((c for c in matrix.values() if c["role"] == roles[0] and c["level"] == lv and c["market"] == mk), None)
+    top = max(len(r) for r in roles)
+    best = [r for r in roles if len(r) == top]
+    if len(best) != 1:
+        return None
+    rest = _word(re.escape(best[0])).sub(" ", title)
+    lv = _level_of(level or "") or _level_of(rest)
+    return next((c for c in matrix.values() if c["role"] == best[0] and c["level"] == lv and c["market"] == mk), None)
