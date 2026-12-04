@@ -14,10 +14,14 @@ Works (tested with invented fixtures, standard-library Python only):
 - score, with a ranked digest that shows sources and publication date
 - tracker: list, history and `set` for drafted, rejected, closed, discovered, scored (the owner moves approved, applied, replied, interview, offer); a vacancy found again in a later run reuses its row
 - coverage report: what was read and what failed
+- tailor (M2): CV variant, cover letter and recruiter email drafted only from CV facts, each sentence with a verbatim source quote; `factcheck.py` and the `cv-fact-checker` agent audit them; `render.py` writes Markdown, plain text and print-ready HTML into `<data>/jobs/<id>/`; nothing is sent
+- voice: a profile per language, built only from 3 or more samples of 40+ words; otherwise drafts use a neutral register
 
 Not covered by fixtures or automated tests: reading postings from Djinni (the connector is called by the discover skill in a live session) and how the model scores with the matcher agent.
 
-Does not exist yet: tailoring, PDF output, apply-assist, ATS adapters, liveness checks, voice, follow-up drafting.
+Does not exist yet: native PDF output (use browser print of `cv.html`), Ukrainian drafts, apply-assist, ATS adapters, liveness checks, company research, follow-up drafting.
+
+Unverified: terms of use of DOU and InGameJob, whether postings are still live, Ukrainian role titles in drafts. Eval suite: 24 of 25 cases at 1.0 in the last full run, one case (`voice-too-few-samples`) is flaky.
 
 Skills are written against the interfaces in `scripts/`. Skill behaviour in a live Claude Code session is not covered by automated tests.
 
