@@ -98,7 +98,7 @@ def test_telegram_hosts_not_source_url_and_language_title():
 def test_company_placeholder_passes_pipeline_normalise():
     from hunter.pipeline import _normalise
     o = posts_to_opportunities("examplejobs", _posts())[0]
-    assert o.company == "Unknown (telegram:examplejobs)"
+    assert o.company == "Unknown (telegram:examplejobs/101)"
     got, bad = _normalise(o.to_dict(), 0)
     assert bad is None and got.company == o.company
 
@@ -108,4 +108,17 @@ def test_group_placeholder_and_url_punctuation(tmp_path):
     f.write_text(json.dumps({"messages": [{"id": 1, "type": "message", "text": "Hiring QA engineer, apply at https://jobs.bar.example/qa."}]}), encoding="utf-8")
     r = subprocess.run([sys.executable, str(SCRIPT), "--export", str(f), "--group", "g"], capture_output=True, text=True, encoding="utf-8")
     o = json.loads(r.stdout)[0]
-    assert o["company"] == "Unknown (group:g)" and o["source_url"] == "https://jobs.bar.example/qa"
+    assert o["company"] == "Unknown (group:g/1)" and o["source_url"] == "https://jobs.bar.example/qa"
+
+
+def test_same_first_line_different_posts_stay_distinct():
+    from hunter.dedupe import dedupe_key
+    posts = [{"post_id": str(i), "date": None, "text": "Hiring Unity developer\nCompany %d" % i, "links": []} for i in (1, 2)]
+    a, b = posts_to_opportunities("ch", posts)
+    assert a.title == b.title and dedupe_key(a) != dedupe_key(b)
+
+
+def test_seeker_needs_word_boundary():
+    from hunter.telegram_public import _is_job
+    assert _is_job({"text": "Looking for a Workflow engineer", "links": []})
+    assert not _is_job({"text": "Unity dev looking for a job", "links": []})

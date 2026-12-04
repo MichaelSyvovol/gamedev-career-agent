@@ -24,7 +24,7 @@ _CUE = re.compile(
     re.I,
 )
 _SEEKER = re.compile(
-    r"looking for (a )?(job|work)|шукаю (роботу|вакансію)|ищу (работу|вакансию)|#резюме|#шукаюроботу|#ищуработу|(?m:^\W*резюме\s*:)",
+    r"looking for (a )?(job|work)\b|шукаю (роботу|вакансію)|ищу (работу|вакансию)|#резюме|#шукаюроботу|#ищуработу|(?m:^\W*резюме\s*:)",
     re.I,
 )
 _JOB_HOST = ("lever.co", "greenhouse.io", "workable.com", "ashbyhq.com", "djinni.co", "work.ua", "jobs.dou.ua")
@@ -99,7 +99,7 @@ def posts_to_opportunities(channel: str, posts: list[dict], kind: str = "channel
         ext = [u for u in p["links"] if _host(u) not in _TG_HOSTS]
         job = next((u for u in ext if _is_job_link(u)), ext[0] if ext else None)
         text = p["text"]
-        placeholder = f"Unknown (telegram:{channel})" if kind == "channel" else f"Unknown (group:{channel})"
+        placeholder = f"Unknown (telegram:{channel}/{p['post_id']})" if kind == "channel" else f"Unknown (group:{channel}/{p['post_id']})"
         out.append(Opportunity(
             id=f"telegram-{channel}-{p['post_id']}",
             title=_title(text),
