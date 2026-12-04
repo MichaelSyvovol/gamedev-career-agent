@@ -31,12 +31,16 @@ nav button[aria-selected=true]{background:var(--gold);color:var(--text);border-c
 @media(min-width:1260px){.wrap{margin-inline:auto}}
 .notice{background:var(--paper2);color:var(--text);border:3px solid var(--pin);border-radius:6px;padding:10px 12px;margin:12px 0;box-shadow:3px 3px 0 var(--ink)}
 .notice:empty{display:none}
-.board{display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x proximity;padding:8px 2px 16px;overscroll-behavior-x:contain}
-.col{flex:0 0 min(84vw,292px);scroll-snap-align:start;background:rgba(43,26,14,.38);border:2px solid var(--ink);border-radius:8px;padding:10px 10px 14px}
+.board{display:flex;align-items:flex-start;gap:14px;overflow-x:auto;scroll-snap-type:x proximity;padding:8px 2px 16px;overscroll-behavior-x:contain}
+.col{flex:0 0 min(84vw,292px);scroll-snap-align:start;scroll-margin-top:150px;background:rgba(43,26,14,.38);border:2px solid var(--ink);border-radius:8px;padding:10px 10px 14px}
 .col.over{outline:4px dashed var(--gold);outline-offset:-4px}
 .col.no{opacity:.55}
 .col h2{font-size:.95rem;text-transform:uppercase;color:var(--paper2);text-shadow:2px 2px 0 var(--ink);display:flex;justify-content:space-between;gap:8px}
-.col .empty{color:var(--paper3);font-size:.9rem;margin:14px 2px 0}
+.col .empty{color:var(--paper3);font-size:.9rem;margin:8px 2px 0}
+.chipbar{position:sticky;top:60px;z-index:4;display:flex;gap:6px;overflow-x:auto;padding:8px 2px;margin:0 -2px;background:var(--wood)}
+.jump{flex:none;min-height:44px;padding:0 12px;border:2px solid var(--ink);border-radius:999px;background:var(--paper2);color:var(--text);font:.82rem var(--mono);cursor:pointer;white-space:nowrap}
+.jump b{margin-left:6px}.jump.zero{background:var(--paper3);color:var(--muted)}
+@media(min-width:900px){.board{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));align-items:start;overflow-x:visible;scroll-snap-type:none}.col{max-height:max(220px,calc((100vh - 270px) / 2));overflow-y:auto}.chipbar{flex-wrap:wrap}}
 .note{position:relative;background:var(--paper);color:var(--text);border:3px solid var(--ink);border-radius:5px;box-shadow:3px 3px 0 var(--ink);padding:14px 10px 10px;margin-top:16px}
 .note::before{content:"";position:absolute;top:-9px;left:50%;width:13px;height:13px;margin-left:-6px;border-radius:50%;background:var(--pin);border:2px solid var(--ink)}
 .note:nth-child(odd){transform:rotate(-.5deg)}.note:nth-child(even){transform:rotate(.5deg)}
@@ -151,12 +155,18 @@ const empty=(title,text)=>h("div",{class:"sheet"},h("h2",{},title),h("p",{},text
 function renderBoard(){
  const cards=Object.values(S.cards);
  if(!cards.length)return empty(S.loaded?"No cards yet":"Loading the board…",S.loaded?"Ask Claude to sync the board: it pulls your moves and pushes the tracker here.":"Waiting for the board data.");
- const board=h("div",{class:"board",id:"board"});
+ const board=h("div",{class:"board",id:"board"}),chips=h("nav",{class:"chipbar","aria-label":"Jump to a status"});
  for(const col of COLS){
   const list=cards.filter(c=>shown(c)===col).sort((a,b)=>(b.star-a.star)||((b.score??-1)-(a.score??-1)));
-  board.append(h("section",{class:"col","data-state":col,"aria-label":col+", "+list.length+" cards"},h("h2",{},h("span",{},col),h("span",{},String(list.length))),list.length?list.map(noteEl):h("p",{class:"empty"},"Nothing here")));
+  chips.append(h("button",{class:"jump"+(list.length?"":" zero"),type:"button",onclick:()=>jump(col)},col,h("b",{},String(list.length))));
+  board.append(h("section",{class:"col",id:"col-"+col,"data-state":col,"aria-label":col+", "+list.length+" cards"},h("h2",{},h("span",{},col),h("span",{},String(list.length))),list.length?list.map(noteEl):h("p",{class:"empty"},"Nothing here")));
  }
- return board;
+ return h("div",{},chips,board);
+}
+function jump(col){
+ const el=$("col-"+col),calm=matchMedia("(prefers-reduced-motion: reduce)").matches;
+ el.scrollIntoView({behavior:calm?"auto":"smooth",block:"start",inline:"start"});
+ el.querySelector("select,a")?.focus({preventScroll:true});
 }
 function noteEl(c){
  const mv=S.moves[c.id],r=c.readiness||{},pay=c.payload;
@@ -185,6 +195,7 @@ async function writeMove(c,data){
 function startDrag(e,c,grip){
  if(e.button>0)return;e.preventDefault();
  const src=grip.closest(".note"),r=src.getBoundingClientRect(),ghost=src.cloneNode(true);
+ $("board").style.scrollSnapType="none";// snap would undo the edge auto-scroll; render() rebuilds the board after the drop
  ghost.classList.add("ghost");ghost.style.width=r.width+"px";document.body.append(ghost);src.classList.add("lifting");
  drag={c,ghost,src,dx:e.clientX-r.left,dy:e.clientY-r.top,over:null,vx:0,ok:next(c.state)};
  for(const col of document.querySelectorAll(".col"))if(!drag.ok.includes(col.dataset.state)&&col.dataset.state!==c.state)col.classList.add("no");
@@ -196,12 +207,12 @@ function startDrag(e,c,grip){
 function dragTo(x,y){
  drag.ghost.style.transform=`translate(${x-drag.dx}px,${y-drag.dy}px) rotate(2deg)`;
  const b=$("board").getBoundingClientRect(),edge=Math.min(56,b.width/6);
- drag.vx=x<b.left+edge?-14:x>b.right-edge?14:0;
+ drag.vx=x<b.left+edge?-14:x>b.right-edge?14:0;drag.vy=y<90?-14:y>innerHeight-60?14:0;
  const col=document.elementFromPoint(x,y)?.closest(".col");
  if(drag.over&&drag.over!==col)drag.over.classList.remove("over");
  drag.over=col&&drag.ok.includes(col.dataset.state)?col:null;drag.over?.classList.add("over");
 }
-function scrollLoop(){if(!drag)return;if(drag.vx)$("board").scrollLeft+=drag.vx;requestAnimationFrame(scrollLoop)}
+function scrollLoop(){if(!drag)return;if(drag.vx)$("board").scrollLeft+=drag.vx;if(drag.vy)scrollBy(0,drag.vy);requestAnimationFrame(scrollLoop)}
 function endDrag(drop){
  const d=drag;drag=null;d.ghost.remove();d.src.classList.remove("lifting");
  for(const col of document.querySelectorAll(".col"))col.classList.remove("over","no");
