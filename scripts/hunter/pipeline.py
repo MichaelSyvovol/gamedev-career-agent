@@ -144,5 +144,7 @@ def run(postings: list[dict], profile: Profile, subscores: Mapping[str, Mapping[
     run_dir = data_dir / "runs" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     run_dir.mkdir(parents=True)
     (run_dir / "digest.md").write_text(text, encoding="utf-8", newline="\n")
-    return {"shortlist": shortlist, "needs_verification": verify, "skipped": skipped, "below_threshold": below,
-            "merged_ids": merged_ids, "warnings": warnings, "coverage": cov, "digest": str(run_dir / "digest.md")}
+    result = {"shortlist": shortlist, "needs_verification": verify, "skipped": skipped, "below_threshold": below,
+              "merged_ids": merged_ids, "warnings": warnings, "coverage": cov, "digest": str(run_dir / "digest.md")}
+    (run_dir / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    return result

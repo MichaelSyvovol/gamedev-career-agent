@@ -32,7 +32,7 @@ def test_card_fields(tmp_path):
     c = board.build_cards(tmp_path, starred={"Acme"})[0]
     assert (c["title"], c["company"], c["source"], c["url"]) == ("Gameplay Programmer", "Acme", "s1", "https://x.test/a1")
     assert (c["score"], c["band"], c["state"], c["star"], c["applied"]) == (7.5, "good", "drafted", True, False)
-    assert c["known"] is None and c["market"] is None
+    assert c["known"] is None and c["market"] is None  # no run result yet
     assert len(c["summary"].splitlines()) <= 3 and len(c["summary"]) <= 300
     assert set(c["readiness"]) == {"cv", "pdf", "cover_letter", "email", "factcheck"}
     assert board.build_cards(tmp_path)[0]["star"] is False
@@ -118,3 +118,42 @@ def test_cli(tmp_path):
     assert tracker.load(tmp_path)[0]["state"] == "closed"
     assert run("html", "--out", str(tmp_path / "b.html")).returncode == 0
     assert "changes are not saved" in (tmp_path / "b.html").read_text(encoding="utf-8")
+
+
+def test_approve_refused_without_drafts(tmp_path):
+    seed(tmp_path)
+    job_dir(tmp_path, "a1")
+    r = board.apply_moves(tmp_path, [{"id": "a1", "to": "approved", "draft_hash": board.hashlib.sha256().hexdigest()}])[0]
+    assert not r["ok"] and r["reason"] == "no complete draft to approve"
+    assert tracker.load(tmp_path)[0]["state"] == "drafted"
+
+
+def test_approve_refused_with_partial_drafts(tmp_path):
+    seed(tmp_path)
+    j = fill(tmp_path)
+    (j / "email.txt").unlink()
+    r = board.apply_moves(tmp_path, [{"id": "a1", "to": "approved", "draft_hash": "x"}])[0]
+    assert not r["ok"] and r["reason"] == "no complete draft to approve"
+    assert not (j / "approved.json").exists()
+
+
+def test_non_http_url_not_linked(tmp_path):
+    o = seed(tmp_path)
+    o.source_url = "javascript:alert(1)"
+    tracker.upsert(tmp_path, o, "drafted")
+    h = board.render_html(board.build_cards(tmp_path))
+    assert "href" not in h and "Gameplay Programmer" in h
+
+
+def test_known_from_newest_run_result(tmp_path):
+    seed(tmp_path)
+    for ts, k in (("20260101T000000Z", 0.5), ("20260102T000000Z", 0.9)):
+        d = tmp_path / "runs" / ts
+        d.mkdir(parents=True)
+        (d / "result.json").write_text(json.dumps({"shortlist": [{"id": "a1", "known_share": k}]}), encoding="utf-8")
+    assert board.build_cards(tmp_path)[0]["known"] == 0.9
+
+
+def test_non_dict_move_gets_error_result(tmp_path):
+    r = board.apply_moves(tmp_path, ["x", None])
+    assert [x["ok"] for x in r] == [False, False]

@@ -189,3 +189,9 @@ def test_list_location_terms_from_discover_is_not_malformed(tmp_path):
     opp, err = _normalise({"id": "a", "title": "QA", "company": "Acme", "source_url": "u",
                            "location_terms": ["Remote", "Moldova"]}, 0)
     assert err is None and opp.location_terms == "Remote; Moldova"
+
+
+def test_pipeline_writes_result_json(result):
+    import json
+    saved = json.loads((Path(result["digest"]).parent / "result.json").read_text(encoding="utf-8"))
+    assert saved["shortlist"] == result["shortlist"]
