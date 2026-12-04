@@ -18,7 +18,10 @@
     {
      "name": "SmartRecruiters",
      "url": "https://jobs.smartrecruiters.com/",
-     "region": "global"
+     "region": "global",
+     "kind": "ats",
+     "access": "public-html",
+     "login_value": false
     }
    ]
   },
@@ -39,12 +42,20 @@
     {
      "name": "GameDev DOU",
      "url": "https://gamedev.dou.ua/jobs/",
-     "region": "UA"
+     "region": "UA",
+     "kind": "board",
+     "access": "paste",
+     "login_value": true,
+     "note": "terms forbid automated access; owner pastes text"
     },
     {
      "name": "Djinni",
      "url": "https://djinni.co/jobs/",
-     "region": "UA"
+     "region": "UA",
+     "kind": "board",
+     "access": "api",
+     "login_value": true,
+     "note": "use the Djinni MCP connector"
     }
    ]
   },
@@ -68,62 +79,117 @@
     {
      "name": "InGameJob",
      "url": "https://ingamejob.com/en",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "paste",
+     "login_value": true,
+     "note": "terms forbid automated access; owner pastes text"
     },
     {
      "name": "Outscal",
      "url": "https://outscal.com/jobs",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "login",
+     "login_value": true,
+     "note": "login needed for links"
     },
     {
      "name": "Game Jobs CO",
      "url": "https://gamejobs.co",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Game Jobs COM",
      "url": "https://jobs.gamejobs.com/jobs",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Grackle HQ",
      "url": "https://gracklehq.com/jobs",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": true
     },
     {
      "name": "XP Game Jobs",
      "url": "https://xpgamejobs.com",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Game Jobs Direct",
      "url": "https://www.gamesjobsdirect.com/",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Hitmarker",
      "url": "https://hitmarker.net/jobs",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": true
     },
     {
      "name": "Ten GG",
      "url": "https://ten.gg/jobs",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Play Ventures",
      "url": "https://careers.playventures.vc/jobs",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "GamesIndustry.biz Jobs",
      "url": "https://jobs.gamesindustry.biz",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Remote Game Jobs",
      "url": "https://remotegamejobs.com",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
+    },
+    {
+     "name": "Sorcery",
+     "url": "https://sorcery.gg/",
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": true
+    },
+    {
+     "name": "Work With Indies",
+     "url": null,
+     "region": "global",
+     "kind": "board",
+     "access": "paste",
+     "login_value": true,
+     "note": "link text only in the owner's guide; ask the owner for the URL; named in the guide examples only"
     }
    ]
   },
@@ -146,42 +212,119 @@
     {
      "name": "Indeed",
      "url": "https://www.indeed.com",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "login",
+     "login_value": false
     },
     {
      "name": "Glassdoor",
      "url": "https://www.glassdoor.com",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "login",
+     "login_value": false
     },
     {
      "name": "Monster",
      "url": "https://www.monster.com",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Dice",
      "url": "https://www.dice.com",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Snagajob",
      "url": "https://www.snagajob.com",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Craigslist",
      "url": "https://www.craigslist.org",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Idealist",
      "url": "https://www.idealist.org",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "FlexJobs",
      "url": "https://www.flexjobs.com",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
+    },
+    {
+     "name": "LinkedIn",
+     "url": null,
+     "region": "global",
+     "kind": "board",
+     "access": "login",
+     "login_value": false,
+     "note": "link text only in the owner's guide; ask the owner for the URL; guide: Computer Games industry search, about 12k jobs"
+    },
+    {
+     "name": "ZipRecruiter",
+     "url": "https://www.ziprecruiter.com",
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false,
+     "note": "guide link was https://lnkd.in/deQT4FY2"
+    },
+    {
+     "name": "CareerBuilder",
+     "url": "https://www.careerbuilder.com",
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false,
+     "note": "guide link was https://lnkd.in/dKrjA8Te"
+    },
+    {
+     "name": "SimplyHired",
+     "url": "https://www.simplyhired.com",
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false,
+     "note": "guide link was https://lnkd.in/dbuw9htt"
+    },
+    {
+     "name": "Jobico",
+     "url": null,
+     "region": "global",
+     "kind": "board",
+     "access": "paste",
+     "login_value": false,
+     "note": "link text only in the owner's guide; ask the owner for the URL"
+    },
+    {
+     "name": "Indeed Worldwide",
+     "url": "https://www.indeed.com/worldwide",
+     "region": "global",
+     "kind": "board",
+     "access": "login",
+     "login_value": false
     }
    ]
   },
@@ -195,12 +338,18 @@
     {
      "name": "We Work Remotely",
      "url": "https://weworkremotely.com",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Remote.co",
      "url": "https://remote.co",
-     "region": "global"
+     "region": "global",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     }
    ]
   },
@@ -227,102 +376,205 @@
     {
      "name": "Game Jobs Live",
      "url": "https://gamesjobslive.niceboard.co/",
-     "region": "UK/AU/BE"
+     "region": "UK/AU/BE",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Games Industry Africa",
      "url": "https://gamesindustryafrica.com/jobs/",
-     "region": "AF"
+     "region": "AF",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Belgium",
      "url": "https://gameindustry.be/job/",
-     "region": "BE"
+     "region": "BE",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "China",
      "url": "https://www.careerinsights.net/",
-     "region": "CN"
+     "region": "CN",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "The Games Network",
      "url": "https://thegamesnetwork.net/",
-     "region": "EU"
+     "region": "EU",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Finland",
      "url": "https://gamesjobs.fi/open-positions/",
-     "region": "FI"
+     "region": "FI",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "France AFJV",
      "url": "https://emploi.afjv.com",
-     "region": "FR"
+     "region": "FR",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Germany",
      "url": "https://gamesjobsgermany.de",
-     "region": "DE"
+     "region": "DE",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false,
+     "note": "guide typo joins this URL with the Games-Career one"
     },
     {
      "name": "Germany Games-Career",
      "url": "https://www.games-career.com/de",
-     "region": "DE"
+     "region": "DE",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Ireland",
      "url": "https://gamedevelopers.ie/category/jobs-and-internships",
-     "region": "IE"
+     "region": "IE",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "New Zealand",
      "url": "https://nzgda.com/jobs",
-     "region": "NZ"
+     "region": "NZ",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Netherlands",
      "url": "https://gamejobs.eu/",
-     "region": "NL"
+     "region": "NL",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Oceania",
      "url": "http://tsumea.com/jobs",
-     "region": "OC"
+     "region": "OC",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Poland",
      "url": "https://www.skillshot.pl",
-     "region": "PL"
+     "region": "PL",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Spain",
      "url": "https://stratos-ad.com/trabajo",
-     "region": "ES"
+     "region": "ES",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Slovakia",
      "url": "https://sgda.sk/jobs/",
-     "region": "SK"
+     "region": "SK",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Switzerland",
      "url": "https://www.sgda.ch/jobs/",
-     "region": "CH"
+     "region": "CH",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "UK Gamesmap",
      "url": "https://gamesmap.uk/#/map",
-     "region": "UK"
+     "region": "UK",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "UK TIGA",
      "url": "https://tiga.org/jobs",
-     "region": "UK"
+     "region": "UK",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
     },
     {
      "name": "Germany Gamesmap",
      "url": "https://www.gamesmap.de",
-     "region": "DE"
+     "region": "DE",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
+    },
+    {
+     "name": "Finland NeoGames",
+     "url": "https://neogames.fi/about-the-industry/",
+     "region": "FI",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
+    },
+    {
+     "name": "Scotland Games Directory",
+     "url": "https://scottishgames.net/companydirectory/",
+     "region": "UK",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
+    },
+    {
+     "name": "Scotland SDI",
+     "url": "https://www.sdi.co.uk/business-in-scotland/work-in-scotland/career-opportunities/video-games",
+     "region": "UK",
+     "kind": "board",
+     "access": "public-html",
+     "login_value": false
+    },
+    {
+     "name": "Indeed De",
+     "url": null,
+     "region": "DE",
+     "kind": "board",
+     "access": "login",
+     "login_value": false,
+     "note": "link text only in the owner's guide; ask the owner for the URL"
+    },
+    {
+     "name": "Gameswirtschaft Job Ads",
+     "url": null,
+     "region": "DE",
+     "kind": "board",
+     "access": "paste",
+     "login_value": false,
+     "note": "link text only in the owner's guide; ask the owner for the URL"
     }
    ]
   },
@@ -337,7 +589,264 @@
     "Facebook: VFX Ukraine",
     "Gameswirtschaft job ads"
    ],
-   "entries": []
+   "entries": [
+    {
+     "name": "Telegram @gdjobs",
+     "url": "https://t.me/s/gdjobs",
+     "region": "global",
+     "kind": "community",
+     "access": "telegram-public",
+     "login_value": false,
+     "note": "GDTalents"
+    },
+    {
+     "name": "Telegram @gamedevjob",
+     "url": "https://t.me/s/gamedevjob",
+     "region": "global",
+     "kind": "community",
+     "access": "telegram-public",
+     "login_value": false,
+     "note": "GameDev Jobs (Russian-speaking)"
+    },
+    {
+     "name": "Telegram @cyprusithr",
+     "url": "https://t.me/s/cyprusithr",
+     "region": "global",
+     "kind": "community",
+     "access": "telegram-public",
+     "login_value": false,
+     "note": "CY IT HR"
+    },
+    {
+     "name": "Facebook group 481292985350616",
+     "url": "https://www.facebook.com/groups/481292985350616",
+     "region": "global",
+     "kind": "community",
+     "access": "facebook-group",
+     "login_value": false
+    },
+    {
+     "name": "GameDev Polska",
+     "url": null,
+     "region": "PL",
+     "kind": "community",
+     "access": "facebook-group",
+     "login_value": false,
+     "note": "link text only in the owner's guide; ask the owner for the URL; Facebook group per the guide examples"
+    },
+    {
+     "name": "Game Developers - Ukraine",
+     "url": null,
+     "region": "UA",
+     "kind": "community",
+     "access": "facebook-group",
+     "login_value": false,
+     "note": "link text only in the owner's guide; ask the owner for the URL; Facebook group per the guide examples"
+    },
+    {
+     "name": "VFX UKRAINE",
+     "url": null,
+     "region": "UA",
+     "kind": "community",
+     "access": "facebook-group",
+     "login_value": false,
+     "note": "link text only in the owner's guide; ask the owner for the URL; Facebook group per the guide examples"
+    }
+   ]
+  },
+  {
+   "category": "industry_reports",
+   "examples": [
+    "Industry and salary reports from the owner's guide (read by the owner, not scraped)"
+   ],
+   "entries": [
+    {
+     "name": "GDC 2025 State of the Game Industry",
+     "url": null,
+     "region": "global",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false,
+     "note": "link text only in the owner's guide; ask the owner for the URL"
+    },
+    {
+     "name": "Big Games Industry Employment Survey 2024",
+     "url": null,
+     "region": "EU",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false,
+     "note": "link text only in the owner's guide; ask the owner for the URL"
+    },
+    {
+     "name": "Game Development Industry Salaries 2026",
+     "url": null,
+     "region": "global",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false,
+     "note": "link text only in the owner's guide; ask the owner for the URL"
+    },
+    {
+     "name": "Visual Capitalist 50 Years of Gaming by Revenue",
+     "url": null,
+     "region": "global",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false,
+     "note": "link text only in the owner's guide; ask the owner for the URL"
+    },
+    {
+     "name": "Visual Capitalist Gaming Archives",
+     "url": null,
+     "region": "global",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false,
+     "note": "link text only in the owner's guide; ask the owner for the URL"
+    },
+    {
+     "name": "Sensor Tower Reports",
+     "url": null,
+     "region": "global",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false,
+     "note": "link text only in the owner's guide; ask the owner for the URL"
+    },
+    {
+     "name": "Konvoy Gaming Industry Report Q3 2023",
+     "url": "https://www.konvoy.vc/content/gaming-industry-report-q3-2023",
+     "region": "global",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false
+    },
+    {
+     "name": "Newzoo Trend Reports",
+     "url": "https://newzoo.com/resources?type=trendreports&tag=all",
+     "region": "global",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false
+    },
+    {
+     "name": "Niko Partners Reports",
+     "url": "https://nikopartners.com/reports/",
+     "region": "global",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false
+    },
+    {
+     "name": "Czech Republic Games Industry Study",
+     "url": "https://gda.cz/czech-games-industry-study/",
+     "region": "CZ",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false
+    },
+    {
+     "name": "Europe Video Games Europe Key Facts",
+     "url": "https://www.videogameseurope.eu/data-key-facts/",
+     "region": "EU",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false
+    },
+    {
+     "name": "Finland Play Finland",
+     "url": "https://www.playfinland.fi/",
+     "region": "FI",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false
+    },
+    {
+     "name": "Guide to the German Games Industry",
+     "url": null,
+     "region": "DE",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false,
+     "note": "link text only in the owner's guide; ask the owner for the URL"
+    },
+    {
+     "name": "Italy IIDEA Industry Reports",
+     "url": "http://en.iideassociation.com/reports/industry.kl",
+     "region": "IT",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false
+    },
+    {
+     "name": "Netherlands Games Monitor",
+     "url": "https://www.dutchgamegarden.nl/games-monitor/",
+     "region": "NL",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false
+    },
+    {
+     "name": "Poland Polish Game Industry",
+     "url": "https://gic.gd/polish-game-industry",
+     "region": "PL",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false
+    },
+    {
+     "name": "Slovakia Statistics",
+     "url": "https://sgda.sk/statistics/",
+     "region": "SK",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false
+    },
+    {
+     "name": "Slovakia Game Industry Catalog",
+     "url": "https://sgda.sk/slovak-game-industry-catalog/",
+     "region": "SK",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false
+    },
+    {
+     "name": "Sweden Game Developer Index",
+     "url": "https://dataspelsbranschen.se/game-developer-index",
+     "region": "SE",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false
+    },
+    {
+     "name": "UK Annual Review 2023",
+     "url": null,
+     "region": "UK",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false,
+     "note": "link text only in the owner's guide; ask the owner for the URL"
+    },
+    {
+     "name": "UK Census 2022",
+     "url": null,
+     "region": "UK",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false,
+     "note": "link text only in the owner's guide; ask the owner for the URL"
+    },
+    {
+     "name": "UK Game Jobs Live Reports",
+     "url": null,
+     "region": "UK",
+     "kind": "report",
+     "access": "paste",
+     "login_value": false,
+     "note": "link text only in the owner's guide; ask the owner for the URL"
+    }
+   ]
   }
  ],
  "terms_findings": {

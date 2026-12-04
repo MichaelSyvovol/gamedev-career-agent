@@ -107,15 +107,16 @@ def test_preset_optin_lists_public_sites_only(tmp_path, capsys, monkeypatch):
     assert _optin_in_process(monkeypatch, tmp_path, "optin", "--preset", "gamedev", "--yes") == 0
     out = capsys.readouterr().out
     sites = json.loads((tmp_path / "browse-optin.json").read_text())["sites"]
-    assert "djinni.co" in sites and "gamejobs.co" in sites
+    assert "gamejobs.co" in sites and "sorcery.gg" in sites
+    assert not {"djinni.co", "glassdoor.com", "indeed.com", "outscal.com", "dou.ua", "t.me"} & set(sites)
     assert not any("linkedin" in s or "facebook" in s for s in sites)
-    assert "djinni.co" in out
+    assert "gamejobs.co" in out
 
 
 def test_preset_skips_entries_marked_login(tmp_path):
     bb = _load()
     p = tmp_path / "s.json"
-    p.write_text(json.dumps({"sources": [{"entries": [{"url": "https://www.a.com/x"}, {"url": "https://b.com", "access": "login"}, {"url": "https://www.linkedin.com/jobs"}]}]}), encoding="utf-8")
+    p.write_text(json.dumps({"sources": [{"entries": [{"url": "https://www.a.com/x", "access": "public-html"}, {"url": "https://b.com", "access": "login"}, {"url": "https://www.linkedin.com/jobs", "access": "public-html"}, {"url": "https://c.com"}, {"url": "https://t.me/s/x", "access": "telegram-public"}, {"url": "https://www.facebook.com/groups/1", "access": "facebook-group"}, {"url": "https://d.com", "access": "api"}]}]}), encoding="utf-8")
     assert bb.preset_sites(p) == ["a.com"]
 
 

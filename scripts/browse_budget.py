@@ -36,12 +36,12 @@ def _canon(site: str) -> str:
 
 
 def preset_sites(path: Path = PRESET_FILE) -> list[str]:
-    # No access field exists in the preset today: public HTML = every entry with a url, minus entries marked access "login" and SITE_LIMITS sites.
+    # Only entries with access "public-html" are opted in; login, api, paste, telegram and facebook entries are never browsed.
     out = []
     for cat in _read_json(path, {}).get("sources", []):
         for e in cat.get("entries", []):
             host = (urlparse(e.get("url", "")).hostname or "").removeprefix("www.")
-            if host and e.get("access") != "login" and _canon(host) not in SITE_LIMITS and host not in out:
+            if host and e.get("access") == "public-html" and _canon(host) not in SITE_LIMITS and host not in out:
                 out.append(host)
     return out
 
