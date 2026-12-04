@@ -23,6 +23,7 @@ class Opportunity:
     text: str = ""
     sources: list[str] = field(default_factory=list)
     live: str = "live-unverified"  # live-unverified|live|closed
+    applied: bool = False  # the source says the owner already applied
 
     def to_dict(self) -> dict:
         return asdict(self)

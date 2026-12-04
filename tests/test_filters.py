@@ -114,3 +114,11 @@ def test_eur_salary_is_not_compared_as_usd():
     r = apply_filters(opp("Remote worldwide. Salary: EUR 2,000 per month.", salary_min=2000, salary_max=2000,
                           salary_currency="EUR", salary_period="month"), prof())
     assert r.verdict == "verify" and r.reasons[0].rule == "salary_unverifiable"
+
+
+def test_already_applied_posting_is_skipped():
+    from hunter.filters import apply_filters
+    from hunter.models import Opportunity
+    o = Opportunity(id="x", title="QA Lead", company="Acme", source_url="u", text="Remote QA Lead.", applied=True)
+    r = apply_filters(o, prof())
+    assert r.verdict == "skip" and [x.rule for x in r.reasons] == ["already_applied"]

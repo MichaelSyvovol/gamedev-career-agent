@@ -99,6 +99,9 @@ def apply_filters(o: Opportunity, p: Profile) -> FilterResult:
     skips: list[Reason] = []
     verifies: list[Reason] = []
 
+    if o.applied:
+        skips.append(Reason("already_applied", "the source marks this posting as already applied to"))
+
     if o.company.strip().casefold() in {c.strip().casefold() for c in p.excluded_companies}:
         skips.append(Reason("excluded_company", o.company))
 
