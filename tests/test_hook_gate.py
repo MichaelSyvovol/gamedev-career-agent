@@ -576,3 +576,34 @@ def test_draft_tools_case_insensitive_and_update_ask(data, tool):
     "mcp__plugin_chrome-devtools-mcp_chrome-devtools__drag"])
 def test_hook_browser_drag_drop_ask(data, tool):
     assert decision(run_hook(data, {"tool_name": tool, "tool_input": {"a": "b"}})) == "ask"
+
+
+@pytest.mark.parametrize("extra", [
+    {"Cc": "x@evil.test"}, {"threadId": "t1"}, {"replyTo": "x@evil.test"}, {"raw": "x"},
+    {"to": '"attacker"@evil.test, hire@example.com'}, {"to": "hire@example.com@evil.test"},
+    {"to": "hire@example.com, attacker@[127.0.0.1]"}])
+def test_gmail_send_board_path_rejects_extra_keys_and_smuggled_recipients(data, extra):
+    _board_job(data, email=MAIL)
+    ti = {"to": "hire@example.com", "subject": "Gameplay role", "body": BODY}
+    assert _ask(data, SEND, ti) == "ask"
+    assert _ask(data, SEND, {**ti, **extra}) == "deny"
+
+
+def test_gmail_send_board_path_tolerates_empty_extra_keys(data):
+    _board_job(data, email=MAIL)
+    ti = {"to": "hire@example.com", "subject": "Gameplay role", "body": BODY, "cc": [], "threadId": ""}
+    assert _ask(data, SEND, ti) == "ask"
+
+
+@pytest.mark.parametrize("extra", [{"salary": 1}, {"attachments": ["a.pdf"]}, {"cv_id": "5; approved"},
+                                   {"cv_id": True}, {"cv_id": [5]}])
+def test_djinni_board_path_rejects_extra_keys(data, extra):
+    _djinni(data)
+    assert _ask(data, DJ, {"job_id": 860544, "cover_letter": LETTER, **extra}) == "deny"
+
+
+def test_djinni_board_path_shows_cv_id(data):
+    _djinni(data)
+    for cv in (77, "77"):
+        out = run_hook(data, {"tool_name": DJ, "tool_input": {"job_id": 860544, "cover_letter": LETTER, "cv_id": cv}})
+        assert out["permissionDecision"] == "ask" and "cv_id 77" in out["permissionDecisionReason"]

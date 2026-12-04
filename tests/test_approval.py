@@ -68,13 +68,6 @@ def test_missing_record_denied(root, tmp_path_factory):
     assert check_and_consume(tmp_path_factory.mktemp("empty"), *ARGS, now=1.0)[0] is False
 
 
-def test_corrupt_json_denied(root):
-    write_record(root, *ARGS, now=1000.0)
-    (root / "approvals" / "junk.json").write_text("{not json", encoding="utf-8")
-    ok, reason = check_and_consume(root, *ARGS, now=1001.0)
-    assert ok is False and "junk.json" in reason
-
-
 def test_stale_claim_denies(root):
     path = write_record(root, *ARGS, now=1000.0)
     path.with_suffix(".claim").write_text("", encoding="utf-8")
@@ -190,3 +183,84 @@ def test_board_approved_false_without_record_state_or_job(tmp_path):
     assert not board_approved(tmp_path, "missing")
     assert not board_approved(tmp_path, "../x")
     assert not board_approved(tmp_path, 5)
+
+
+@pytest.mark.parametrize("one,other", [
+    ({"to": "a", "cc": "b", "body": "hi"}, {"to": "a", "bcc": "b", "body": "hi"}),
+    ({"to": "a", "cc": "b", "body": "hi"}, {"to": "a,b", "body": "hi"}),
+    ({"to": ["a", "b"], "body": "hi"}, {"to": "a,b", "body": "hi"}),
+    ({"to": "a", "subject": "Hello"}, {"to": "a", "body": "Hello"}),
+])
+def test_gate_hash_keeps_key_names_and_structure(root, one, other):
+    write_record(root, "t", *action_from_tool_input(one), fields=one, now=1000.0)
+    assert check_and_consume(root, "t", *action_from_tool_input(other), fields=other, now=1001.0)[0] is False
+
+
+@pytest.mark.parametrize("bad", ["NaN", "Infinity", "-Infinity"])
+def test_non_finite_expiry_denied(root, bad):
+    path = write_record(root, *ARGS, now=1000.0)
+    path.write_text(path.read_text(encoding="utf-8").replace('"expires": 1900.0', f'"expires": {bad}'), encoding="utf-8")
+    assert bad in path.read_text(encoding="utf-8")
+    assert check_and_consume(root, *ARGS, now=1001.0)[0] is False
+
+
+def test_non_finite_now_or_ttl_rejected(root):
+    write_record(root, *ARGS, now=1000.0)
+    assert check_and_consume(root, *ARGS, now=float("nan"))[0] is False
+    for kw in ({"now": float("nan")}, {"now": float("inf")}, {"ttl_seconds": float("inf"), "now": 1.0}):
+        with pytest.raises(ValueError):
+            write_record(root, *ARGS, **kw)
+
+
+def test_unrelated_bad_records_do_not_block_a_valid_one(root):
+    (root / "approvals" / "junk.json").write_text("{not json", encoding="utf-8")
+    (root / "approvals" / "readme.json").write_text('{"note": "x"}', encoding="utf-8")
+    ok, reason = check_and_consume(root, *ARGS, now=1001.0)
+    assert ok is False and "junk.json" in reason
+    write_record(root, *ARGS, now=1000.0)
+    assert check_and_consume(root, *ARGS, now=1001.0)[0] is True
+
+
+def test_vanished_record_is_skipped(root, monkeypatch):
+    write_record(root, *ARGS, now=1000.0)
+    ghost = root / "approvals" / "0-ghost.json"
+    ghost.write_text("{}", encoding="utf-8")
+    real = Path.read_text
+
+    def read(self, *a, **kw):
+        if self.name == ghost.name:
+            raise FileNotFoundError(self)
+        return real(self, *a, **kw)
+    monkeypatch.setattr(Path, "read_text", read)
+    assert check_and_consume(root, *ARGS, now=1001.0)[0] is True
+
+
+def test_body_ok_rules():
+    from hunter.approval import _body_ok
+    assert not _body_ok("", {"body": "  \n"})
+    assert not _body_ok("  ", {"body": " \r\n "})
+    assert _body_ok("Hi\nhttps://cv.test/me", {"body": "Hi", "cv_link": "https://cv.test/me\r\n"})
+    assert not _body_ok("Hi\n['https://cv.test/me']", {"body": "Hi", "cv_link": ["https://cv.test/me"]})
+    assert _body_ok("Hi", {"body": "Hi", "cv_link": ["https://cv.test/me"]})
+
+
+def test_board_approved_needs_non_empty_hash(tmp_path, monkeypatch):
+    from hunter import board
+    from hunter.approval import board_approved
+    j = _board_job(tmp_path)
+    (j / "approved.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(board, "draft_hash", lambda job: None)
+    assert not board_approved(tmp_path, "a1")
+    (j / "approved.json").write_text('{"draft_hash": ""}', encoding="utf-8")
+    monkeypatch.setattr(board, "draft_hash", lambda job: "")
+    assert not board_approved(tmp_path, "a1")
+
+
+@pytest.mark.parametrize("to", [
+    '"attacker"@evil.com, hire@example.com', "hire@example.com@evil.com", "hire@example.com, attacker@[127.0.0.1]",
+    "hire@example.com junk", "hire@example.com\r\nBcc: x@evil.com", "hire@example.com\nx",
+    ["hire@example.com", 5], ["hire@example.com", "x@evil.com"], "", None])
+def test_addrs_strict(to):
+    from hunter.approval import _addrs
+    assert _addrs("hire@example.com") == _addrs(["Hire <Hire@Example.com>"]) == ["hire@example.com"]
+    assert _addrs(to) != ["hire@example.com"]

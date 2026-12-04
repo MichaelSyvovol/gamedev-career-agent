@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import time
 import uuid
+from email.utils import getaddresses
 from pathlib import Path
 
 RECIPIENT_KEYS = ("to", "cc", "bcc", "recipient", "recipients", "conversation_id", "job_id", "thread_id")
@@ -42,30 +44,34 @@ def action_from_tool_input(tool_input: dict) -> tuple[str, list[str], str]:
 def write_record(root: Path, tool: str, recipient: str, attachments: list[str], content: str,
                  ttl_seconds: int = 900, now: float | None = None, fields: dict | None = None) -> Path:
     now = time.time() if now is None else now
+    if not (_is_number(now) and _is_number(ttl_seconds)):
+        raise ValueError("now and ttl_seconds must be finite numbers")
     digest = action_hash(tool, recipient, attachments, content, fields)
     folder = Path(root) / "approvals"
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / f"{int(now * 1000)}-{digest[:12]}-{uuid.uuid4().hex[:8]}.json"
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps({"hash": digest, "tool": tool, "created": now,
-                               "expires": now + ttl_seconds, "used": False}), encoding="utf-8")
+                               "expires": now + ttl_seconds, "used": False}, allow_nan=False), encoding="utf-8")
     os.replace(tmp, path)
     return path
 
 
 def _is_number(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
 
 
 def check_and_consume(root: Path, tool: str, recipient: str, attachments: list[str], content: str,
                       now: float | None = None, fields: dict | None = None) -> tuple[bool, str]:
     try:
         now = time.time() if now is None else now
+        if not _is_number(now):
+            return False, "clock is not a finite number"
         folder = Path(root) / "approvals"
         if not folder.is_dir():
             return False, "approvals folder missing"
         want = action_hash(tool, recipient, attachments, content, fields)
-        records = []
+        records, bad = [], []
         for path in sorted(folder.glob("*.json")):
             try:
                 rec = json.loads(path.read_text(encoding="utf-8"))
@@ -73,12 +79,16 @@ def check_and_consume(root: Path, tool: str, recipient: str, attachments: list[s
                         or not isinstance(rec.get("tool"), str) or not isinstance(rec.get("used"), bool)
                         or not _is_number(rec.get("expires"))):
                     raise ValueError("unexpected record shape")
-            except (OSError, ValueError) as e:
-                return False, f"unreadable approval record {path.name}: {e}"
+            except FileNotFoundError:  # removed by a concurrent run
+                continue
+            except (OSError, ValueError) as e:  # one bad file must not block the other records
+                bad.append(f"{path.name}: {e}")
+                continue
             records.append((path, rec))
         matches = [(p, r) for p, r in records if r["hash"] == want and r["tool"] == tool]
         if not matches:
-            return False, "no approval record for this exact action"
+            note = f" (skipped unreadable records: {'; '.join(bad)})" if bad else ""
+            return False, "no approval record for this exact action" + note
         saw_used = saw_expired = False
         for path, rec in matches:
             if rec["used"]:
@@ -112,8 +122,9 @@ def board_approved(root: Path, job_id: str, rows: list[dict] | None = None) -> b
         job = job_dir(Path(root), job_id, create=False)
         rec = json.loads((job / "approved.json").read_text(encoding="utf-8"))
         row = next((r for r in (tracker.load(Path(root)) if rows is None else rows) if r["id"] == job_id), None)
-        return bool(row and row["state"] == "approved" and isinstance(rec, dict)
-                    and rec.get("draft_hash") == board.draft_hash(job))
+        have, want = rec.get("draft_hash") if isinstance(rec, dict) else None, board.draft_hash(job)
+        return bool(row and row["state"] == "approved" and isinstance(want, str) and want
+                    and isinstance(have, str) and have == want)
     except Exception:  # fail closed
         return False
 
@@ -122,8 +133,12 @@ _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 
 
 def _addrs(value) -> list[str]:
+    """Every address in value, lowercased; [] when any part is not a plain, fully parsed address."""
     items = value if isinstance(value, (list, tuple)) else [value]
-    return [a.lower() for v in items if isinstance(v, str) for a in _EMAIL.findall(v)]
+    if not items or not all(isinstance(v, str) and "\r" not in v and "\n" not in v for v in items):
+        return []
+    found = [a for _, a in getaddresses(items)]
+    return [a.lower() for a in found] if all(_EMAIL.fullmatch(a) for a in found) else []
 
 
 def _norm(text) -> str:
@@ -132,10 +147,11 @@ def _norm(text) -> str:
 
 
 def _body_ok(body, pay: dict) -> bool:
-    if not isinstance(body, str) or not pay.get("body"):
+    want = _norm(pay["body"]) if isinstance(pay.get("body"), str) else ""
+    if not isinstance(body, str) or not want:
         return False
-    want, got = _norm(pay["body"]), _norm(body)
-    link = pay.get("cv_link")
+    got, link = _norm(body), pay.get("cv_link")
+    link = _norm(link) if isinstance(link, str) else ""
     return got == want or bool(link) and got.endswith("\n" + link) and got[:-len(link)].rstrip() == want
 
 
@@ -151,6 +167,10 @@ def _payload(root: Path, row: dict) -> dict | None:
     return pay
 
 
+def _extra_keys(tool_input: dict, allowed: tuple[str, ...]) -> bool:
+    return any(k not in allowed and v not in (None, "", [], {}) for k, v in tool_input.items())
+
+
 def board_job_for_call(root: Path, tool: str, tool_input: dict) -> tuple[str, str] | None:
     """Map a gated call to exactly one board-approved job: (job id, fields matched). Anything else -> None."""
     try:
@@ -158,6 +178,12 @@ def board_job_for_call(root: Path, tool: str, tool_input: dict) -> tuple[str, st
         root = Path(root)
         rows = tracker.load(root)
         if tool.endswith("djinni__apply_to_job"):
+            if _extra_keys(tool_input, ("job_id", "cover_letter", "cv_id")):
+                return None
+            cv = tool_input.get("cv_id")
+            cv = str(cv) if isinstance(cv, int) and not isinstance(cv, bool) else cv
+            if cv is not None and not (isinstance(cv, str) and cv.isascii() and cv.isdigit()):
+                return None
             jid = tool_input.get("job_id")
             n = str(jid) if isinstance(jid, int) and not isinstance(jid, bool) else jid
             if not isinstance(n, str) or not n.isascii() or not n.isdigit() or int(n) <= 0:
@@ -171,10 +197,10 @@ def board_job_for_call(root: Path, tool: str, tool_input: dict) -> tuple[str, st
             pay = _payload(root, row)
             if (not pay or pay["channel"] != "djinni" or not _body_ok(tool_input.get("cover_letter"), {"body": pay["body"]})):
                 return None
-            return hits[0], "job id, cover letter"
+            return hits[0], "job id, cover letter" + (f" (cv_id {cv} is not compared)" if cv else "")
         if tool.endswith("Gmail__send_message"):
             to = _addrs(tool_input.get("to"))
-            if len(to) != 1 or any(tool_input.get(k) for k in ("cc", "bcc", "draftId", "htmlBody", "attachments")):
+            if len(to) != 1 or _extra_keys(tool_input, ("to", "subject", "body")):
                 return None
             if not isinstance(tool_input["to"], str) and len(tool_input["to"]) != 1:
                 return None
