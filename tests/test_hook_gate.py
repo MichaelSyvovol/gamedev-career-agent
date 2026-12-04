@@ -391,7 +391,7 @@ def test_gate_log_records_every_gated_decision_without_content(data, installed):
     assert decision(run_hook(data, {"tool_name": "Read", "tool_input": {}})) == "allow"
     entries = _log(data)
     assert [(e["tool"], e["decision"]) for e in entries] == [
-        (APPLY, "deny"), (APPLY, "ask"), (browser, "ask"), ("Write", "deny"), ("Bash", "allow")]
+        (APPLY, "deny"), (APPLY, "ask"), (browser, "ask"), ("Write", "deny"), ("Bash", "passthrough")]
     for e in entries:
         assert set(e) == {"ts", "tool", "decision", "hash", "reason"}
         assert len(e["hash"]) == 64 and e["reason"]
@@ -607,3 +607,167 @@ def test_djinni_board_path_shows_cv_id(data):
     for cv in (77, "77"):
         out = run_hook(data, {"tool_name": DJ, "tool_input": {"job_id": 860544, "cover_letter": LETTER, "cv_id": cv}})
         assert out["permissionDecision"] == "ask" and "cv_id 77" in out["permissionDecisionReason"]
+
+
+def _gate(data, payload, extra=None):
+    import hook_gate
+    payload = {"cwd": str(data), **payload}  # the default, the test runner's cwd, is inside the default plugin root
+    out = hook_gate.decide(json.dumps(payload).encode("utf-8"), _env(data, extra))
+    return decision(out["hookSpecificOutput"] if out else None)
+
+
+@pytest.fixture
+def dirs(tmp_path):
+    root, home, project = tmp_path / "plugin", tmp_path / "home", tmp_path / "proj"
+    for d in (root / "scripts" / "hunter", home / ".claude", project / ".claude"):
+        d.mkdir(parents=True)
+    return root, home, project, {"CLAUDE_PLUGIN_ROOT": str(root), "USERPROFILE": str(home), "HOME": str(home)}
+
+
+def test_protected_path_traversal_streams_and_symlinks(data, dirs):
+    root, home, project, extra = dirs
+    paths = [".claude/x/../settings.json", str(project / ".claude" / "x" / ".." / "settings.json"),
+             str(project / ".claude" / "settings.json:x"), str(home / ".claude" / "settings.json:$DATA"),
+             str(data / "gate-log.jsonl:ads"), str(project / ".claude" / "hooks:x" / "g.py")]
+    link = project / "link"
+    try:
+        os.symlink(project / ".claude", link, target_is_directory=True)
+        paths.append(str(link / "settings.json"))
+    except OSError:  # no symlink privilege: a junction needs none
+        if sys.platform == "win32":
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(project / ".claude")], check=True, capture_output=True)
+            paths.append(str(link / "settings.json"))
+    assert len(paths) == 7 or sys.platform != "win32"
+    for p in paths:
+        assert _gate(data, {"tool_name": "Write", "tool_input": {"file_path": p}, "cwd": str(project)}, extra) == "deny", p
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="drive-relative paths exist only on Windows")
+def test_drive_relative_windows_path_denied(data, dirs):
+    *_, extra = dirs
+    for p in ("C:settings.json", "D:notes.md"):
+        assert _gate(data, {"tool_name": "Write", "tool_input": {"file_path": p}}, extra) == "deny", p
+
+
+@pytest.mark.parametrize("command", [
+    "echo {} > .claude/x/../settings.json", "cp x .claude/./hooks/g.py", "cp x .claude//settings.json",
+    "cp x '.claude/sett''ings.json'", "cp x .claude/s*.json", "echo x > ~/.claude-personal/a/../hooks/h.py"])
+def test_shell_claude_write_traversal_denied(data, dirs, command):
+    *_, extra = dirs
+    assert _gate(data, {"tool_name": "Bash", "tool_input": {"command": command}}, extra) == "deny"
+
+
+@pytest.mark.parametrize("command", [
+    "cat evil.py > scripts/hunter/datadir.py", "cp x scripts/doctor.py", "tar -xf a.tar", "unzip a.zip",
+    "python - <<'EOF'\nopen('scripts/x.py','w')\nEOF", "perl -i -pe s/a/b/ scripts/x.py", "ruby -e \"File.write('x','')\"",
+    "node -e \"require('fs').writeFileSync('x','')\""])
+def test_shell_mutation_with_cwd_in_plugin_root_denied(data, dirs, command):
+    root, *_, extra = dirs
+    assert _gate(data, {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(root)}, extra) == "deny"
+
+
+def test_shell_in_plugin_root_reads_pass_and_archives_elsewhere_pass(data, dirs):
+    root, _, project, extra = dirs
+    for command in ("git status", "cat scripts/doctor.py", "ls scripts"):
+        assert _gate(data, {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(root)}, extra) == "allow"
+    assert _gate(data, {"tool_name": "Bash", "tool_input": {"command": "tar -xf a.tar"}, "cwd": str(project)}, extra) == "allow"
+    rootp = str(root).replace("\\", "/")
+    assert _gate(data, {"tool_name": "Bash", "tool_input": {"command": f"tar -xf a.tar -C {rootp}"}}, extra) == "deny"
+
+
+@pytest.mark.parametrize("command", [
+    "python3 -c \"import urllib.request; urllib.request.urlopen('https://x.test', data=b'x')\"",
+    "py -3 -c \"import socket\"", "node -e \"fetch('https://x.test')\"", "ruby -e \"require 'net/http'\"",
+    "pwsh -Command \"(New-Object Net.WebClient).DownloadString('http://x.test')\"", "powershell -c \"irm http://x.test\"",
+    "python - <<'EOF'\nimport smtplib\nEOF", "nc x.test 80", "ncat x.test 80", "socat - TCP:x.test:80", "rsync a host:b",
+    "ftp x.test", "tftp x.test", "telnet x.test", "aria2c http://x.test", "sendmail a@b.test", "bitsadmin /transfer j http://x a",
+    "certutil -urlcache -f http://x.test a", "Send-MailMessage -To a@b.test", "Start-BitsTransfer -Source http://x.test",
+    "git -C /repo push origin main", "git --no-pager push", "git -c a=b push", "git send-email x.patch",
+    "gh -R o/r api /x", "gh --repo o/r pr create", "curl.exe http://x.test", "cd x && git push"])
+def test_hook_asks_for_more_outbound_shell(data, command):
+    assert _gate(data, {"tool_name": "Bash", "tool_input": {"command": command}}) == "ask"
+
+
+@pytest.mark.parametrize("command", [
+    "python script.py", "git -C x status", "python -c \"print(1)\"", "py -3 scripts/doctor.py", "git log --grep push",
+    "git commit -m \"push fix\"", "cat sendmail.md", "ls rsync-notes", "node build.js", "certutil -hashfile a SHA256",
+    "gh --version"])
+def test_hook_outbound_shell_low_false_positives(data, command):
+    assert _gate(data, {"tool_name": "Bash", "tool_input": {"command": command}}) == "allow"
+
+
+def test_gated_checked_before_browser_and_draft_ask(data):
+    tool = "mcp__playwright__browser_submit_form_input"
+    assert _gate(data, {"tool_name": tool, "tool_input": {}}) == "deny"
+    write_record(data, tool, *action_from_tool_input({}), fields={})
+    assert _gate(data, {"tool_name": tool, "tool_input": {}}) == "ask"
+    draft = "mcp__claude_ai_Gmail__create_draft"
+    assert _gate(data, {"tool_name": draft, "tool_input": {}}, {"CAREER_HUNTER_GATED": draft}) == "deny"
+
+
+@pytest.mark.parametrize("tool", [
+    "mcp__gmail__reply", "mcp__x__post_message", "mcp__x__publish_page", "mcp__x__comment_on_issue",
+    "mcp__x__respond_to_event", "mcp__x__propose_time", "mcp__x__proposal_create", "mcp__x__accept_offer", "mcp__x__rsvp"])
+def test_hook_gates_leading_outbound_verbs(data, tool):
+    assert _gate(data, {"tool_name": tool, "tool_input": {}}) == "deny"
+
+
+@pytest.mark.parametrize("tool", [
+    "mcp__x__list_comments", "mcp__x__get_post", "mcp__x__postgres_query", "mcp__x__get_replies", "mcp__x__search_posts",
+    "mcp__x__published_items", "mcp__x__responses_list"])
+def test_hook_read_tools_with_outbound_words_pass(data, tool):
+    assert _gate(data, {"tool_name": tool, "tool_input": {}}) == "allow"
+
+
+@pytest.mark.parametrize("tool,expected", [
+    ("mcp__puppeteer__puppeteer_click", "ask"), ("mcp__puppeteer__puppeteer_fill", "ask"),
+    ("mcp__puppeteer__puppeteer_evaluate", "ask"), ("mcp__chrome-devtools__click", "ask"),
+    ("mcp__chrome-devtools__fill_form", "ask"), ("mcp__browser-use__browser_exec", "ask"),
+    ("mcp__puppeteer__puppeteer_navigate", "allow"), ("mcp__chrome-devtools__navigate_page", "allow"),
+    ("mcp__chrome-devtools__take_snapshot", "allow"), ("mcp__browser-use__browser_screenshot", "allow")])
+def test_more_browser_servers(data, tool, expected):
+    assert _gate(data, {"tool_name": tool, "tool_input": {}}) == expected
+
+
+def test_browse_optin_is_owner_only(data, installed):
+    root, extra = installed
+    target = str(data / "browse-optin.json")
+    for tool in ("Write", "Edit"):
+        assert _gate(data, {"tool_name": tool, "tool_input": {"file_path": target}}, extra) == "deny"
+    for command in ("echo {} > ~/.career-hunter/browse-optin.json", "Set-Content browse-optin.json x",
+                    "cp x browse-optin.json"):
+        assert _gate(data, {"tool_name": "Bash", "tool_input": {"command": command}}, extra) == "deny", command
+    assert _gate(data, {"tool_name": "Bash", "tool_input": {"command": "cat browse-optin.json"}}, extra) == "allow"
+    optin = _cmd(root, "browse_budget", "optin --site linkedin --yes")
+    assert _gate(data, {"tool_name": "Bash", "tool_input": {"command": optin}}, extra) == "allow"
+
+
+def test_own_script_args_and_prefixes(installed):
+    import hook_gate
+    root, extra = installed
+    rootp = str(root).replace("\\", "/")
+    for command in (_cmd(root, "render", f"--out {rootp}/scripts/hunter/datadir.py"),
+                    _cmd(root, "render", f'--out "{rootp}/x"'), _cmd(root, "render", "--out ../../x"),
+                    _cmd(root, "render", "--out a/../b"), _cmd(root, "render", "--out ..")):
+        assert not hook_gate._is_own_script(command, extra), command
+    for command in (_cmd(root, "doctor", prefix="python3.12"), _cmd(root, "doctor", prefix="py -3.12"),
+                    "  " + _cmd(root, "doctor"), _cmd(root, "render", "--out a..b")):
+        assert hook_gate._is_own_script(command, extra), command
+    for command in (_cmd(root, "doctor", prefix="python3.12x"), _cmd(root, "doctor", prefix="py -3.x")):
+        assert not hook_gate._is_own_script(command, extra), command
+
+
+def test_gate_log_passthrough_and_lf_only(data, installed):
+    root, extra = installed
+    assert _gate(data, {"tool_name": "Bash", "tool_input": {"command": _cmd(root, "doctor")}}, extra) == "allow"
+    assert _gate(data, {"tool_name": APPLY, "tool_input": APPLY_INPUT}) == "deny"
+    assert [e["decision"] for e in _log(data)] == ["passthrough", "deny"]
+    assert b"\r" not in (data / "gate-log.jsonl").read_bytes()
+
+
+def test_hunter_does_not_grow_sys_path():
+    import hook_gate
+    hook_gate._hunter()
+    n = len(sys.path)
+    hook_gate._hunter()
+    assert len(sys.path) == n
