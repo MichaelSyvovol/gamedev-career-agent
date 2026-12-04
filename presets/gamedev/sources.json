@@ -1,343 +1,384 @@
 {
-  "note": "Source list compiled from the owner's job-search guide (Google Doc, third-party author). Every entry is unverified: none has had its robots.txt or terms checked. Direct reads stay off until the owner opts in per site (see discover skill).",
-  "salary_reports": [
-    "https://ingamejob.com/en/salaries",
-    "https://boost.ingamejob.com/where-and-how-to-find-reliable-salary-data-in-the-game-development-industry-demo-report-on-system-analyst-salaries"
-  ],
-  "sources": [
+ "note": "Source list compiled from the owner's job-search guide (Google Doc, third-party author). Every entry is unverified: none has had its robots.txt or terms checked. Direct reads stay off until the owner opts in per site (see discover skill).",
+ "salary_reports": [
+  "https://ingamejob.com/en/salaries",
+  "https://boost.ingamejob.com/where-and-how-to-find-reliable-salary-data-in-the-game-development-industry-demo-report-on-system-analyst-salaries"
+ ],
+ "sources": [
+  {
+   "category": "ats",
+   "examples": [
+    "Greenhouse",
+    "Lever",
+    "Ashby",
+    "Workable",
+    "SmartRecruiters"
+   ],
+   "entries": [
     {
-      "category": "ats",
-      "examples": [
-        "Greenhouse",
-        "Lever",
-        "Ashby",
-        "Workable",
-        "SmartRecruiters"
-      ],
-      "entries": [
-        {
-          "name": "SmartRecruiters",
-          "url": "https://jobs.smartrecruiters.com/",
-          "region": "global"
-        }
-      ]
-    },
-    {
-      "category": "studio_career_pages",
-      "examples": [
-        "Studio career pages (many studios post only there)"
-      ],
-      "entries": []
-    },
-    {
-      "category": "ukrainian_boards",
-      "examples": [
-        "DOU",
-        "Djinni"
-      ],
-      "entries": [
-        {
-          "name": "GameDev DOU",
-          "url": "https://gamedev.dou.ua/jobs/",
-          "region": "UA"
-        },
-        {
-          "name": "Djinni",
-          "url": "https://djinni.co/jobs/",
-          "region": "UA"
-        }
-      ]
-    },
-    {
-      "category": "game_boards",
-      "examples": [
-        "Work With Indies",
-        "GamesIndustry.biz Jobs",
-        "Hitmarker",
-        "Game Jobs CO",
-        "Grackle HQ",
-        "InGameJob",
-        "Outscal",
-        "XP Game Jobs",
-        "Game Jobs Direct",
-        "Ten GG",
-        "Remote Game Jobs",
-        "Play Ventures"
-      ],
-      "entries": [
-        {
-          "name": "InGameJob",
-          "url": "https://ingamejob.com/en",
-          "region": "global"
-        },
-        {
-          "name": "Outscal",
-          "url": "https://outscal.com/jobs",
-          "region": "global"
-        },
-        {
-          "name": "Game Jobs CO",
-          "url": "https://gamejobs.co",
-          "region": "global"
-        },
-        {
-          "name": "Game Jobs COM",
-          "url": "https://jobs.gamejobs.com/jobs",
-          "region": "global"
-        },
-        {
-          "name": "Grackle HQ",
-          "url": "https://gracklehq.com/jobs",
-          "region": "global"
-        },
-        {
-          "name": "XP Game Jobs",
-          "url": "https://xpgamejobs.com",
-          "region": "global"
-        },
-        {
-          "name": "Game Jobs Direct",
-          "url": "https://www.gamesjobsdirect.com/",
-          "region": "global"
-        },
-        {
-          "name": "Hitmarker",
-          "url": "https://hitmarker.net/jobs",
-          "region": "global"
-        },
-        {
-          "name": "Ten GG",
-          "url": "https://ten.gg/jobs",
-          "region": "global"
-        },
-        {
-          "name": "Play Ventures",
-          "url": "https://careers.playventures.vc/jobs",
-          "region": "global"
-        },
-        {
-          "name": "GamesIndustry.biz Jobs",
-          "url": "https://jobs.gamesindustry.biz",
-          "region": "global"
-        },
-        {
-          "name": "Remote Game Jobs",
-          "url": "https://remotegamejobs.com",
-          "region": "global"
-        }
-      ]
-    },
-    {
-      "category": "general_boards",
-      "examples": [
-        "LinkedIn",
-        "Indeed",
-        "Glassdoor",
-        "Monster",
-        "ZipRecruiter",
-        "CareerBuilder",
-        "SimplyHired",
-        "Dice",
-        "Snagajob",
-        "FlexJobs",
-        "Idealist"
-      ],
-      "entries": [
-        {
-          "name": "Indeed",
-          "url": "https://www.indeed.com",
-          "region": "global"
-        },
-        {
-          "name": "Glassdoor",
-          "url": "https://www.glassdoor.com",
-          "region": "global"
-        },
-        {
-          "name": "Monster",
-          "url": "https://www.monster.com",
-          "region": "global"
-        },
-        {
-          "name": "Dice",
-          "url": "https://www.dice.com",
-          "region": "global"
-        },
-        {
-          "name": "Snagajob",
-          "url": "https://www.snagajob.com",
-          "region": "global"
-        },
-        {
-          "name": "Craigslist",
-          "url": "https://www.craigslist.org",
-          "region": "global"
-        },
-        {
-          "name": "Idealist",
-          "url": "https://www.idealist.org",
-          "region": "global"
-        },
-        {
-          "name": "FlexJobs",
-          "url": "https://www.flexjobs.com",
-          "region": "global"
-        }
-      ]
-    },
-    {
-      "category": "remote_boards",
-      "examples": [
-        "We Work Remotely",
-        "Remote.co"
-      ],
-      "entries": [
-        {
-          "name": "We Work Remotely",
-          "url": "https://weworkremotely.com",
-          "region": "global"
-        },
-        {
-          "name": "Remote.co",
-          "url": "https://remote.co",
-          "region": "global"
-        }
-      ]
-    },
-    {
-      "category": "regional_boards",
-      "examples": [
-        "Game Jobs Live (UK/AU/BE)",
-        "The Games Network (EU)",
-        "Games Industry Africa",
-        "GamesJobs.fi",
-        "AFJV (FR)",
-        "Games-Career (DE)",
-        "Gamedevelopers.ie",
-        "NZGDA",
-        "Gamejobs.eu (NL)",
-        "Tsumea (Oceania)",
-        "Skillshot (PL)",
-        "Stratos (ES)",
-        "SGDA (SK, CH)",
-        "TIGA (UK)",
-        "Gamesmap (DE, UK)"
-      ],
-      "entries": [
-        {
-          "name": "Game Jobs Live",
-          "url": "https://gamesjobslive.niceboard.co/",
-          "region": "UK/AU/BE"
-        },
-        {
-          "name": "Games Industry Africa",
-          "url": "https://gamesindustryafrica.com/jobs/",
-          "region": "AF"
-        },
-        {
-          "name": "Belgium",
-          "url": "https://gameindustry.be/job/",
-          "region": "BE"
-        },
-        {
-          "name": "China",
-          "url": "https://www.careerinsights.net/",
-          "region": "CN"
-        },
-        {
-          "name": "The Games Network",
-          "url": "https://thegamesnetwork.net/",
-          "region": "EU"
-        },
-        {
-          "name": "Finland",
-          "url": "https://gamesjobs.fi/open-positions/",
-          "region": "FI"
-        },
-        {
-          "name": "France AFJV",
-          "url": "https://emploi.afjv.com",
-          "region": "FR"
-        },
-        {
-          "name": "Germany",
-          "url": "https://gamesjobsgermany.de",
-          "region": "DE"
-        },
-        {
-          "name": "Germany Games-Career",
-          "url": "https://www.games-career.com/de",
-          "region": "DE"
-        },
-        {
-          "name": "Ireland",
-          "url": "https://gamedevelopers.ie/category/jobs-and-internships",
-          "region": "IE"
-        },
-        {
-          "name": "New Zealand",
-          "url": "https://nzgda.com/jobs",
-          "region": "NZ"
-        },
-        {
-          "name": "Netherlands",
-          "url": "https://gamejobs.eu/",
-          "region": "NL"
-        },
-        {
-          "name": "Oceania",
-          "url": "http://tsumea.com/jobs",
-          "region": "OC"
-        },
-        {
-          "name": "Poland",
-          "url": "https://www.skillshot.pl",
-          "region": "PL"
-        },
-        {
-          "name": "Spain",
-          "url": "https://stratos-ad.com/trabajo",
-          "region": "ES"
-        },
-        {
-          "name": "Slovakia",
-          "url": "https://sgda.sk/jobs/",
-          "region": "SK"
-        },
-        {
-          "name": "Switzerland",
-          "url": "https://www.sgda.ch/jobs/",
-          "region": "CH"
-        },
-        {
-          "name": "UK Gamesmap",
-          "url": "https://gamesmap.uk/#/map",
-          "region": "UK"
-        },
-        {
-          "name": "UK TIGA",
-          "url": "https://tiga.org/jobs",
-          "region": "UK"
-        },
-        {
-          "name": "Germany Gamesmap",
-          "url": "https://www.gamesmap.de",
-          "region": "DE"
-        }
-      ]
-    },
-    {
-      "category": "communities",
-      "examples": [
-        "Telegram: GDTalents (@gdjobs)",
-        "Telegram: GameDev Jobs (@gamedevjob)",
-        "Telegram: CY IT HR (@cyprusithr)",
-        "Facebook: Game Developers Ukraine",
-        "Facebook: GameDev Polska",
-        "Facebook: VFX Ukraine",
-        "Gameswirtschaft job ads"
-      ],
-      "entries": []
+     "name": "SmartRecruiters",
+     "url": "https://jobs.smartrecruiters.com/",
+     "region": "global"
     }
-  ]
+   ]
+  },
+  {
+   "category": "studio_career_pages",
+   "examples": [
+    "Studio career pages (many studios post only there)"
+   ],
+   "entries": []
+  },
+  {
+   "category": "ukrainian_boards",
+   "examples": [
+    "DOU",
+    "Djinni"
+   ],
+   "entries": [
+    {
+     "name": "GameDev DOU",
+     "url": "https://gamedev.dou.ua/jobs/",
+     "region": "UA"
+    },
+    {
+     "name": "Djinni",
+     "url": "https://djinni.co/jobs/",
+     "region": "UA"
+    }
+   ]
+  },
+  {
+   "category": "game_boards",
+   "examples": [
+    "Work With Indies",
+    "GamesIndustry.biz Jobs",
+    "Hitmarker",
+    "Game Jobs CO",
+    "Grackle HQ",
+    "InGameJob",
+    "Outscal",
+    "XP Game Jobs",
+    "Game Jobs Direct",
+    "Ten GG",
+    "Remote Game Jobs",
+    "Play Ventures"
+   ],
+   "entries": [
+    {
+     "name": "InGameJob",
+     "url": "https://ingamejob.com/en",
+     "region": "global"
+    },
+    {
+     "name": "Outscal",
+     "url": "https://outscal.com/jobs",
+     "region": "global"
+    },
+    {
+     "name": "Game Jobs CO",
+     "url": "https://gamejobs.co",
+     "region": "global"
+    },
+    {
+     "name": "Game Jobs COM",
+     "url": "https://jobs.gamejobs.com/jobs",
+     "region": "global"
+    },
+    {
+     "name": "Grackle HQ",
+     "url": "https://gracklehq.com/jobs",
+     "region": "global"
+    },
+    {
+     "name": "XP Game Jobs",
+     "url": "https://xpgamejobs.com",
+     "region": "global"
+    },
+    {
+     "name": "Game Jobs Direct",
+     "url": "https://www.gamesjobsdirect.com/",
+     "region": "global"
+    },
+    {
+     "name": "Hitmarker",
+     "url": "https://hitmarker.net/jobs",
+     "region": "global"
+    },
+    {
+     "name": "Ten GG",
+     "url": "https://ten.gg/jobs",
+     "region": "global"
+    },
+    {
+     "name": "Play Ventures",
+     "url": "https://careers.playventures.vc/jobs",
+     "region": "global"
+    },
+    {
+     "name": "GamesIndustry.biz Jobs",
+     "url": "https://jobs.gamesindustry.biz",
+     "region": "global"
+    },
+    {
+     "name": "Remote Game Jobs",
+     "url": "https://remotegamejobs.com",
+     "region": "global"
+    }
+   ]
+  },
+  {
+   "category": "general_boards",
+   "examples": [
+    "LinkedIn",
+    "Indeed",
+    "Glassdoor",
+    "Monster",
+    "ZipRecruiter",
+    "CareerBuilder",
+    "SimplyHired",
+    "Dice",
+    "Snagajob",
+    "FlexJobs",
+    "Idealist"
+   ],
+   "entries": [
+    {
+     "name": "Indeed",
+     "url": "https://www.indeed.com",
+     "region": "global"
+    },
+    {
+     "name": "Glassdoor",
+     "url": "https://www.glassdoor.com",
+     "region": "global"
+    },
+    {
+     "name": "Monster",
+     "url": "https://www.monster.com",
+     "region": "global"
+    },
+    {
+     "name": "Dice",
+     "url": "https://www.dice.com",
+     "region": "global"
+    },
+    {
+     "name": "Snagajob",
+     "url": "https://www.snagajob.com",
+     "region": "global"
+    },
+    {
+     "name": "Craigslist",
+     "url": "https://www.craigslist.org",
+     "region": "global"
+    },
+    {
+     "name": "Idealist",
+     "url": "https://www.idealist.org",
+     "region": "global"
+    },
+    {
+     "name": "FlexJobs",
+     "url": "https://www.flexjobs.com",
+     "region": "global"
+    }
+   ]
+  },
+  {
+   "category": "remote_boards",
+   "examples": [
+    "We Work Remotely",
+    "Remote.co"
+   ],
+   "entries": [
+    {
+     "name": "We Work Remotely",
+     "url": "https://weworkremotely.com",
+     "region": "global"
+    },
+    {
+     "name": "Remote.co",
+     "url": "https://remote.co",
+     "region": "global"
+    }
+   ]
+  },
+  {
+   "category": "regional_boards",
+   "examples": [
+    "Game Jobs Live (UK/AU/BE)",
+    "The Games Network (EU)",
+    "Games Industry Africa",
+    "GamesJobs.fi",
+    "AFJV (FR)",
+    "Games-Career (DE)",
+    "Gamedevelopers.ie",
+    "NZGDA",
+    "Gamejobs.eu (NL)",
+    "Tsumea (Oceania)",
+    "Skillshot (PL)",
+    "Stratos (ES)",
+    "SGDA (SK, CH)",
+    "TIGA (UK)",
+    "Gamesmap (DE, UK)"
+   ],
+   "entries": [
+    {
+     "name": "Game Jobs Live",
+     "url": "https://gamesjobslive.niceboard.co/",
+     "region": "UK/AU/BE"
+    },
+    {
+     "name": "Games Industry Africa",
+     "url": "https://gamesindustryafrica.com/jobs/",
+     "region": "AF"
+    },
+    {
+     "name": "Belgium",
+     "url": "https://gameindustry.be/job/",
+     "region": "BE"
+    },
+    {
+     "name": "China",
+     "url": "https://www.careerinsights.net/",
+     "region": "CN"
+    },
+    {
+     "name": "The Games Network",
+     "url": "https://thegamesnetwork.net/",
+     "region": "EU"
+    },
+    {
+     "name": "Finland",
+     "url": "https://gamesjobs.fi/open-positions/",
+     "region": "FI"
+    },
+    {
+     "name": "France AFJV",
+     "url": "https://emploi.afjv.com",
+     "region": "FR"
+    },
+    {
+     "name": "Germany",
+     "url": "https://gamesjobsgermany.de",
+     "region": "DE"
+    },
+    {
+     "name": "Germany Games-Career",
+     "url": "https://www.games-career.com/de",
+     "region": "DE"
+    },
+    {
+     "name": "Ireland",
+     "url": "https://gamedevelopers.ie/category/jobs-and-internships",
+     "region": "IE"
+    },
+    {
+     "name": "New Zealand",
+     "url": "https://nzgda.com/jobs",
+     "region": "NZ"
+    },
+    {
+     "name": "Netherlands",
+     "url": "https://gamejobs.eu/",
+     "region": "NL"
+    },
+    {
+     "name": "Oceania",
+     "url": "http://tsumea.com/jobs",
+     "region": "OC"
+    },
+    {
+     "name": "Poland",
+     "url": "https://www.skillshot.pl",
+     "region": "PL"
+    },
+    {
+     "name": "Spain",
+     "url": "https://stratos-ad.com/trabajo",
+     "region": "ES"
+    },
+    {
+     "name": "Slovakia",
+     "url": "https://sgda.sk/jobs/",
+     "region": "SK"
+    },
+    {
+     "name": "Switzerland",
+     "url": "https://www.sgda.ch/jobs/",
+     "region": "CH"
+    },
+    {
+     "name": "UK Gamesmap",
+     "url": "https://gamesmap.uk/#/map",
+     "region": "UK"
+    },
+    {
+     "name": "UK TIGA",
+     "url": "https://tiga.org/jobs",
+     "region": "UK"
+    },
+    {
+     "name": "Germany Gamesmap",
+     "url": "https://www.gamesmap.de",
+     "region": "DE"
+    }
+   ]
+  },
+  {
+   "category": "communities",
+   "examples": [
+    "Telegram: GDTalents (@gdjobs)",
+    "Telegram: GameDev Jobs (@gamedevjob)",
+    "Telegram: CY IT HR (@cyprusithr)",
+    "Facebook: Game Developers Ukraine",
+    "Facebook: GameDev Polska",
+    "Facebook: VFX Ukraine",
+    "Gameswirtschaft job ads"
+   ],
+   "entries": []
+  }
+ ],
+ "terms_findings": {
+  "checked_on": "2026-12-04",
+  "ingamejob.com": {
+   "terms_url": "https://ingamejob.com/en/terms",
+   "automated_access": "forbidden",
+   "quote": "You cannot use any web spiders, bots, indexers, robots, scanners, Harvesters or any other automatic processes",
+   "mode": "owner pastes text or opens pages; agent never fetches"
+  },
+  "dou.ua": {
+   "terms_url": "https://dou.ua/rules/",
+   "automated_access": "forbidden",
+   "quote": "не здійснювати доступ до Вебсайту через автоматизовані програмні засоби",
+   "mode": "owner pastes text or opens pages; agent never fetches (covers jobs.dou.ua and the salary reports)"
+  },
+  "djinni.co": {
+   "terms_url": "https://djinni.co/terms-of-use",
+   "automated_access": "unclear",
+   "mode": "use the Djinni connector; /salaries page terms not read in full"
+  }
+ },
+ "markets": {
+  "ukraine": [
+   "InGameJob salaries (paste)",
+   "DOU salary reports and Game Dev DOU (paste)",
+   "Djinni salary stats (connector)"
+  ],
+  "global_static_reports": [
+   "GDC Game Developer salary report",
+   "Big Games Industry Employment Survey (Europe)"
+  ],
+  "candidates_not_yet_checked": [
+   "justjoin.it",
+   "nofluffjobs.com",
+   "levels.fyi",
+   "glassdoor.com",
+   "Wellfound",
+   "Work With Indies",
+   "GamesIndustry.biz"
+  ],
+  "rule": "A market is added to the preset only after robots.txt and terms are read and the owner agrees (see skills/discover/references/terms-check.md)"
+ }
 }

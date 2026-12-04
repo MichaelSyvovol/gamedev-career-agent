@@ -21,7 +21,7 @@ Not covered by fixtures or automated tests: reading postings from Djinni (the co
 
 Does not exist yet: native PDF output (use browser print of `cv.html`), Ukrainian drafts, apply-assist, ATS adapters, liveness checks, company research, follow-up drafting.
 
-Unverified: terms of use of DOU and InGameJob, whether postings are still live, Ukrainian role titles in drafts. Eval suite: 24 of 25 cases at 1.0 in the last full run, one case (`voice-too-few-samples`) is flaky.
+Terms checked 2026-12-04: InGameJob and DOU forbid automated reading, so the plugin reads them only from text you paste. Unverified: whether postings are still live, Ukrainian role titles in drafts. Eval suite: 24 of 25 cases at 1.0 in the last full run, one case (`voice-too-few-samples`) is flaky.
 
 Skills are written against the interfaces in `scripts/`. Skill behaviour in a live Claude Code session is not covered by automated tests.
 
