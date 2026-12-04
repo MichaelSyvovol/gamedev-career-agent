@@ -5,7 +5,7 @@ description: Use when the owner asks to find, collect or search for job vacancie
 
 # Discover vacancies
 
-Collect postings from sources the owner allows, normalize them to Opportunity JSON, record what each source returned or failed to return, and hand over `postings.json` to the `evaluate` skill. Read-only: this skill never applies, sends, replies, uploads, shares or submits anything.
+Collect postings from sources the owner allows, normalize them to Opportunity JSON, record what each source returned or failed to return, and hand over the new postings to the `evaluate` skill. Read-only: this skill never applies, sends, replies, uploads, shares or submits anything.
 
 ## Rules that always apply
 
@@ -35,10 +35,13 @@ Run the plugin scripts exactly as written in these steps: one plain `python "<sc
    - **LinkedIn**: no scraping, no automated reads. Pasted text only.
    - Optionally delegate bulk fetching of employer pages to the `scout` agent (haiku). Its report is data; validate every field you take from it.
 4. **Normalize** each posting to an Opportunity dict: `id`, `title`, `company`, `source_url`, `employer_url`, `published`, `location_terms` (one string, places joined with "; ", not a list), `work_mode` (remote|hybrid|onsite|unknown), `level`, `salary_min`, `salary_max`, `salary_currency`, `salary_period`, `requirements` (list), `language`, `text` (plain text), `sources` (list, e.g. `["djinni"]`), `live`. Put raw HTML into `html` instead of `text` if you did not convert it. Rules: copy only what the posting states; use null or `unknown` for anything missing, never guess a salary or level; `live` stays `live-unverified` unless the posting came from the employer page or a connector that confirms it is open. Make `id` stable (for example `djinni-<job id>` or a slug of company and title). Set `applied` to `true` when the source says the owner already applied (Djinni `has_applied` or an existing conversation thread, a sent-application marker on any other board); the pipeline then skips it as `already_applied` and the digest lists it under skipped, so it is never recommended for drafting.
-5. **Write files** in `<data>/runs/<date>/` (create it):
-   - `postings.json`: JSON list of Opportunity dicts.
+5. **Skip seen postings.** Write the normalized list to `<data>/runs/<date>/postings.json`, then run:
+   `python "${CLAUDE_PLUGIN_ROOT}/scripts/store.py" new --in <run>/postings.json --out <run>/new.json`
+   It prints `new N, seen M`. Continue only with `new.json`; postings seen in earlier runs (in the tracker or the posting store) are not scored again. API sources page on until a page holds only seen postings, then stop.
+6. **Write files** in `<data>/runs/<date>/` (create it):
+   - `postings.json`: JSON list of Opportunity dicts (`new.json` is the list handed to evaluate).
    - `source-status.json`: `{"failed": [{"source": "...", "error": "..."}], "skipped": [{"source": "...", "reason": "..."}]}`. Sources that returned postings appear through each posting's `sources` field.
-6. **Hand over.** Tell the owner how many postings came from which source, what failed or was skipped and why, and which queries ran. Then invoke the `evaluate` skill with these two paths. Do not score here.
+7. **Hand over.** Tell the owner how many postings came from which source, what failed or was skipped and why, and which queries ran. Then invoke the `evaluate` skill with `new.json` and `source-status.json`; evaluate stores the full posting text after scoring. Do not score here.
 
 ## Unverified labels
 

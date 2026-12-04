@@ -8,7 +8,7 @@ from typing import Mapping
 
 from .models import Profile
 
-SUBDIRS = ("jobs", "runs", "approvals")
+SUBDIRS = ("jobs", "runs", "approvals", "postings")
 
 
 def resolve_data_dir(env: Mapping[str, str] | None = None) -> Path:
