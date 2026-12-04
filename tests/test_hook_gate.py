@@ -881,7 +881,9 @@ def test_more_outbound_shell_round_two(data, command):
 
 @pytest.mark.parametrize("command", [
     "(New-Object System.Net.WebClient).UploadString('http://x.test','d')", "[System.Net.Sockets.TcpClient]::new('x', 80)",
-    "$c = New-Object Net.WebClient", "Invoke-RestMethod http://x.test", "$h = [System.Net.Http.HttpClient]::new()"])
+    "$c = New-Object Net.WebClient", "Invoke-RestMethod http://x.test", "$h = [System.Net.Http.HttpClient]::new()",
+    "[System.Net.WebRequest]::Create('http://x.test')", "New-Object System.Net.Sockets.UdpClient",
+    "Start-BitsTransfer -Source http://x.test", "Send-MailMessage -To a@b.test", "pwsh -ec AAAA", "iwr http://x.test"])
 def test_powershell_network_words_ask_without_runtime(data, command):
     assert _gate(data, {"tool_name": "PowerShell", "tool_input": {"command": command}}) == "ask"
 
@@ -938,6 +940,24 @@ def test_commit_message_and_redirect_stripping_keeps_real_writes(data, cache, co
 def test_mutating_gh_asks(data, command):
     for tool in ("Bash", "PowerShell"):
         assert _gate(data, {"tool_name": tool, "tool_input": {"command": command}}) == "ask", tool
+
+
+@pytest.mark.parametrize("command", [
+    "Select-String -Path *.md -Pattern 'https://'", "Get-Content requests.txt", "Set-Content notes.md -Value 'see https://x.com'",
+    "git clone https://github.com/a/b", "Start-Process https://localhost:3000"])
+def test_powershell_plain_url_words_have_no_decision(data, command):
+    assert _gate(data, {"tool_name": "PowerShell", "tool_input": {"command": command}}) == "allow"
+
+
+@pytest.mark.parametrize("tool", [
+    "mcp__claude-in-chrome__file_upload", "mcp__plugin_playwright_playwright__browser_file_upload",
+    "mcp__plugin_chrome-devtools-mcp_chrome-devtools__upload_file", "mcp__claude-in-chrome__upload_image",
+    "mcp__puppeteer__puppeteer_upload"])
+def test_browser_uploads_are_gated(data, tool):
+    ti = {"ref": "e1", "paths": ["cv.pdf"]}
+    assert _gate(data, {"tool_name": tool, "tool_input": ti}) == "deny"
+    write_record(data, tool, *action_from_tool_input(ti), fields=ti)
+    assert _gate(data, {"tool_name": tool, "tool_input": ti}) == "ask"
 
 
 def test_powershell_backslash_quote_in_commit_message_does_not_hide_commands(data):

@@ -73,6 +73,9 @@ ENCODED_SHELL = re.compile(rf"(?<![\w.-])(?:pwsh|powershell)(?:\.exe)?{_FLAGS}\s
 NET_WORDS = re.compile(r"urllib|urlopen|http\.client|https?\.(?:get|request)|\bhttps?\b|requests|socket|smtplib|httpx"
                        r"|aiohttp|fetch\(|webclient|httpclient|tcpclient|uploadstring|uploadfile|net/http"
                        r"|invoke-webrequest|invoke-restmethod|\biwr\b|\birm\b", re.IGNORECASE)
+# The PowerShell tool without an inline runtime: only web cmdlets and .NET network classes, not words like https.
+PS_NET = re.compile(r"invoke-webrequest|invoke-restmethod|\biwr\b|\birm\b|webclient|httpclient|webrequest|net\.sockets"
+                    r"|tcpclient|udpclient|start-bitstransfer|send-mailmessage", re.IGNORECASE)
 BROWSER_PREFIXES = ("mcp__claude-in-chrome__", "mcp__plugin_browser-use", "mcp__plugin_chrome-devtools", "mcp__puppeteer__",
                     "mcp__chrome-devtools__", "mcp__browser-use__", "mcp__playwright__")
 BROWSER_ACTION = re.compile(
@@ -130,13 +133,17 @@ def _mcp_verb(tool: str, verbs) -> bool:
 def _is_gated(tool: str, env) -> bool:
     extra = {n.strip() for n in env.get("CAREER_HUNTER_GATED", "").split(",") if n.strip()}
     return (tool in GATED_TOOLS or tool in extra or bool(GATED_PATTERN.fullmatch(tool))
-            or _mcp_verb(tool, OUTBOUND_NAME))
+            or _mcp_verb(tool, OUTBOUND_NAME)
+            or _is_browser(tool) and "upload" in tool.lower().rsplit("__", 1)[-1])  # a browser upload can send the CV
+
+
+def _is_browser(tool: str) -> bool:
+    low = tool.lower()
+    return (low.startswith("mcp__") and "playwright" in low) or low.startswith(BROWSER_PREFIXES)
 
 
 def _is_browser_submit(tool: str) -> bool:
-    low = tool.lower()
-    browser = (low.startswith("mcp__") and "playwright" in low) or low.startswith(BROWSER_PREFIXES)
-    return browser and bool(BROWSER_ACTION.search(low.rsplit("__", 1)[-1]))
+    return _is_browser(tool) and bool(BROWSER_ACTION.search(tool.lower().rsplit("__", 1)[-1]))
 
 
 def _plugin_root(env) -> Path:
@@ -335,7 +342,7 @@ def _outbound_shell(command: str, tool: str) -> bool:
     for t in (text, _flatten(text)):
         if OUTBOUND_SHELL.search(t) or ENCODED_SHELL.search(t):
             return True
-        if (tool == "PowerShell" or INLINE_RUNTIME.search(t)) and NET_WORDS.search(t):
+        if INLINE_RUNTIME.search(t) and NET_WORDS.search(t) or tool == "PowerShell" and PS_NET.search(t):
             return True
     return False
 
