@@ -207,3 +207,11 @@ def test_star_accepted_only_as_bool_from_watchlist():
     assert n(star=True, sources=["watchlist:Mine"]) is True
     assert n(star=True, sources=["djinni"]) is False and n(star=True) is False
     assert n(star="yes", sources=["watchlist:Mine"]) is False and n(star=1, sources=["watchlist:Mine"]) is False
+
+
+def test_redirect_to_non_public_host_refused():
+    h = watchlist._HttpsOnlyRedirect()
+    req = urllib.request.Request("https://api.lever.co/v0/postings/x")
+    for bad in ("https://127.0.0.1/x", "https://localhost/x", "https://a@evil.example/x", "https://db.internal/x"):
+        with pytest.raises(urllib.error.HTTPError):
+            h.redirect_request(req, None, 302, "Found", {}, bad)

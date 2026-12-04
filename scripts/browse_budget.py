@@ -1,5 +1,6 @@
 import argparse
 import json
+import math
 import random
 import sys
 import time
@@ -9,7 +10,7 @@ from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from hunter.datadir import resolve_data_dir  # noqa: E402
+from hunter.datadir import resolve_data_dir, write_atomic  # noqa: E402
 
 MIN_GAP_S = 12
 JITTER_S = 8
@@ -71,7 +72,7 @@ def _queue(root: Path, a) -> int:
             if u not in e["done"]:
                 e["done"].append(u)
     root.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(q, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_atomic(path, json.dumps(q, ensure_ascii=False, indent=1))
     return 0
 
 
@@ -86,7 +87,8 @@ def _events(root: Path, site: str) -> list[dict]:
             e = json.loads(line)
         except ValueError:
             continue
-        if e.get("site") == site:
+        t = e.get("t") if isinstance(e, dict) else None
+        if isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t) and e.get("site") == site:
             out.append(e)
     return out
 
@@ -168,7 +170,7 @@ def main(argv=None) -> int:
     for s in sites:
         data.setdefault("sites", {})[s] = {"opted_in_on": datetime.now(timezone.utc).date().isoformat(), "opted_in_at": now, "scope": a.scope, "owner_accepted_terms_risk": True}
     root.mkdir(parents=True, exist_ok=True)
-    (root / OPTIN_FILE).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_atomic(root / OPTIN_FILE, json.dumps(data, ensure_ascii=False, indent=1))
     print("Opted in (" + a.scope + "): " + ", ".join(sites))
     return 0
 

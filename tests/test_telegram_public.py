@@ -122,3 +122,11 @@ def test_seeker_needs_word_boundary():
     from hunter.telegram_public import _is_job
     assert _is_job({"text": "Looking for a Workflow engineer", "links": []})
     assert not _is_job({"text": "Unity dev looking for a job", "links": []})
+
+
+def test_job_link_skips_non_public_hosts():
+    post = {"post_id": 1, "date": "2026-12-01", "text": "Hiring a gameplay programmer",
+            "links": ["https://127.0.0.1/jobs/1", "https://a@evil.example/jobs", "https://studio.example/jobs/1"]}
+    assert posts_to_opportunities("ch", [post])[0].source_url == "https://studio.example/jobs/1"
+    post["links"] = ["https://127.0.0.1/jobs/1"]
+    assert posts_to_opportunities("ch", [post])[0].source_url == "https://t.me/ch/1"

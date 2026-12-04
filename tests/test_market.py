@@ -171,3 +171,19 @@ def test_card_without_period_is_unknown(tmp_path):
     o.salary_period = None
     store.save(tmp_path, [o])
     assert board.build_cards(tmp_path)[0]["salary_compare"] == "unknown"
+
+
+def test_point_rejects_non_finite_or_non_numeric_values(tmp_path):
+    raw = {"role": "QA Lead", "level": "senior", "market": "ua", "low": None, "high": None, "median": 3000,
+           "currency": "USD", "period": "month", "source": "dou", "url": None, "date": "2026-12-01", "n": 5}
+    for field, bad in (("median", float("nan")), ("median", float("inf")), ("median", "3000"), ("median", True),
+                       ("low", "x"), ("high", [1])):
+        with pytest.raises(ValueError):
+            market.add(tmp_path, {**raw, field: bad}, FX)
+    assert market.load(tmp_path)["points"] == []
+
+
+def test_save_is_atomic_and_leaves_no_temp(tmp_path):
+    market.save(tmp_path, {"points": [], "matrix": {}})
+    market.save(tmp_path, {"points": [1], "matrix": {}})
+    assert [p.name for p in (tmp_path / "market").iterdir()] == ["salaries.json"]

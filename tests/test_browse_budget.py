@@ -175,3 +175,18 @@ def test_notlinkedin_gets_default_cap_in_check(tmp_path):
     optin(tmp_path, "notlinkedin.com")
     _log(tmp_path, "notlinkedin.com", [time.time() - 1000 - i for i in range(8)])
     assert run(tmp_path, "check", "--site", "notlinkedin.com").returncode == 0
+
+
+def test_check_ignores_malformed_log_lines(tmp_path):
+    optin(tmp_path)
+    lines = ["[]", "5", '"x"', "null", json.dumps({"site": "example.com", "t": "abc"}),
+             json.dumps({"site": "example.com", "t": None}), '{"site": "example.com", "t": NaN}',
+             json.dumps({"site": "example.com", "t": 1e999}), json.dumps({"site": "example.com", "status": "blocked"})]
+    (tmp_path / "browse-log.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    assert run(tmp_path, "check", "--site", "example.com").returncode == 0
+
+
+def test_queue_and_optin_leave_no_temp_files(tmp_path):
+    assert run(tmp_path, "queue", "add", "--site", "example.com", "--url", "https://example.com/a").returncode == 0
+    assert json.loads((tmp_path / "browse-queue.json").read_text(encoding="utf-8"))["example.com"]["pending"]
+    assert [p.name for p in tmp_path.glob("*.tmp")] == []

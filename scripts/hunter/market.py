@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import statistics
 from dataclasses import asdict, dataclass
 from pathlib import Path
+
+from .datadir import write_atomic
 
 FX_PATH = Path(__file__).resolve().parent.parent.parent / "presets" / "fx.json"
 LEVELS = ("junior", "middle", "senior", "lead", "head")
@@ -38,6 +41,9 @@ class Point:
         p.level, p.market = p.level.lower(), p.market.lower()
         if not isinstance(p.n, int) or isinstance(p.n, bool) or p.n < 1:
             raise ValueError("n must be a whole number >= 1")
+        for v in (p.low, p.high, p.median):
+            if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v)):
+                raise ValueError("low, high and median must be finite numbers or null")
         if all(v is None for v in (p.low, p.high, p.median)):
             raise ValueError("a point needs low, high or median")
         return p
@@ -129,7 +135,7 @@ def load(root: Path) -> dict:
 def save(root: Path, data: dict) -> None:
     f = _file(root)
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_atomic(f, json.dumps(data, ensure_ascii=False, indent=2))
 
 
 def add(root: Path, raw: dict, fx: dict | None = None) -> Point:

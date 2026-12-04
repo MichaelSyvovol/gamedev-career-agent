@@ -90,3 +90,9 @@ def test_parse_malformed_payloads():
 def test_lever_epoch_overflow_gives_no_date():
     j = [{"id": "1", "text": "T", "hostedUrl": "https://jobs.lever.co/e/1", "createdAt": 1e30}]
     assert ats.parse_jobs("lever", j, company="E")[0].published is None
+
+
+def test_parse_jobs_drops_non_public_posting_urls():
+    j = [{"id": str(i), "text": "T", "hostedUrl": u} for i, u in enumerate(
+        ["https://127.0.0.1/x", "https://a@evil.example/x", "https://studio.example/jobs/1"])]
+    assert [o.source_url for o in ats.parse_jobs("lever", j, company="E")] == ["https://studio.example/jobs/1"]

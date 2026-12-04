@@ -3,7 +3,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from hunter import board, store, tracker
+from hunter import board, datadir, store, tracker
 from hunter.datadir import job_dir
 from hunter.models import Opportunity
 
@@ -224,3 +224,35 @@ def test_card_salary_range(tmp_path):
     seed(tmp_path, i="b2", salary_max=5000)
     by = {c["id"]: c["salary"] for c in board.build_cards(tmp_path)}
     assert by == {"a1": "3000-4500 USD/month", "b2": "5000"}
+
+
+def test_card_links_reject_non_public_hosts(tmp_path):
+    seed(tmp_path)
+    drafts(tmp_path)
+    for link in ("https://127.0.0.1/cv", "https://a@evil.example/cv", "https://localhost/cv"):
+        (tmp_path / "profile.json").write_text(json.dumps({"cv_link": link}), encoding="utf-8")
+        assert board.build_cards(tmp_path)[0]["payload"]["cv_link"] is None
+
+
+def test_render_html_tolerates_missing_or_non_string_url(tmp_path):
+    seed(tmp_path)
+    cards = board.build_cards(tmp_path)
+    for bad in (None, 5, "https://127.0.0.1/x"):
+        cards[0]["url"] = bad
+        assert "href" not in board.render_html(cards)
+    del cards[0]["url"]
+    assert "href" not in board.render_html(cards)
+
+
+def test_approve_write_is_atomic_and_rolls_back(tmp_path, monkeypatch):
+    seed(tmp_path)
+    j = fill(tmp_path)
+    h = board.draft_hash(j)
+    (j / "approved.json").write_text("OLD", encoding="utf-8")
+    monkeypatch.setattr(datadir.os, "replace", lambda *a: (_ for _ in ()).throw(OSError("boom")))
+    assert not board.apply_moves(tmp_path, [{"id": "a1", "to": "approved", "draft_hash": h}])[0]["ok"]
+    monkeypatch.undo()
+    assert (j / "approved.json").read_text(encoding="utf-8") == "OLD" and not list(j.glob("*.tmp"))
+    monkeypatch.setattr(tracker, "_move", lambda *a: (_ for _ in ()).throw(OSError("tracker")))
+    assert not board.apply_moves(tmp_path, [{"id": "a1", "to": "approved", "draft_hash": h}])[0]["ok"]
+    assert (j / "approved.json").read_text(encoding="utf-8") == "OLD" and not list(j.glob("*.tmp"))

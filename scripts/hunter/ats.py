@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 from .models import Opportunity
 from .plaintext import html_to_text
+from .urls import public_https
 
 _SLUG = re.compile(r"[A-Za-z0-9._-]{1,80}")
 _HOSTS = {
@@ -139,7 +140,7 @@ def parse_jobs(kind: str, payload, company: str = "") -> list[Opportunity]:
         f = parse(raw, company)
         name = _s(f.get("company")) or _s(company)
         url, title, jid = _s(f.get("url")), _s(f.get("title")), f.get("id")
-        if not (name and title and jid not in (None, "") and url.startswith("https://")):
+        if not (name and title and jid not in (None, "") and public_https(url)):
             continue
         out.append(Opportunity(id=f"{kind}-{jid}", title=title, company=name, source_url=url,
                                published=_date(f.get("published")), location_terms=f.get("terms") or "",

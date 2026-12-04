@@ -137,7 +137,10 @@ const svgNS="http://www.w3.org/2000/svg";
 // Every external value enters the DOM as a text node or a plain attribute, never as markup.
 const h=(tag,props,...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(props||{})){if(v==null||v===false)continue;if(k==="class")e.className=v;else if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else e.setAttribute(k,v===true?"":String(v))}for(const c of kids.flat(Infinity))if(c!=null&&c!==false)e.append(c instanceof Node?c:String(c));return e};
 const icon=(id,cls)=>{const s=document.createElementNS(svgNS,"svg");s.setAttribute("class",cls);s.setAttribute("aria-hidden","true");const u=document.createElementNS(svgNS,"use");u.setAttribute("href","#"+id);s.append(u);return s};
-const safeUrl=u=>typeof u==="string"&&/^https:\/\//i.test(u)?u:null;
+const safeUrl=u=>{if(typeof u!=="string")return null;let x;try{x=new URL(u.trim())}catch{return null}
+ const host=x.hostname.toLowerCase().replace(/\.$/,"");
+ if(x.protocol!=="https:"||x.username||x.password||!host.includes(".")||host.startsWith("[")||/^[\d.]+$/.test(host)||/^0x[\da-f]+$/i.test(host)||host==="localhost"||/\.(localhost|local|internal)$/.test(host))return null;
+ return u.trim()};
 const link=(u,text)=>safeUrl(u)?h("a",{href:safeUrl(u),target:"_blank",rel:"noopener noreferrer"},text):h("span",{},text);
 const str=v=>v==null?"":String(v);
 const when=iso=>{const d=new Date(iso);return isNaN(d)?str(iso):d.toLocaleString([], {dateStyle:"medium",timeStyle:"short"})};
@@ -342,6 +345,7 @@ function renderWatch(){
  const inp=h("input",{type:"text",id:"wl-name","aria-label":"Company name or careers URL",placeholder:"Company name or careers URL",autocomplete:"off"});
  const add=async e=>{e.preventDefault();const v=inp.value.trim();if(!v)return;if(!S.db){say("Not saved: live data is unavailable.");return}
   const id=v.toLowerCase().replace(/^https?:\/\//,"").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,80)||"c"+Date.now();
+  if(S.watch[id]){say(str(S.watch[id].name||v)+" is already watched");return}
   try{await S.db.doc("watchlist/"+id).set({name:v,added_at:new Date().toISOString(),by:"page"});inp.value="";say("Added "+v)}catch(err){say(errText(err))}};
  const items=Object.values(S.watch).sort((a,b)=>str(a.name).localeCompare(str(b.name)));
  return h("div",{},h("form",{class:"sheet",onsubmit:add},h("h2",{},"Companies to watch"),h("p",{class:"small"},"Claude finds each company's careers page and checks it on every run. Watchlist postings get a star."),h("div",{class:"row"},inp,h("button",{class:"btn",type:"submit",disabled:!S.db},"Add"))),

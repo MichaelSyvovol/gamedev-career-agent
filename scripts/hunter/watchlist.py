@@ -10,6 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from . import ats
+from .urls import public_https
 from .models import Opportunity
 
 MAX_BYTES = 16_000_000
@@ -127,8 +128,8 @@ def resolve(data_dir: Path, preset: Path | None = None) -> tuple[list[dict], lis
 
 class _HttpsOnlyRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not newurl.lower().startswith("https://"):
-            raise urllib.error.HTTPError(req.full_url, code, "redirect to a non-https URL refused", headers, fp)
+        if not public_https(newurl):
+            raise urllib.error.HTTPError(req.full_url, code, "redirect to a non-https or non-public URL refused", headers, fp)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 

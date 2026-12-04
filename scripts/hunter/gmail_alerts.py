@@ -9,6 +9,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from .datadir import write_atomic
 from .dedupe import normalize_url
 
 KNOWN_SENDERS = (
@@ -89,6 +90,4 @@ def mark_scanned(data_dir: Path, now: datetime | None = None) -> None:
     root = Path(data_dir)
     root.mkdir(parents=True, exist_ok=True)
     stamp = (now or datetime.now(timezone.utc)).isoformat(timespec="seconds")
-    tmp = root / (FILE + ".tmp")
-    tmp.write_text(json.dumps({"last_scan": stamp}), encoding="utf-8")
-    os.replace(tmp, root / FILE)
+    write_atomic(root / FILE, json.dumps({"last_scan": stamp}))

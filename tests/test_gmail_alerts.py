@@ -71,3 +71,10 @@ def test_unwrap_depth_guard():
     for _ in range(8):
         u = "https://t.example.com/c?url=" + u.replace(":", "%3A").replace("/", "%2F")
     assert g.unwrap(u).startswith("https://t.example.com/c?url=")
+
+
+def test_mark_scanned_uses_unique_temp_and_leaves_none(tmp_path):
+    from hunter import gmail_alerts as g
+    g.mark_scanned(tmp_path)
+    g.mark_scanned(tmp_path)
+    assert [p.name for p in tmp_path.iterdir()] == [g.FILE]

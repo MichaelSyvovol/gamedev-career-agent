@@ -45,3 +45,17 @@ def save_profile(root: Path, profile: Profile) -> None:
     root.mkdir(parents=True, exist_ok=True)
     (root / "profile.json").write_text(
         json.dumps(profile.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def write_atomic(path: Path, data: str | bytes) -> None:
+    """Unique temp file in the same directory, then os.replace: readers never see a half-written file."""
+    import tempfile
+    path = Path(path)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(data.encode("utf-8") if isinstance(data, str) else data)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise

@@ -6,6 +6,7 @@ from urllib.parse import urlparse
 
 from .models import Opportunity
 from .plaintext import html_to_text
+from .urls import public_https
 
 _POST = re.compile(r'data-post="[^"/]+/(\d+)"')
 _TIME = re.compile(r'<time[^>]*\bdatetime="([^"]+)"')
@@ -96,7 +97,7 @@ def posts_to_opportunities(channel: str, posts: list[dict], kind: str = "channel
     for p in posts:
         if not _is_job(p):
             continue
-        ext = [u for u in p["links"] if _host(u) not in _TG_HOSTS]
+        ext = [u for u in p["links"] if _host(u) not in _TG_HOSTS and public_https(u)]
         job = next((u for u in ext if _is_job_link(u)), ext[0] if ext else None)
         text = p["text"]
         placeholder = f"Unknown (telegram:{channel}/{p['post_id']})" if kind == "channel" else f"Unknown (group:{channel}/{p['post_id']})"

@@ -8,8 +8,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import market as mkt, store, tracker
-from .datadir import job_dir
+from .datadir import job_dir, write_atomic
 from .models import Opportunity
+from .urls import public_https
 
 DRAFT_FILES = ("cv.md", "cover-letter.txt", "email.txt")
 _APPLIED = ("applied", "replied", "interview", "offer")
@@ -50,7 +51,7 @@ def _read(path: Path) -> str | None:
 
 
 def _https(url) -> str | None:
-    return url if isinstance(url, str) and url.lower().startswith("https://") else None
+    return url if public_https(url) else None
 
 
 def payload_hash(payload: dict) -> str:
@@ -165,12 +166,12 @@ def _approve(root: Path, id: str, want: str | None) -> None:
         raise ValueError("draft_hash does not match the current drafts")
     rec = job / "approved.json"
     old = rec.read_bytes() if rec.exists() else None
-    rec.write_text(json.dumps({"draft_hash": current, "via": "board", "approved_at": datetime.now(
-        timezone.utc).isoformat(timespec="seconds")}, indent=2), encoding="utf-8")
+    write_atomic(rec, json.dumps({"draft_hash": current, "via": "board", "approved_at": datetime.now(
+        timezone.utc).isoformat(timespec="seconds")}, indent=2))
     try:
         tracker._move(root, id, "approved", "approved on the board")
     except BaseException:
-        rec.unlink(missing_ok=True) if old is None else rec.write_bytes(old)
+        rec.unlink(missing_ok=True) if old is None else write_atomic(rec, old)
         raise
 
 
@@ -193,7 +194,7 @@ def apply_moves(root: Path, moves: list[dict]) -> list[dict]:
 
 def _link(c: dict) -> str:
     t = html.escape(c["title"])
-    if c["url"].lower().startswith(("http://", "https://")):
+    if public_https(c.get("url")):
         return f'<a href="{html.escape(c["url"], quote=True)}">{t}</a>'
     return t
 
