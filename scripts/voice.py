@@ -6,7 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from hunter.datadir import resolve_data_dir  # noqa: E402
-from hunter.voice import inventory, label, leaks, sample_files, status  # noqa: E402
+from hunter.voice import effective_status, inventory, label, leaks, profile_cap, sample_files  # noqa: E402
 
 
 def main(argv=None):
@@ -20,7 +20,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     root = Path(a.data_dir) if a.data_dir else resolve_data_dir()
     if a.cmd == "status":
-        out = {lang: {"count": n, "status": status(n), "label": label(lang, n)}
+        out = {lang: {"count": n, "status": effective_status(n, profile_cap(root, lang)), "label": label(lang, n, profile_cap(root, lang))}
                for lang, n in inventory(root).items()}
         print(json.dumps(out, ensure_ascii=False, indent=2))
         return 0

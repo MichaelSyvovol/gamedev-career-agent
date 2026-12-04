@@ -69,3 +69,14 @@ def test_cli_check_reports_leak_exit_1(tmp_path):
     r = subprocess.run([sys.executable, str(SCRIPT), "check", "--lang", "en", "--data-dir", str(tmp_path)],
                        capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 1 and "a@b.co" in r.stdout
+
+
+def test_profile_confidence_lowers_status_never_raises(tmp_path):
+    from hunter.voice import effective_status, label, profile_cap
+    (tmp_path / "voice").mkdir()
+    (tmp_path / "voice" / "profile-uk.md").write_text("# p\n- Confidence: tentative; 10 uk samples\n", encoding="utf-8")
+    cap = profile_cap(tmp_path, "uk")
+    assert cap == "tentative" and effective_status(10, cap) == "tentative"
+    assert effective_status(3, "reliable") == "tentative"
+    assert "tentative" in label("uk", 10, cap)
+    assert profile_cap(tmp_path, "en") is None

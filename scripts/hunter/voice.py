@@ -34,10 +34,28 @@ def status(n: int) -> str:
     return "tentative" if n < 5 else "provisional" if n < 8 else "reliable"
 
 
-def label(lang: str, n: int) -> str:
+ORDER = ("neutral", "tentative", "provisional", "reliable")
+
+
+def profile_cap(root: Path, lang: str) -> str | None:
+    """Confidence the profile file itself declares; it may only lower the count-based status."""
+    f = root / "voice" / f"profile-{lang}.md"
+    try:
+        m = re.search(r"^- Confidence:\s*(tentative|provisional|reliable)", f.read_text(encoding="utf-8"), re.M | re.I)
+    except OSError:
+        return None
+    return m.group(1).lower() if m else None
+
+
+def effective_status(n: int, cap: str | None = None) -> str:
+    st = status(n)
+    return cap if cap in ORDER and ORDER.index(cap) < ORDER.index(st) else st
+
+
+def label(lang: str, n: int, cap: str | None = None) -> str:
     if n < MIN_SAMPLES:
         return f"Voice: neutral professional register ({n} {lang} samples; a voice profile needs {MIN_SAMPLES})"
-    return f"Voice: {status(n)} profile ({n} {lang} samples)"
+    return f"Voice: {effective_status(n, cap)} profile ({n} {lang} samples)"
 
 
 def _words(s: str) -> list[str]:

@@ -32,7 +32,7 @@ Run the plugin scripts exactly as written: one plain `python "<script>" <args>` 
 ## Limits to state when relevant
 
 - A profile from 3 to 4 samples is tentative: habits seen once or twice are not rules. 5 to 7 is provisional, 8 or more reliable.
-- Drafts are English in this version; a `uk` profile is kept for later and does not change English drafts.
+- Drafts follow the posting language (`uk` or `en`); a profile is used only for drafts in its own language. A profile built from chat messages rather than letters is tentative and its register note says so.
 - Method, template and checks: `references/voice-method.md`.
 
 ## Samples from Telegram
