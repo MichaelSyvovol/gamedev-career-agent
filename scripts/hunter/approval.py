@@ -135,9 +135,11 @@ _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
 def _addrs(value) -> list[str]:
     """Every address in value, lowercased; [] when any part is not a plain, fully parsed address."""
     items = value if isinstance(value, (list, tuple)) else [value]
-    if not items or not all(isinstance(v, str) and "\r" not in v and "\n" not in v for v in items):
+    if not items or not all(isinstance(v, str) and not re.search(r"[\r\n]|<\s*@", v) for v in items):
         return []
     found = [a for _, a in getaddresses(items)]
+    if len(found) != sum(v.count("@") for v in items):  # an @ the parser dropped hides another recipient
+        return []
     return [a.lower() for a in found] if all(_EMAIL.fullmatch(a) for a in found) else []
 
 
@@ -168,7 +170,7 @@ def _payload(root: Path, row: dict) -> dict | None:
 
 
 def _extra_keys(tool_input: dict, allowed: tuple[str, ...]) -> bool:
-    return any(k not in allowed and v not in (None, "", [], {}) for k, v in tool_input.items())
+    return any(k not in allowed and v for k, v in tool_input.items())  # False, 0, "", [], {} and None are empty
 
 
 def board_job_for_call(root: Path, tool: str, tool_input: dict) -> tuple[str, str] | None:

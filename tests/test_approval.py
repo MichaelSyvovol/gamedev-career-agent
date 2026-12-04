@@ -259,7 +259,8 @@ def test_board_approved_needs_non_empty_hash(tmp_path, monkeypatch):
 @pytest.mark.parametrize("to", [
     '"attacker"@evil.com, hire@example.com', "hire@example.com@evil.com", "hire@example.com, attacker@[127.0.0.1]",
     "hire@example.com junk", "hire@example.com\r\nBcc: x@evil.com", "hire@example.com\nx",
-    ["hire@example.com", 5], ["hire@example.com", "x@evil.com"], "", None])
+    ["hire@example.com", 5], ["hire@example.com", "x@evil.com"], "", None, "<@evil.com:hire@example.com>",
+    ["<@evil.com:hire@example.com>"], "Hire <hire@example.com> <@x.y:a@b.c>", '"a@b"hire@example.com'])
 def test_addrs_strict(to):
     from hunter.approval import _addrs
     assert _addrs("hire@example.com") == _addrs(["Hire <Hire@Example.com>"]) == ["hire@example.com"]

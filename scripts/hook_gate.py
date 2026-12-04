@@ -41,23 +41,38 @@ GATED_TOOLS = frozenset({
     "mcp__ide__executeCode",
 })
 DRAFT_TOOL = re.compile(r"mcp__[\w-]*gmail[\w-]*__(?:create|update)_draft", re.IGNORECASE)
-OUTBOUND_NAME = re.compile(r"apply|send|submit|upload|share|forward|invite", re.IGNORECASE)
-# Ask (not approval) only as the leading word of the action name, so read tools such as list_comments stay silent.
+# The same djinni and Gmail outbound tools under any server name.
+GATED_PATTERN = re.compile(
+    r"mcp__[\w-]*djinni[\w-]*__(?:apply_to_job|reply_in_conversation|upload_cv|update_profile|create_subscription"
+    r"|update_subscription|delete_subscription|archive_conversation)|mcp__[\w-]*gmail[\w-]*__(?:send_message|reply|forward)",
+    re.IGNORECASE)
+# Both verb lists count only as the leading word of the action name (after a server-name prefix), so read tools such
+# as list_shared_drives or list_comments stay silent. OUTBOUND_NAME needs an approval; OUTBOUND_LEAD only asks.
+OUTBOUND_NAME = re.compile(r"(?:apply|send|submit|upload|share|forward|invite)(?![a-z])", re.IGNORECASE)
 OUTBOUND_LEAD = re.compile(r"(?:reply|post|publish|comment|respond|propos(?:e|al)|accept|rsvp)(?![a-z])", re.IGNORECASE)
 # Owner-facing: Telegram replies go only to the owner's allowlisted chat; artifacts start private to the owner.
 OWNER_FACING_SERVERS = ("mcp__plugin_telegram_telegram__", "mcp__claude-artifacts__")
-_FLAGS = r"(?:\s+-\S+(?:\s+[^\s-]\S*)?)*?"
+_FLAGS = r"(?:\s+-[\w.-]+(?:[ \t=]+[^\s-]\S*)?)*?"
+_GH_WRITE = (r"pr\s+(?:create|merge|comment|review|edit|close|reopen|ready)|issue\s+(?:create|comment|edit|close|reopen"
+             r"|delete|transfer)|release\s+(?:create|upload|edit|delete)|gist\s+(?:create|edit|delete)"
+             r"|repo\s+(?:create|delete|edit|fork|rename|archive)"
+             r"|api\b(?=[^\n;&|]*\s(?:-x\s*(?:post|put|patch|delete)|--method[\s=]+(?:post|put|patch|delete)|-f\b"
+             r"|--field|--raw-field|--input))")
+_CMD_POS = r"(?:^|[|;&\n(`{]|\$\()\s*(?:(?:sudo|xargs|env|exec|nohup|time|command|stdbuf)\s+(?:-\S+\s+)*|\w+=\S*\s+)*"
 OUTBOUND_SHELL = re.compile(
-    r"(?<![\w.-])(?:curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm|ssh|scp|sftp|rclone|socat|rsync"
-    r"|aria2c|sendmail|bitsadmin|send-mailmessage|start-bitstransfer|certutil(?=[^\n;&|]*-urlcache)"
-    rf"|git{_FLAGS}\s+(?:push|send-email)|gh{_FLAGS}\s+(?:api|pr|issue|release|gist))(?:\.exe)?(?![\w.-])"
-    r"|(?:^|[|;&\n])\s*(?:nc|ncat|ftp|tftp|telnet)(?:\.exe)?(?![\w.-])",  # common words: command position only
+    r"(?<![\w.-])(?:curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm|ssh|scp|sftp|rclone|socat|aria2c|sendmail"
+    r"|bitsadmin|send-mailmessage|start-bitstransfer|certutil(?=[^\n;&|]*-urlcache)"
+    r"|rsync(?=[^\n;&|]*(?:\s[^\s:/-][^\s:/]+:|rsync://))"  # only with a remote host
+    rf"|git{_FLAGS}\s+(?:push|send-email)|gh{_FLAGS}\s+(?:{_GH_WRITE}))(?:\.exe)?(?![\w.-])"
+    rf"|{_CMD_POS}(?:nc|ncat|ftp|tftp|telnet)(?:\.exe)?(?![\w.-])",  # common words: command position only
     re.IGNORECASE)
 INLINE_RUNTIME = re.compile(
-    r"(?<![\w.-])(?:python[0-9.]*|py|node|ruby|perl|pwsh|powershell)(?:\.exe)?(?:\s+-[\w.]+)*?\s+-(?:[a-z]*[cei]|command)?(?=\s)",
-    re.IGNORECASE)
-NET_WORDS = re.compile(r"urllib|http\.client|requests|socket|smtplib|fetch\(|net\.webclient|net/http|invoke-webrequest"
-                       r"|invoke-restmethod|\biwr\b|\birm\b", re.IGNORECASE)
+    rf"(?<![\w.-])(?:(?:python[0-9.]*|py|node|ruby|perl)(?:\.exe)?{_FLAGS}\s+-(?:-eval|-print|[a-z]*[ceip])?"
+    rf"|(?:pwsh|powershell)(?:\.exe)?{_FLAGS}\s+-(?:c(?:ommand)?|e(?:c|n\w*)?))(?=[\s\"']|$)", re.IGNORECASE)
+ENCODED_SHELL = re.compile(rf"(?<![\w.-])(?:pwsh|powershell)(?:\.exe)?{_FLAGS}\s+-e(?:c|n\w*)?(?=\s|$)", re.IGNORECASE)
+NET_WORDS = re.compile(r"urllib|urlopen|http\.client|https?\.(?:get|request)|\bhttps?\b|requests|socket|smtplib|httpx"
+                       r"|aiohttp|fetch\(|webclient|httpclient|tcpclient|uploadstring|uploadfile|net/http"
+                       r"|invoke-webrequest|invoke-restmethod|\biwr\b|\birm\b", re.IGNORECASE)
 BROWSER_PREFIXES = ("mcp__claude-in-chrome__", "mcp__plugin_browser-use", "mcp__plugin_chrome-devtools", "mcp__puppeteer__",
                     "mcp__chrome-devtools__", "mcp__browser-use__", "mcp__playwright__")
 BROWSER_ACTION = re.compile(
@@ -67,10 +82,20 @@ SHELL_TOOLS = frozenset({"Bash", "PowerShell"})
 PATH_KEYS = ("file_path", "notebook_path", "path")
 GATE_LOG = "gate-log.jsonl"
 OPTIN_FILE = "browse-optin.json"
-SHELL_TOKENS = ("approvals", "approve.py", "career_hunter_test", "hunter.approval", "hunter/approval")
-PROTECTED_SHELL_TOKENS = ("hook_gate", "hooks.json", "gate-log")
+EXEC_TOKENS = ("approve.py", "career_hunter_test", "hunter.approval", "hunter/approval.py",  # denied in any command
+               "import approval")
+WRITE_TOKENS = ("approvals", "hook_gate", "hooks.json", "gate-log", OPTIN_FILE, "plugins/cache", "claude_plugin_root")
+GLOB_NAMES = ("approvals", OPTIN_FILE, GATE_LOG, "hook_gate.py", "hooks.json", "hooks", ".claude", ".claude-personal",
+              "settings.json")
 PROTECTED_SHELL_WRITE = re.compile(
-    r"\.claude[\w-]*/(?:settings|hooks|[^/\s]*[*?\[{])|\.claude[\w-]*/?(?=[\s\"']|$)")
+    r"\.claude[\w-]*/(?:settings|hooks|plugins|[^/\s]*[*?\[{])|\.claude[\w-]*/?(?=[\s\"']|$)")
+# Not writes: fd duplication (2>&1, >&2) and redirects to the null device.
+BENIGN_REDIRECT = re.compile(r"\d*>>?\s*&\s*\d+|\d*>>?\s*(?:/dev/null|nul|\$null)(?![\w./-])", re.IGNORECASE)
+_Q = r"\"(?:[^\"\\]|\\.)*\"|'[^']*'"
+GIT_COMMIT = re.compile(rf"\bgit\b(?:[^\n;&|\"']|{_Q})*?\bcommit\b(?:[^\n;&|\"']|{_Q})*", re.IGNORECASE)
+COMMIT_MESSAGE = re.compile(rf"(\s(?:-m|--message)(?:=|\s+))({_Q})", re.IGNORECASE)
+COMMIT_HEREDOC = re.compile(r"(\bgit\b[^\n]*\bcommit\b[^\n]*<<-?\s*(['\"])(\w+)\2[^\n]*\n).*?\n(\3[ \t]*(?:\n|$))",
+                            re.IGNORECASE | re.DOTALL)
 SHELL_MUTATION = re.compile(
     r">|\b(rm|del|mv|move|cp|copy|tee|ni|si|sc|ln|chmod|patch|truncate|rename|install|tar|unzip|expand-archive)\b|"
     r"sed\s+-i|set-content|add-content|out-file|remove-item|new-item|move-item|copy-item|rename-item|open\(|write|"
@@ -87,9 +112,25 @@ def _hunter():
     return approval, datadir
 
 
+def _action(tool: str) -> str:
+    """The tool's action name, without a leading copy of the server name (mcp__slack__slack_post -> post)."""
+    parts = tool.lower().split("__")
+    action, server = parts[-1], parts[1] if len(parts) > 2 else ""
+    for name in (server, server.rsplit("_", 1)[-1]):
+        if name and action.startswith(name + "_"):
+            return action[len(name) + 1:]
+    return action
+
+
+def _mcp_verb(tool: str, verbs) -> bool:
+    return (tool.startswith("mcp__") and not tool.startswith(OWNER_FACING_SERVERS)
+            and bool(verbs.match(_action(tool))))
+
+
 def _is_gated(tool: str, env) -> bool:
     extra = {n.strip() for n in env.get("CAREER_HUNTER_GATED", "").split(",") if n.strip()}
-    return tool in GATED_TOOLS or tool in extra or (tool.startswith("mcp__") and bool(OUTBOUND_NAME.search(tool)))
+    return (tool in GATED_TOOLS or tool in extra or bool(GATED_PATTERN.fullmatch(tool))
+            or _mcp_verb(tool, OUTBOUND_NAME))
 
 
 def _is_browser_submit(tool: str) -> bool:
@@ -146,25 +187,38 @@ def _protected_one(path: Path, env) -> bool:
                for i, p in enumerate(parts))
 
 
-def _shell_text(command: str) -> str:
-    return command.lower().replace("\\", "/")
+def _shell_text(command: str, env=None) -> str:
+    """Lowercase, forward slashes; with env, also spell ~, $HOME, %USERPROFILE% and /c/... as the absolute home."""
+    text = command.lower().replace("\\", "/")
+    if env is None:
+        return text
+    home = str(env.get("USERPROFILE") or env.get("HOME") or Path.home()).lower().replace("\\", "/").rstrip("/")
+    text = re.sub(r"\$\{home\}|\$home\b|\$env:(?:userprofile|home)\b|%userprofile%|(?<![\w.~-])~(?=/|$|[\s\"'])",
+                  lambda _: home, text)
+    if os.name == "nt":
+        text = re.sub(r"(?<![\w:./-])/([a-z])/", r"\1:/", text)
+    return text
 
 
-def _is_own_script(command, env) -> bool:
-    if not isinstance(command, str) or "\n" in command or "\r" in command:
-        return False
+def _own_script(command, env):
+    """None: not a plugin-script call; True: an allowed call; False: a plugin-script call with unsafe arguments."""
+    if not isinstance(command, str):
+        return None
     text = _shell_text(command)
     root = _shell_text(str(_plugin_root(env))).rstrip("/")
     names = "|".join(OWN_SCRIPTS)
     m = re.fullmatch(rf"[ \t]*(?:python(?:3(?:\.\d+)?)?|py -3(?:\.\d+)?)[ \t]+([\"']?){re.escape(root)}/scripts/({names})\.py\1"
-                     r"(?:[ \t]+(.*))?", text)
+                     r"(?:[ \t]+(.*))?", text, re.DOTALL)
     if not m or (not m.group(1) and re.search(r"\s", root)):
-        return False
+        return None
     args = m.group(3) or ""
     if UNSAFE_ARG_CHARS.search(args) or root in args or re.search(r"(?:^|[\s/\"'=])\.\.(?:[/\s\"']|$)", args):
         return False
-    return not (any(t in args for t in SHELL_TOKENS + PROTECTED_SHELL_TOKENS + (OPTIN_FILE,))
-                or PROTECTED_SHELL_WRITE.search(args))
+    return not (any(t in args for t in EXEC_TOKENS + WRITE_TOKENS) or PROTECTED_SHELL_WRITE.search(args))
+
+
+def _is_own_script(command, env) -> bool:
+    return _own_script(command, env) is True
 
 
 def _flatten(text: str) -> str:
@@ -177,18 +231,41 @@ def _flatten(text: str) -> str:
         text = new
 
 
+def _strip_data(text: str) -> str:
+    """Drop what is not a write or a command: fd duplications, null-device redirects, and git commit messages
+    (quoted -m values and quoted-delimiter heredocs) unless they hold a command substitution."""
+    text = BENIGN_REDIRECT.sub(" ", text)
+    text = COMMIT_HEREDOC.sub(lambda m: m.group(1) + m.group(4), text)
+
+    def message(m):
+        quoted = m.group(2)
+        # keep $( ) and backticks (they run), and \" (PowerShell does not treat it as an escape)
+        return m.group(1) + "''" if quoted[0] == "'" or not re.search(r"\$\(|`|\\\"", quoted) else m.group(0)
+    return GIT_COMMIT.sub(lambda m: COMMIT_MESSAGE.sub(message, m.group(0)), text)
+
+
 def _mutates(text: str) -> bool:
     return bool(SHELL_MUTATION.search(text) or INLINE_RUNTIME.search(text))
 
 
-def _names_protected_shell(text: str, cwd: str, env) -> bool:
-    if any(t in text for t in PROTECTED_SHELL_TOKENS):
+def _glob_hits_protected(text: str) -> bool:
+    for part in re.split(r"[\s/<>=;|&(),]+", text):
+        if re.search(r"[*?\[]", part) and not re.fullmatch(r"[*?]+(?:\.\w+)?", part):
+            if any(fnmatch.fnmatch(name, part) for name in GLOB_NAMES):
+                return True
+    return False
+
+
+def _names_protected_shell(command: str, cwd: str, env) -> bool:
+    text = _strip_data(_shell_text(command, env))
+    both = text + "\n" + _flatten(text)
+    if any(t in both for t in EXEC_TOKENS):
         return True
     if not _mutates(text):
         return False
     root = _shell_text(str(_plugin_root(env))).rstrip("/")
-    return (root in text or "claude_plugin_root" in text or OPTIN_FILE in text
-            or bool(PROTECTED_SHELL_WRITE.search(_flatten(text))) or _under(Path(cwd), _plugin_root(env)))
+    return (root in both or any(t in both for t in WRITE_TOKENS) or bool(PROTECTED_SHELL_WRITE.search(_flatten(text)))
+            or _glob_hits_protected(_flatten(text)) or _under(Path(cwd), _plugin_root(env)))
 
 
 def _touches_protected(tool: str, tool_input: dict, cwd: str, env, datadir) -> bool:
@@ -196,10 +273,10 @@ def _touches_protected(tool: str, tool_input: dict, cwd: str, env, datadir) -> b
         command = tool_input.get("command")
         if not isinstance(command, str):
             return True
-        if _is_own_script(command, env):
-            return False
-        text = _shell_text(command)
-        return any(t in text for t in SHELL_TOKENS) or _names_protected_shell(text, cwd, env)
+        own = _own_script(command, env)
+        if own is not None:
+            return not own
+        return _names_protected_shell(command, cwd, env)
     paths = [tool_input[k] for k in PATH_KEYS if k in tool_input]
     if not paths or not all(isinstance(p, str) and p for p in paths):
         return True
@@ -235,7 +312,7 @@ def _evaluate(raw: bytes, env, now):
                     tool, tool_input, None)
         if tool in SHELL_TOOLS and _is_own_script(tool_input.get("command"), env):
             return None, tool, tool_input, "plugin script run by its exact installed path"
-        if tool in SHELL_TOOLS and _outbound_shell(str(tool_input.get("command", ""))):
+        if tool in SHELL_TOOLS and _outbound_shell(str(tool_input.get("command", "")), tool):
             return (_decision("ask", "this command can send data off this machine; the owner must confirm it"),
                     tool, tool_input, None)
         return None, tool, tool_input, None
@@ -247,15 +324,20 @@ def _evaluate(raw: bytes, env, now):
     if DRAFT_TOOL.fullmatch(tool):
         return (_decision("ask", "creating an email draft puts text in the owner's mailbox; the owner must confirm"),
                 tool, tool_input, None)
-    if (tool.startswith("mcp__") and not tool.startswith(OWNER_FACING_SERVERS)
-            and OUTBOUND_LEAD.match(tool.rsplit("__", 1)[-1])):
+    if _mcp_verb(tool, OUTBOUND_LEAD):
         return (_decision("ask", "this tool can reply, post or publish to other people; the owner must confirm it"),
                 tool, tool_input, None)
     return None, tool, tool_input, None
 
 
-def _outbound_shell(command: str) -> bool:
-    return bool(OUTBOUND_SHELL.search(command) or INLINE_RUNTIME.search(command) and NET_WORDS.search(command))
+def _outbound_shell(command: str, tool: str) -> bool:
+    text = _strip_data(command)
+    for t in (text, _flatten(text)):
+        if OUTBOUND_SHELL.search(t) or ENCODED_SHELL.search(t):
+            return True
+        if (tool == "PowerShell" or INLINE_RUNTIME.search(t)) and NET_WORDS.search(t):
+            return True
+    return False
 
 
 def _gated(approval, datadir, tool: str, tool_input, env, now) -> dict:
