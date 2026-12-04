@@ -10,8 +10,9 @@ STOCK_PHRASES = [
     "i am thrilled to apply", "i believe i would be a great fit",
     "i look forward to hearing from you", "passionate", "dynamic team",
     "excited to apply", "perfect fit", "team player",
+    "з великим задоволенням подаю", "з нетерпінням чекаю", "динамічн", "командний гравець", "ідеально підходжу", "із задоволенням приєднаюся до вашої команди",
 ]
-FAN_PHRASES = ["dream company", "huge fan", "always admired", "grew up playing", "love your games"]
+FAN_PHRASES = ["dream company", "huge fan", "always admired", "grew up playing", "love your games", "компанія мрії", "мрію працювати", "завжди захоплювався", "великий шанувальник", "обожнюю ваші ігри"]
 PLACEHOLDERS = ("[", "{", "<", "TODO", "XXX")
 
 

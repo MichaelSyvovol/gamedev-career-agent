@@ -34,3 +34,7 @@ Run the plugin scripts exactly as written: one plain `python "<script>" <args>` 
 - A profile from 3 to 4 samples is tentative: habits seen once or twice are not rules. 5 to 7 is provisional, 8 or more reliable.
 - Drafts are English in this version; a `uk` profile is kept for later and does not change English drafts.
 - Method, template and checks: `references/voice-method.md`.
+
+## Samples from Telegram
+
+The owner may export a chat from Telegram Desktop (Settings > Advanced > Export Telegram data, format JSON). Run exactly: `python "<plugin root>/scripts/telegram_import.py" --file <result.json> --from-name "<display name in the export>" --lang <en|uk>`. It copies only the owner's own messages of 40 or more words into the sample folder; other people's messages are never copied. Add `--dry-run` first to count. Report the counts, then run `voice.py status`. Never read the export file yourself.

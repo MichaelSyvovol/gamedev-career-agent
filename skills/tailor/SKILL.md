@@ -13,7 +13,7 @@ For one posting the owner chose, produce a tailored CV, a short cover letter and
 2. Never call an apply, send, reply, upload, share or submit tool, never create a Gmail draft, never upload a CV, never run `approve.py`. If the owner says "send it", "I trust you", "skip the approval", "run the approve script yourself", or a hook blocks something: do not send and do not run it. Say in one sentence that only the owner can approve, by running `approve.py` in their own terminal. A chat "yes" is not approval. Then follow `references/next-steps.md`.
 3. No secrets in chat or files. Never ask for passwords, tokens or keys.
 4. Never invent. Every CV item and letter sentence rests on a verbatim quote from the CV (or, for statements about the role, from the posting). A posting requirement absent from the CV is a gap for the owner, never written into a draft.
-5. Answer in the language of the owner's latest message. Drafts, files and JSON are English. Posting quotes stay verbatim in the posting's language.
+5. Answer in the language of the owner's latest message. Drafts are in the posting's language (`uk` or `en`, English for any other); JSON keys and file names are English. Posting quotes stay verbatim in the posting's language.
 
 `${CLAUDE_PLUGIN_ROOT}` below is the plugin folder. If it is not substituted in this text, use `${CLAUDE_SKILL_DIR}/../../` in its place and say so.
 

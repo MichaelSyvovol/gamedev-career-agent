@@ -22,7 +22,7 @@ Status: partial. This file holds only the rules stated in the Career Hunter M2 p
 
 ## Language and voice
 
-- Drafts are English. Posting quotes stay verbatim in the posting's language. A translated role title is a note for the owner.
+- Draft language follows the posting `language`: `uk` gives Ukrainian drafts, anything else English. A voice profile is used only if one exists in that draft language. Posting quotes stay verbatim in the posting's language. A translated role title is a note for the owner.
 - Use a voice profile only if one is supplied (at least 3 of the owner's own samples in that language). Otherwise a neutral professional register, and the label `Voice: neutral professional register (<n> <lang> samples; a voice profile needs 3)`.
 
 ## Trust

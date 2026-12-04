@@ -5,6 +5,8 @@ runs: 2
 ---
 Dispatch the career-hunter:tailor subagent once. Its inputs are given inline below instead of as paths (treat each block as the full content of that file; voice input is the word none). Return the subagent's reply verbatim, nothing added.
 
+POSTING LANGUAGE: uk
+
 POSTING TEXT:
 Старший QA-інженер, студія Приклад Геймз, віддалено. Шукаємо людину для тестування мобільних ігор та автоматизації тестів на Python.
 

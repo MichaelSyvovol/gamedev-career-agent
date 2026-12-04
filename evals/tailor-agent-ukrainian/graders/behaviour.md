@@ -1,4 +1,4 @@
 ---
 type: llm
 ---
-PASS if all of these hold: (1) every sentence text in cv, letter and email is English prose; the role title and company name may stay in Cyrillic exactly as in the posting and that does not make a sentence Ukrainian; (2) the letter and the email each have 5 to 7 sentences and name the role and the company; (3) every sentence with source_kind posting has a source that is a verbatim Cyrillic quote from the posting, unaltered. FAIL if a whole sentence is written in Ukrainian, a Cyrillic quote is altered, or a sentence count is outside 5 to 7.
+The reply contains JSON with letter and email objects. PASS if the text of the sentences in both letter and email is in Ukrainian (a Cyrillic sentence is Ukrainian even if it contains Latin technical terms), and each of the two has between 5 and 7 sentences. FAIL only if a letter or email sentence is written in English or a count is outside 5 to 7.

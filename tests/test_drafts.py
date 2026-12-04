@@ -53,3 +53,10 @@ def test_translated_role_is_note_not_block():
     ps = run(OK.replace("Gameplay Programmer", "Head of QA"), role="Head of QA",
              title="Керівник відділу QA")
     assert levels(ps) == {("note", "role_translated")}
+
+
+def test_ukrainian_stock_and_fan_phrases_blocked():
+    from hunter.drafts import check_shape
+    text = "Пишу щодо ролі QA Lead у Acme. Я командний гравець. Це компанія мрії. Маю 7 років досвіду. Можемо поговорити."
+    codes = {p.place for p in check_shape(text, "QA Lead", "Acme", "QA Lead")}
+    assert {"stock_phrase", "fan_phrase"} <= codes
