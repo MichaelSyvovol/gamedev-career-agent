@@ -1,0 +1,356 @@
+{
+ "note": "Game studios on public ATS job APIs. Each entry was verified on the date given: one GET to the API URL returned HTTP 200, valid JSON and at least one posting. Presence here says nothing about remote hiring for Ukraine or the EU; the pipeline filters decide that per posting.",
+ "verified": "2026-12-05",
+ "studios": [
+  {
+   "name": "Epic Games",
+   "ats": "greenhouse",
+   "slug": "epicgames",
+   "url": "https://boards.greenhouse.io/epicgames",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Riot Games",
+   "ats": "greenhouse",
+   "slug": "riotgames",
+   "url": "https://boards.greenhouse.io/riotgames",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Roblox",
+   "ats": "greenhouse",
+   "slug": "roblox",
+   "url": "https://boards.greenhouse.io/roblox",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Scopely",
+   "ats": "greenhouse",
+   "slug": "scopely",
+   "url": "https://boards.greenhouse.io/scopely",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Wooga",
+   "ats": "greenhouse",
+   "slug": "wooga",
+   "url": "https://boards.greenhouse.io/wooga",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Bungie",
+   "ats": "greenhouse",
+   "slug": "bungie",
+   "url": "https://boards.greenhouse.io/bungie",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Kabam",
+   "ats": "lever",
+   "slug": "kabam",
+   "url": "https://jobs.lever.co/kabam",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Outfit7",
+   "ats": "greenhouse",
+   "slug": "outfit7",
+   "url": "https://boards.greenhouse.io/outfit7",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "MobilityWare",
+   "ats": "greenhouse",
+   "slug": "mobilityware",
+   "url": "https://boards.greenhouse.io/mobilityware",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Voodoo",
+   "ats": "ashby",
+   "slug": "voodoo",
+   "url": "https://jobs.ashbyhq.com/voodoo",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Ubisoft",
+   "ats": "smartrecruiters",
+   "slug": "Ubisoft2",
+   "url": "https://careers.smartrecruiters.com/Ubisoft2",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Gameloft",
+   "ats": "smartrecruiters",
+   "slug": "Gameloft",
+   "url": "https://careers.smartrecruiters.com/Gameloft",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Keywords Studios",
+   "ats": "smartrecruiters",
+   "slug": "KeywordsStudios",
+   "url": "https://careers.smartrecruiters.com/KeywordsStudios",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Larian Studios",
+   "ats": "lever",
+   "slug": "larian",
+   "url": "https://jobs.lever.co/larian",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Blackbird Interactive",
+   "ats": "lever",
+   "slug": "blackbirdinteractive",
+   "url": "https://jobs.lever.co/blackbirdinteractive",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "SUN.STUDIO",
+   "ats": "lever",
+   "slug": "sunstudio",
+   "url": "https://jobs.lever.co/sunstudio",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Avalanche Studios Group",
+   "ats": "lever",
+   "slug": "avalanchestudios",
+   "url": "https://jobs.lever.co/avalanchestudios",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Ghost Story Games",
+   "ats": "greenhouse",
+   "slug": "gsgcareers",
+   "url": "https://boards.greenhouse.io/gsgcareers",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Mojang Studios",
+   "ats": "greenhouse",
+   "slug": "mojangab",
+   "url": "https://boards.greenhouse.io/mojangab",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Zynga",
+   "ats": "greenhouse",
+   "slug": "zyngacareers",
+   "url": "https://boards.greenhouse.io/zyngacareers",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Gram Games",
+   "ats": "greenhouse",
+   "slug": "gramgamescareers",
+   "url": "https://boards.greenhouse.io/gramgamescareers",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Digital Extremes",
+   "ats": "greenhouse",
+   "slug": "digitalextremes",
+   "url": "https://boards.greenhouse.io/digitalextremes",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Insomniac Games",
+   "ats": "greenhouse",
+   "slug": "insomniac",
+   "url": "https://boards.greenhouse.io/insomniac",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "HyperHug",
+   "ats": "ashby",
+   "slug": "hyperhug",
+   "url": "https://jobs.ashbyhq.com/hyperhug",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "BulletFarm",
+   "ats": "ashby",
+   "slug": "bulletfarm",
+   "url": "https://jobs.ashbyhq.com/bulletfarm",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Gardens Interactive",
+   "ats": "ashby",
+   "slug": "gardens",
+   "url": "https://jobs.ashbyhq.com/gardens",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "thatgamecompany",
+   "ats": "ashby",
+   "slug": "thatgamecompany",
+   "url": "https://jobs.ashbyhq.com/thatgamecompany",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Forgotten Empires",
+   "ats": "workable",
+   "slug": "forgotten-empires",
+   "url": "https://apply.workable.com/forgotten-empires/",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Panic Stations",
+   "ats": "workable",
+   "slug": "panic-stations",
+   "url": "https://apply.workable.com/panic-stations/",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Homa",
+   "ats": "workable",
+   "slug": "homa-games",
+   "url": "https://apply.workable.com/homa-games/",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Devoted Studios",
+   "ats": "workable",
+   "slug": "devoted-studios-1",
+   "url": "https://apply.workable.com/devoted-studios-1/",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "CoolGames",
+   "ats": "workable",
+   "slug": "coolgames",
+   "url": "https://apply.workable.com/coolgames/",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "People Can Fly",
+   "ats": "smartrecruiters",
+   "slug": "peoplecanfly",
+   "url": "https://careers.smartrecruiters.com/peoplecanfly",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Granola Studios",
+   "ats": "smartrecruiters",
+   "slug": "granolastudiosgmbh",
+   "url": "https://careers.smartrecruiters.com/granolastudiosgmbh",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Silent Games",
+   "ats": "smartrecruiters",
+   "slug": "SilentGames",
+   "url": "https://careers.smartrecruiters.com/SilentGames",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Tripledot Studios",
+   "ats": "greenhouse",
+   "slug": "tripledotstudios",
+   "url": "https://boards.greenhouse.io/tripledotstudios",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Innovecs",
+   "ats": "greenhouse",
+   "slug": "innovecs",
+   "url": "https://boards.greenhouse.io/innovecs",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Hangar 13",
+   "ats": "greenhouse",
+   "slug": "hangar13",
+   "url": "https://boards.greenhouse.io/hangar13",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Keen Software House",
+   "ats": "greenhouse",
+   "slug": "keensoftwarehouseas",
+   "url": "https://boards.greenhouse.io/keensoftwarehouseas",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Evoplay Games",
+   "ats": "greenhouse",
+   "slug": "evoplaygames",
+   "url": "https://boards.greenhouse.io/evoplaygames",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Wargaming",
+   "ats": "greenhouse",
+   "slug": "wargamingen",
+   "url": "https://boards.greenhouse.io/wargamingen",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "2K Czech",
+   "ats": "greenhouse",
+   "slug": "2kczech",
+   "url": "https://boards.greenhouse.io/2kczech",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Pulse Games",
+   "ats": "workable",
+   "slug": "pulsegames",
+   "url": "https://apply.workable.com/pulsegames/",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Astrid Entertainment",
+   "ats": "workable",
+   "slug": "astrid-entertainment",
+   "url": "https://apply.workable.com/astrid-entertainment/",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Grand Games",
+   "ats": "lever",
+   "slug": "grand",
+   "url": "https://jobs.lever.co/grand",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "2K",
+   "ats": "greenhouse",
+   "slug": "2k",
+   "url": "https://boards.greenhouse.io/2k",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Firaxis Games",
+   "ats": "greenhouse",
+   "slug": "firaxis",
+   "url": "https://boards.greenhouse.io/firaxis",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Crystal Dynamics",
+   "ats": "greenhouse",
+   "slug": "crystaldynamics",
+   "url": "https://boards.greenhouse.io/crystaldynamics",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "The Pokemon Company International",
+   "ats": "greenhouse",
+   "slug": "pokemoncareers",
+   "url": "https://boards.greenhouse.io/pokemoncareers",
+   "verified": "2026-12-05"
+  },
+  {
+   "name": "Xsolla",
+   "ats": "lever",
+   "slug": "xsolla",
+   "url": "https://jobs.lever.co/xsolla",
+   "verified": "2026-12-05"
+  }
+ ]
+}

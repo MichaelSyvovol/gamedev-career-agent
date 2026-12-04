@@ -92,7 +92,7 @@ def run(postings: list[dict], profile: Profile, subscores: Mapping[str, Mapping[
 
     shortlist, skipped, below, rows, warnings = [], [], [], [], []
     for o in unique:
-        base = dict(url=o.source_url, sources=o.sources)
+        base = dict(url=o.source_url, sources=o.sources, star=o.star)
         try:
             res = apply_filters(o, profile)
         except Exception as e:  # untrusted posting fields of the wrong type must not stop the run
@@ -130,10 +130,10 @@ def run(postings: list[dict], profile: Profile, subscores: Mapping[str, Mapping[
             else:
                 below.append(e)
             rows.append({"id": o.id, "company": o.company, "title": o.title, "score": sc.total,
-                         "sources": ";".join(o.sources), "published": o.published or "", "band": sc.band, "reason": e["reason"] or f"known share {sc.known_share:.0%}"})
+                         "sources": ";".join(o.sources), "published": o.published or "", "star": o.star, "band": sc.band, "reason": e["reason"] or f"known share {sc.known_share:.0%}"})
             _track(data_dir, o, "scored", warnings, ctx, score=sc.total, band=sc.band, note=sc.queue)
 
-    shortlist.sort(key=lambda e: e["score"], reverse=True)
+    shortlist.sort(key=lambda e: (e.get("star", False), e["score"]), reverse=True)
     cov = report.coverage(sources_read, failed_sources or [], skipped_sources or [])
     text = report.digest(rows, sources_read=sources_read, failed=failed_sources or [],
                          skipped=skipped_sources or [])

@@ -24,6 +24,7 @@ class Opportunity:
     sources: list[str] = field(default_factory=list)
     live: str = "live-unverified"  # live-unverified|live|closed
     applied: bool = False  # the source says the owner already applied
+    star: bool = False  # from an owner watchlist company: ranks higher, never changes the score
 
     def to_dict(self) -> dict:
         return asdict(self)
