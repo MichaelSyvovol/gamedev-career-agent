@@ -51,3 +51,79 @@ def test_daily_cap(tmp_path):
     (tmp_path / "browse-log.jsonl").write_text("\n".join(json.dumps({"t": now - 1000 - i, "site": "example.com", "status": "ok"}) for i in range(40)), encoding="utf-8")
     r = run(tmp_path, "check", "--site", "example.com")
     assert r.returncode == 3 and "cap" in r.stderr
+
+
+def _log(root, site, times):
+    (root / "browse-log.jsonl").write_text("\n".join(json.dumps({"t": t, "site": site, "status": "ok"}) for t in times), encoding="utf-8")
+
+
+def test_linkedin_cap_is_8(tmp_path):
+    import time
+    optin(tmp_path, "linkedin.com")
+    now = time.time()
+    _log(tmp_path, "linkedin.com", [now - 1000 - i for i in range(8)])
+    r = run(tmp_path, "check", "--site", "www.linkedin.com")
+    assert r.returncode == 3 and "cap of 8" in r.stderr
+
+
+def test_linkedin_gap_is_20(tmp_path):
+    import time
+    optin(tmp_path, "linkedin.com")
+    _log(tmp_path, "linkedin.com", [time.time()])
+    r = run(tmp_path, "check", "--site", "linkedin.com")
+    assert r.returncode == 0
+    assert 19 <= int(r.stdout.split("wait ")[1].split(" s")[0]) <= 28
+
+
+def test_once_scope_expires_after_24h(tmp_path):
+    import time
+    (tmp_path / "browse-optin.json").write_text(json.dumps({"sites": {"example.com": {"scope": "once", "opted_in_at": time.time() - 25 * 3600}}}), encoding="utf-8")
+    r = run(tmp_path, "check", "--site", "example.com")
+    assert r.returncode == 2 and "expired" in r.stderr
+    (tmp_path / "browse-optin.json").write_text(json.dumps({"sites": {"example.com": {"scope": "once", "opted_in_at": time.time() - 3600}}}), encoding="utf-8")
+    assert run(tmp_path, "check", "--site", "example.com").returncode == 0
+
+
+def _load():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("bb", SCRIPT)
+    bb = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(bb)
+    return bb
+
+
+def _optin_in_process(monkeypatch, root, *args):
+    monkeypatch.setattr(sys, "stdin", type("T", (), {"isatty": lambda self: True})())
+    return _load().main([*args, "--data-dir", str(root)])
+
+
+def test_multiple_sites_one_command(tmp_path, monkeypatch):
+    assert _optin_in_process(monkeypatch, tmp_path, "optin", "--site", "a.com", "--site", "b.com", "--scope", "once", "--yes") == 0
+    sites = json.loads((tmp_path / "browse-optin.json").read_text())["sites"]
+    assert set(sites) == {"a.com", "b.com"} and sites["a.com"]["scope"] == "once" and "opted_in_at" in sites["a.com"]
+
+
+def test_preset_optin_lists_public_sites_only(tmp_path, capsys, monkeypatch):
+    assert _optin_in_process(monkeypatch, tmp_path, "optin", "--preset", "gamedev", "--yes") == 0
+    out = capsys.readouterr().out
+    sites = json.loads((tmp_path / "browse-optin.json").read_text())["sites"]
+    assert "djinni.co" in sites and "gamejobs.co" in sites
+    assert not any("linkedin" in s or "facebook" in s for s in sites)
+    assert "djinni.co" in out
+
+
+def test_preset_skips_entries_marked_login(tmp_path):
+    bb = _load()
+    p = tmp_path / "s.json"
+    p.write_text(json.dumps({"sources": [{"entries": [{"url": "https://www.a.com/x"}, {"url": "https://b.com", "access": "login"}, {"url": "https://www.linkedin.com/jobs"}]}]}), encoding="utf-8")
+    assert bb.preset_sites(p) == ["a.com"]
+
+
+def test_queue_add_next_done_status(tmp_path):
+    run(tmp_path, "queue", "add", "--site", "x.com", "--url", "u1", "--url", "u2", "--url", "u1")
+    run(tmp_path, "queue", "add", "--site", "x.com", "--url", "u3")
+    assert run(tmp_path, "queue", "next", "--site", "x.com", "--n", "2").stdout.split() == ["u1", "u2"]
+    run(tmp_path, "queue", "done", "--site", "x.com", "--url", "u1")
+    run(tmp_path, "queue", "add", "--site", "x.com", "--url", "u1")
+    assert run(tmp_path, "queue", "next", "--site", "x.com", "--n", "5").stdout.split() == ["u2", "u3"]
+    assert json.loads(run(tmp_path, "queue", "status").stdout) == {"x.com": 2}
