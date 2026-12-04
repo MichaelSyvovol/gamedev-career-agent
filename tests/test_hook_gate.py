@@ -441,3 +441,12 @@ def test_hook_allows_ordinary_shell_commands(data, command):
 @pytest.mark.parametrize("tool", ["mcp__x__share_doc", "mcp__x__forward_mail", "mcp__x__invite_user"])
 def test_hook_gates_more_outbound_verbs(data, tool):
     assert decision(run_hook(data, {"tool_name": tool, "tool_input": {"to": "a@b.c", "body": "hi"}})) == "deny"
+
+
+@pytest.mark.parametrize("tool", [
+    "mcp__claude_ai_Gmail__create_draft", "mcp__plugin_gmail_Gmail__create_draft"])
+def test_gmail_create_draft_asks(data, tool):
+    tool_input = {"to": "a@b.c", "body": "hi"}
+    out = run_hook(data, {"tool_name": tool, "tool_input": tool_input})
+    assert out["permissionDecision"] == "ask"
+    assert "owner must confirm" in out["permissionDecisionReason"]

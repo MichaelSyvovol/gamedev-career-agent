@@ -32,6 +32,7 @@ GATED_TOOLS = frozenset({
     "mcp__claude_ai_Google_Drive__create_file",
     "mcp__ide__executeCode",
 })
+DRAFT_TOOL = re.compile(r"mcp__[\w-]*Gmail[\w-]*__create_draft")
 OUTBOUND_NAME = re.compile(r"apply|send|submit|upload|share|forward|invite", re.IGNORECASE)
 OUTBOUND_SHELL = re.compile(
     r"(?<![\w.-])(?:curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm|ssh|scp|sftp|rclone|git\s+push|gh\s+(?:api|pr|issue|release|gist))(?![\w-])",
@@ -187,6 +188,9 @@ def _evaluate(raw: bytes, env, now):
         return None, tool, tool_input, None
     if _is_browser_submit(tool):
         return (_decision("ask", "browser click, typing, script and form tools can submit; the owner must confirm each call"),
+                tool, tool_input, None)
+    if DRAFT_TOOL.fullmatch(tool):
+        return (_decision("ask", "creating an email draft puts text in the owner's mailbox; the owner must confirm"),
                 tool, tool_input, None)
     if not _is_gated(tool, env):
         return None, tool, tool_input, None
