@@ -1,0 +1,6 @@
+{
+  "date": "2026-12-05",
+  "source": "Approximate rates entered by hand for salary comparison only; not a live feed. Refresh monthly from NBU (UAH) and ECB (EUR) reference rates and update date.",
+  "usd_per_unit": {"USD": 1.0, "EUR": 1.08, "UAH": 0.024, "GBP": 1.27, "PLN": 0.25, "CZK": 0.043},
+  "hours_per_month": 160
+}

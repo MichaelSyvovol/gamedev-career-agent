@@ -43,8 +43,9 @@ Run when the owner asks, and at the start and the end of every discover or evalu
 2. Upload the exported cards as they are. The export already carries `draft_hash`, `payload` and `payload_hash` (`references/db-layout.md`); never edit them, or the page refuses to send.
 3. `db_list` collection `cards` (page through `nextCursor`) for versions. `db_write` one `set` per card (`ifVersion` when it exists), at most 50 ops per call. Delete cards whose id is no longer in the export.
 4. Sources, only on create or when `presets/gamedev/sources.json` changed: Read it and `<data>/browse-optin.json`, and write one `sources/{host}` per entry with a URL (fields and host rule in `references/db-layout.md`; `risk` from `terms_findings` when the host has an entry, else "Terms not checked"; `rules` with the limits `browse_budget.py` enforces; `active` from the opt-in file).
-5. `db_write` `meta/sync`: `at` (now, UTC ISO), `plugin_root` (`${CLAUDE_PLUGIN_ROOT}` with forward slashes), `cards` (count), `results` (the pull lines, or `[]`).
-6. Read `watchlist` docs the page added (`by: "page"`) and hand new names to the watchlist step of the run, if one exists; otherwise list them for the owner.
+5. Salaries, when `<data>/market/salaries.json` exists: `python "${CLAUDE_PLUGIN_ROOT}/scripts/market.py" export --out "<run>/market-cells.json"`, then write one `salaries/{id}` per cell and `meta/market` (`fx_date`, `currency`, `period`), as in `references/db-layout.md`; delete cells that are gone. Research itself is the `salaries` skill.
+6. `db_write` `meta/sync`: `at` (now, UTC ISO), `plugin_root` (`${CLAUDE_PLUGIN_ROOT}` with forward slashes), `cards` (count), `results` (the pull lines, or `[]`).
+7. Read `watchlist` docs the page added (`by: "page"`) and hand new names to the watchlist step of the run, if one exists; otherwise list them for the owner.
 
 ## Static fallback
 

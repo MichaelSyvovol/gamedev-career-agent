@@ -7,7 +7,7 @@ import re
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import store, tracker
+from . import market as mkt, store, tracker
 from .datadir import job_dir
 from .models import Opportunity
 
@@ -100,8 +100,21 @@ def _summary(text: str) -> str:
     return "\n".join([l.strip() for l in text.splitlines() if l.strip()][:3])[:300]
 
 
+def salary_compare(posting: Opportunity | None, matrix: dict | None, fx: dict | None) -> str:
+    if not posting or not matrix or not fx or (posting.salary_min is None and posting.salary_max is None):
+        return "unknown"
+    try:
+        usd = [None if v is None else mkt.to_usd_month(v, posting.salary_currency or "", posting.salary_period or "month", fx)
+               for v in (posting.salary_min, posting.salary_max)]
+    except ValueError:
+        return "unknown"
+    cell = mkt.card_cell(matrix, posting.title, posting.level, posting.location_terms, posting.work_mode)
+    return mkt.compare(tuple(usd), cell)
+
+
 def card(row: dict, posting: Opportunity | None, job: Path | None, market: dict | None,
-         starred: set[str] = frozenset(), known: float | None = None, cv_link: str | None = None) -> dict:
+         starred: set[str] = frozenset(), known: float | None = None, cv_link: str | None = None,
+         compare: str = "unknown") -> dict:
     source = row["sources"].split(";")[0] if row["sources"] else ""
     try:
         dh = draft_hash(job) if job else None
@@ -116,7 +129,7 @@ def card(row: dict, posting: Opportunity | None, job: Path | None, market: dict 
         "summary": _summary(posting.text) if posting else "", "state": row["state"],
         "readiness": readiness(job) if job else dict.fromkeys(READY_KEYS, False),
         "applied": bool(posting and posting.applied) or row["state"] in _APPLIED,
-        "star": row["company"] in starred, "market": market, "salary": _salary(posting),
+        "star": row["company"] in starred, "market": market, "salary": _salary(posting), "salary_compare": compare,
         "local": str(job) if drafts else None, "draft_hash": dh, "payload": pay,
         "payload_hash": payload_hash(pay) if pay else None,
     }
@@ -128,10 +141,16 @@ def build_cards(root: Path, starred: set[str] = frozenset()) -> list[dict]:
         cv_link = json.loads((Path(root) / "profile.json").read_text(encoding="utf-8")).get("cv_link")
     except (OSError, ValueError, AttributeError):
         cv_link = None
+    matrix = mkt.load(root).get("matrix")
+    try:
+        fx = mkt.load_fx() if matrix else None
+    except (OSError, ValueError):
+        fx = None
     for r in tracker.load(root):
         job = job_dir(root, r["id"], create=False)
-        out.append(card(r, store.load_posting(root, r["id"]), job if job.is_dir() else None, None, starred,
-                        known.get(r["id"]), cv_link))
+        posting = store.load_posting(root, r["id"])
+        out.append(card(r, posting, job if job.is_dir() else None, None, starred,
+                        known.get(r["id"]), cv_link, salary_compare(posting, matrix, fx)))
     return out
 
 
