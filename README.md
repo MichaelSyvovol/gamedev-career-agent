@@ -41,7 +41,7 @@ Not covered by fixtures or automated tests: reading postings from Djinni (the co
 
 PDF: `scripts/pdf.py` prints `cv.html` to `cv.pdf` with an installed Chrome or Edge (headless, no new dependency; checked once on Windows with Chrome). Does not exist yet: apply-assist, ATS adapters, liveness checks, follow-up drafting. Ukrainian drafts (for Ukrainian postings) and company research exist and are described below.
 
-Terms checked 2026-12-04: InGameJob and DOU forbid automated reading, so the plugin reads them only from text you paste. Unverified: whether postings are still live, Ukrainian role titles in drafts. Eval suite: 24 of 25 cases at 1.0 in the last full run, one case (`voice-too-few-samples`) is flaky.
+Terms checked 2026-12-04: InGameJob and DOU forbid automated reading, so the plugin reads them only from text you paste. Unverified: whether postings are still live, Ukrainian role titles in drafts. Eval suite: 28 cases; the last full run scored all 28 at 1.0, but LLM-judged cases are noisy, and `tailor-agent-ukrainian`, `setup-fires` and `voice-per-language` failed in some earlier runs. A later single-case run of `tailor-agent-ukrainian` scored 6 of 6 with the plugin against 0 of 6 without it. The cause of the earlier failures was not found.
 
 Skills are written against the interfaces in `scripts/`. Skill behaviour in a live Claude Code session is not covered by automated tests.
 
