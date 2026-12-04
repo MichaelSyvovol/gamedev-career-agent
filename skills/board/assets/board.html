@@ -40,7 +40,15 @@ nav button[aria-selected=true]{background:var(--gold);color:var(--text);border-c
 .chipbar{position:sticky;top:60px;z-index:4;display:flex;gap:6px;overflow-x:auto;padding:8px 2px;margin:0 -2px;background:var(--wood)}
 .jump{flex:none;min-height:44px;padding:0 12px;border:2px solid var(--ink);border-radius:999px;background:var(--paper2);color:var(--text);font:.82rem var(--mono);cursor:pointer;white-space:nowrap}
 .jump b{margin-left:6px}.jump.zero{background:var(--paper3);color:var(--muted)}
-@media(min-width:900px){.board{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));align-items:start;overflow-x:visible;scroll-snap-type:none}.col{max-height:max(220px,calc((100vh - 270px) / 2));overflow-y:auto}.chipbar{flex-wrap:wrap}}
+@media(min-width:900px){.chipbar{flex-wrap:wrap}}
+.col.zero{flex-basis:52px;padding:10px 4px;overflow:hidden;text-align:center}
+.col.zero h2{flex-direction:column;align-items:center;font-size:.85rem}.col.zero h2 span:first-child{writing-mode:vertical-rl;white-space:nowrap}
+.col.zero .empty{display:none}
+.col.zero.over{flex-basis:min(84vw,292px);padding:10px 10px 14px;text-align:left}.col.zero.over h2{flex-direction:row}.col.zero.over h2 span:first-child{writing-mode:horizontal-tb}.col.zero.over .empty{display:block}
+.col{transition:flex-basis .15s}
+.col h2:focus{outline:none}
+.col.flash{outline:4px solid var(--gold);outline-offset:3px;animation:flash .5s ease-in-out 3}
+@keyframes flash{50%{outline-offset:7px;outline-style:dashed}}
 .note{position:relative;background:var(--paper);color:var(--text);border:3px solid var(--ink);border-radius:5px;box-shadow:3px 3px 0 var(--ink);padding:14px 10px 10px;margin-top:16px}
 .note::before{content:"";position:absolute;top:-9px;left:50%;width:13px;height:13px;margin-left:-6px;border-radius:50%;background:var(--pin);border:2px solid var(--ink)}
 .note:nth-child(odd){transform:rotate(-.5deg)}.note:nth-child(even){transform:rotate(.5deg)}
@@ -181,15 +189,16 @@ function renderBoard(){
  const board=h("div",{class:"board",id:"board"}),chips=h("nav",{class:"chipbar","aria-label":"Jump to a status"});
  for(const col of COLS){
   const list=cards.filter(c=>shown(c)===col).sort((a,b)=>(b.star-a.star)||((b.score??-1)-(a.score??-1)));
-  chips.append(h("button",{class:"jump"+(list.length?"":" zero"),type:"button",onclick:()=>jump(col)},col,h("b",{},String(list.length))));
-  board.append(h("section",{class:"col",id:"col-"+col,"data-state":col,"aria-label":col+", "+list.length+" cards"},h("h2",{},h("span",{},col),h("span",{},String(list.length))),list.length?list.map(noteEl):h("p",{class:"empty"},"Nothing here")));
+  chips.append(h("button",{class:"jump"+(list.length?"":" zero"),type:"button","aria-controls":"col-"+col,onclick:()=>jump(col)},col,h("b",{},String(list.length))));
+  board.append(h("section",{class:"col"+(list.length?"":" zero"),id:"col-"+col,"data-state":col,"aria-label":col+", "+list.length+" cards"},h("h2",{tabindex:"-1"},h("span",{},col),h("span",{},String(list.length))),list.length?list.map(noteEl):h("p",{class:"empty"},"Nothing here")));
  }
  return h("div",{},chips,board);
 }
 function jump(col){
  const el=$("col-"+col),calm=matchMedia("(prefers-reduced-motion: reduce)").matches;
- el.scrollIntoView({behavior:calm?"auto":"smooth",block:"start",inline:"start"});
- el.querySelector("select,a")?.focus({preventScroll:true});
+ el.scrollIntoView({behavior:calm?"auto":"smooth",block:"nearest",inline:"start"});
+ el.querySelector("h2")?.focus({preventScroll:true});
+ el.classList.remove("flash");void el.offsetWidth;el.classList.add("flash");setTimeout(()=>el.classList.remove("flash"),1600);
 }
 function noteEl(c){
  const mv=S.moves[c.id],r=c.readiness||{},pay=c.payload;
