@@ -42,13 +42,16 @@ GATED_TOOLS = frozenset({
 })
 DRAFT_TOOL = re.compile(r"mcp__[\w-]*gmail[\w-]*__(?:create|update)_draft", re.IGNORECASE)
 OUTBOUND_NAME = re.compile(r"apply|send|submit|upload|share|forward|invite", re.IGNORECASE)
-# Only as the leading word of the action name, so read tools such as list_comments or get_post stay ungated.
+# Ask (not approval) only as the leading word of the action name, so read tools such as list_comments stay silent.
 OUTBOUND_LEAD = re.compile(r"(?:reply|post|publish|comment|respond|propos(?:e|al)|accept|rsvp)(?![a-z])", re.IGNORECASE)
+# Owner-facing: Telegram replies go only to the owner's allowlisted chat; artifacts start private to the owner.
+OWNER_FACING_SERVERS = ("mcp__plugin_telegram_telegram__", "mcp__claude-artifacts__")
 _FLAGS = r"(?:\s+-\S+(?:\s+[^\s-]\S*)?)*?"
 OUTBOUND_SHELL = re.compile(
-    r"(?<![\w.-])(?:curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm|ssh|scp|sftp|rclone|nc|ncat|socat|rsync|ftp|tftp"
-    r"|telnet|aria2c|sendmail|bitsadmin|send-mailmessage|start-bitstransfer|certutil(?=[^\n;&|]*-urlcache)"
-    rf"|git{_FLAGS}\s+(?:push|send-email)|gh{_FLAGS}\s+(?:api|pr|issue|release|gist))(?:\.exe)?(?![\w.-])",
+    r"(?<![\w.-])(?:curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm|ssh|scp|sftp|rclone|socat|rsync"
+    r"|aria2c|sendmail|bitsadmin|send-mailmessage|start-bitstransfer|certutil(?=[^\n;&|]*-urlcache)"
+    rf"|git{_FLAGS}\s+(?:push|send-email)|gh{_FLAGS}\s+(?:api|pr|issue|release|gist))(?:\.exe)?(?![\w.-])"
+    r"|(?:^|[|;&\n])\s*(?:nc|ncat|ftp|tftp|telnet)(?:\.exe)?(?![\w.-])",  # common words: command position only
     re.IGNORECASE)
 INLINE_RUNTIME = re.compile(
     r"(?<![\w.-])(?:python[0-9.]*|py|node|ruby|perl|pwsh|powershell)(?:\.exe)?(?:\s+-[\w.]+)*?\s+-(?:[a-z]*[cei]|command)?(?=\s)",
@@ -86,8 +89,7 @@ def _hunter():
 
 def _is_gated(tool: str, env) -> bool:
     extra = {n.strip() for n in env.get("CAREER_HUNTER_GATED", "").split(",") if n.strip()}
-    return tool in GATED_TOOLS or tool in extra or (tool.startswith("mcp__") and bool(
-        OUTBOUND_NAME.search(tool) or OUTBOUND_LEAD.match(tool.rsplit("__", 1)[-1])))
+    return tool in GATED_TOOLS or tool in extra or (tool.startswith("mcp__") and bool(OUTBOUND_NAME.search(tool)))
 
 
 def _is_browser_submit(tool: str) -> bool:
@@ -244,6 +246,10 @@ def _evaluate(raw: bytes, env, now):
                 tool, tool_input, None)
     if DRAFT_TOOL.fullmatch(tool):
         return (_decision("ask", "creating an email draft puts text in the owner's mailbox; the owner must confirm"),
+                tool, tool_input, None)
+    if (tool.startswith("mcp__") and not tool.startswith(OWNER_FACING_SERVERS)
+            and OUTBOUND_LEAD.match(tool.rsplit("__", 1)[-1])):
+        return (_decision("ask", "this tool can reply, post or publish to other people; the owner must confirm it"),
                 tool, tool_input, None)
     return None, tool, tool_input, None
 

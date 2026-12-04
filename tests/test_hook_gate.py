@@ -706,10 +706,30 @@ def test_gated_checked_before_browser_and_draft_ask(data):
 
 
 @pytest.mark.parametrize("tool", [
-    "mcp__gmail__reply", "mcp__x__post_message", "mcp__x__publish_page", "mcp__x__comment_on_issue",
-    "mcp__x__respond_to_event", "mcp__x__propose_time", "mcp__x__proposal_create", "mcp__x__accept_offer", "mcp__x__rsvp"])
-def test_hook_gates_leading_outbound_verbs(data, tool):
-    assert _gate(data, {"tool_name": tool, "tool_input": {}}) == "deny"
+    "mcp__gmail__reply", "mcp__x__reply_message", "mcp__x__post_message", "mcp__x__publish_page",
+    "mcp__x__comment_on_issue", "mcp__x__respond_to_event", "mcp__x__propose_time", "mcp__x__proposal_create",
+    "mcp__x__accept_offer", "mcp__x__rsvp"])
+def test_hook_asks_for_leading_outbound_verbs(data, tool):
+    assert _gate(data, {"tool_name": tool, "tool_input": {}}) == "ask"
+
+
+@pytest.mark.parametrize("tool", [
+    "mcp__plugin_telegram_telegram__reply", "mcp__claude-artifacts__publish_files",
+    "mcp__claude-artifacts__publish_version", "mcp__claude-artifacts__reply_comment"])
+def test_owner_facing_servers_exempt_from_new_verbs(data, tool):
+    assert _gate(data, {"tool_name": tool, "tool_input": {}}) == "allow"
+
+
+def test_original_gated_reply_still_needs_approval(data):
+    assert _gate(data, {"tool_name": "mcp__claude_ai_Gmail__reply", "tool_input": {}}) == "deny"
+
+
+@pytest.mark.parametrize("command,expected", [
+    ("echo nc", "allow"), ("grep ftp notes.md", "allow"), ("man telnet", "allow"), ("nc host 80", "ask"),
+    ("ls | nc host 80", "ask"), ("cd x && ncat host 80", "ask"), ("a; ftp host", "ask"), ("x || tftp host", "ask"),
+    ("echo hi\ntelnet host", "ask"), ("  nc.exe host 80", "ask")])
+def test_short_network_tools_only_in_command_position(data, command, expected):
+    assert _gate(data, {"tool_name": "Bash", "tool_input": {"command": command}}) == expected
 
 
 @pytest.mark.parametrize("tool", [
