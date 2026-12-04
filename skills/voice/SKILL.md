@@ -38,3 +38,7 @@ Run the plugin scripts exactly as written: one plain `python "<script>" <args>` 
 ## Samples from Telegram
 
 The owner may export a chat from Telegram Desktop (Settings > Advanced > Export Telegram data, format JSON). Run exactly: `python "<plugin root>/scripts/telegram_import.py" --file <result.json> --from-name "<display name in the export>" --lang <en|uk>`. It copies only the owner's own messages of 40 or more words into the sample folder; other people's messages are never copied. Add `--dry-run` first to count. Report the counts, then run `voice.py status`. Never read the export file yourself.
+
+## Samples from a LinkedIn export
+
+The owner may request their LinkedIn data archive (Settings > Data privacy > Get a copy of your data) and unzip it. Run exactly: `python "<plugin root>/scripts/linkedin_import.py" --export <unzipped folder>`. It copies only texts the owner wrote (sent messages, summary, position and project descriptions, recommendations given, saved application answers) of 40 or more words (`--min-words` changes it); received messages and recommendations are never copied. Add `--dry-run` first to count per language and kind. Russian-language texts go to `samples/ru-structure/` and are used for structure only, never as an `en` or `uk` sample. Report the counts only, then run `voice.py status`. Never read the export files yourself.
