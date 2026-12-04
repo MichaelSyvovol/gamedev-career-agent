@@ -1,8 +1,28 @@
 # Career Hunter
 
-A Claude Code plugin that finds, filters and scores game-development job opportunities from sources the owner supplies. It never applies, sends or submits anything: the pipeline stops at drafts and the owner decides.
+![Career Hunter banner](assets/github-social-preview.jpg)
 
-<img width="1774" height="887" alt="ChatGPT Image Dec 3, 2026, 04_55_16 AM" src="https://github.com/user-attachments/assets/2ad4a091-4836-4d39-90c2-e9df60866440" />
+[Interactive user guide](https://claude.ai/artifact/VH5WrrHQgT9bLyjMAS56QU)
+
+An open-source Claude Code plugin that hunts game-industry jobs for you: it finds and scores postings, researches the companies, and drafts tailored application documents. It never applies, sends or submits anything: nothing leaves your machine until you run `scripts/approve.py` yourself.
+
+## What it does
+
+- Discovers postings from sources you supply (pasted text, or your own Djinni connector), filters and dedupes them, and ranks them with a scored digest.
+- Researches companies: legitimacy check and salary benchmarks per market.
+- Drafts a tailored CV variant, cover letter and recruiter email from your CV facts only, each sentence backed by a verbatim source quote. Drafts follow the posting language (Ukrainian or English) and your voice profile.
+- Tracks every vacancy from discovered to offer; you move the later stages yourself.
+- Keeps an owner approval gate: a PreToolUse hook blocks outbound actions until you approve them.
+- Python standard library only at run time; 381 tests.
+
+## Quick start
+
+```
+claude plugin marketplace add <path or owner/repo>
+claude plugin install career-hunter@career-hunter-local
+```
+
+Then ask Claude Code to set up Career Hunter: the setup skill checks Python, creates your data folder and builds your profile. Skills: `setup`, `discover`, `evaluate`, `research`, `tailor`, `voice`, `tracker`. See Requirements and Install below for details.
 
 ## Status: M1
 
