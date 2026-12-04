@@ -104,3 +104,8 @@ def test_validate_watchlist_and_communities(tmp_path):
                 {"community_sources": {"discord": []}}, {"community_sources": {"telegram": "@abcde"}}):
         cp, d2 = setup(tmp_path, {**ANSWERS, **bad}, "--confirm")
         assert cp.returncode == 1, bad
+
+
+def test_community_links_are_stored_stripped(tmp_path):
+    cp, data = setup(tmp_path, {**ANSWERS, "community_sources": {"telegram": ["  @gamedevjobs "]}}, "--confirm")
+    assert json.loads((data / "profile.json").read_text(encoding="utf-8"))["community_sources"]["telegram"] == ["@gamedevjobs"]

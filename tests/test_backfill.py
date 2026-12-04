@@ -30,3 +30,13 @@ def test_backfill_stores_all_runs_once(tmp_path):
     assert links["a1"]["digest"].endswith("digest.md") and links["b1"]["digest"] is None and links["a2"]["run"] == "2026-12-04"
     cp = run(runs)
     assert "stored 0, duplicates skipped 5" in cp.stdout
+
+
+def test_backfill_links_postings_already_stored(tmp_path):
+    runs = tmp_path / "runs"
+    (runs / "r1").mkdir(parents=True)
+    (runs / "r1" / "postings.json").write_text(json.dumps([post("z1")]), encoding="utf-8")
+    run(runs)
+    (tmp_path / "backfill-links.json").unlink()
+    run(runs)
+    assert json.loads((tmp_path / "backfill-links.json").read_text(encoding="utf-8"))["z1"]["run"] == "r1"

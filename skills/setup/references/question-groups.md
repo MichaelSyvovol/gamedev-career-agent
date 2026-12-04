@@ -64,7 +64,8 @@ Say that this list is a minimum and that unlisted write tools are unprotected un
 ## 12. Watched companies (optional)
 - What it does: the discover skill reads the public job APIs of these companies every run, and their postings rank higher (never a higher score).
 - Ask: company names or careers URLs (free text list, https URLs only). Maps to `watchlist` (list of `{name, url?}`). After confirm, run `python "${CLAUDE_PLUGIN_ROOT}/scripts/watchlist.py" add --name <name> [--url <url>]` once per entry; a company with no supported ATS is kept unresolved and needs a browser consent (group 14).
-- Preset: the 50 GameDev studios block, on (Recommended) / off: `watchlist.py` preset toggle (see `watchlist.py --help`).
+
+- Preset: the 50 GameDev studios block, on (Recommended) or off: `python "${CLAUDE_PLUGIN_ROOT}/scripts/watchlist.py" preset-on` or `preset-off`; `list` shows the result.
 - Example: "Frogwares, https://www.example-studio.com/careers". Skip: no owner entries; the preset block stays on.
 
 ## 13. Telegram channels and Facebook groups (optional)
@@ -74,10 +75,10 @@ Say that this list is a minimum and that unlisted write tools are unprotected un
 - Invalid links are rejected by `setup_profile.py`; show its message and ask again. Skip: both lists empty.
 
 ## 14. Site consents (optional)
-- What it does: page reads in a browser need the owner's consent per site. Options per site: always / once / no. Recommended: "once" for sites the owner just wants to try, "always" only for sites they use daily, "no" is the default and changes nothing.
-- The agent never writes `browse-optin.json`. For each "always" or "once" it prints the exact command and asks the owner to run it themselves with the `!` prefix (or the copy command on the board's "Sources & consents" tab):
-  `python scripts/browse_budget.py optin --site <host> --scope always --yes` (or `--scope once`). The GameDev preset in one go: `python scripts/browse_budget.py optin --preset gamedev --scope once --yes`.
-- Say that the command needs a terminal and that the agent cannot run it. Skip: no commands printed.
+- What it does: page reads in a browser need the owner's consent per site. Options per site: always / once / no. "Always" lasts until the owner removes it. "Once" is allowed for 24 hours, then the agent asks again. "No" changes nothing. Recommended: "once" for sites the owner wants to try, "always" only for sites they use daily, "no" is the default.
+- The agent never writes `browse-optin.json`. For each "always" or "once" it prints the exact command with the absolute path of the script (the resolved plugin root at print time) and asks the owner to run it themselves with the `!` prefix in Claude Code, or in any terminal, or to use the copy command on the board's "Sources & consents" tab:
+  `! python "<plugin root>/scripts/browse_budget.py" optin --site <host> --scope always --yes` (or `--scope once`). The GameDev preset in one go: `! python "<plugin root>/scripts/browse_budget.py" optin --preset gamedev --scope once --yes`.
+- Skip: no commands printed.
 
 ## 15. LinkedIn export (optional)
 - What it does: turns the owner's own LinkedIn texts into voice samples. Only texts the owner wrote are read (posts, articles, comments, profile text); messages, contacts and connection data are not.

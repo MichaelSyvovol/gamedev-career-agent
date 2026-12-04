@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -32,6 +33,7 @@ def backfill(runs: Path, root: Path) -> dict:
                 o = Opportunity.from_dict(d)
                 if store.load_posting(root, o.id) is not None:
                     res["duplicates"] += 1
+                    links.setdefault(o.id, {"run": f.parent.name, "digest": str(digest) if digest.is_file() else None})
                     continue
                 store.save(root, [o])
             except (ValueError, TypeError, AttributeError, OSError) as e:
@@ -39,7 +41,10 @@ def backfill(runs: Path, root: Path) -> dict:
                 continue
             links[o.id] = {"run": f.parent.name, "digest": str(digest) if digest.is_file() else None}
             res["stored"] += 1
-    links_path.write_text(json.dumps(links, ensure_ascii=False, indent=2), encoding="utf-8")
+    root.mkdir(parents=True, exist_ok=True)
+    tmp = links_path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(links, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, links_path)
     return res
 
 

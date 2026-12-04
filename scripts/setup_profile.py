@@ -114,6 +114,8 @@ def main(argv=None) -> int:
                "min_salary_usd_month": None, "excluded_companies": [], "critical_requirements": [],
                "skills": [], "target_roles": [], "cv_path": None,
                **{k: answers[k] for k in PROFILE_KEYS if k in answers}}
+    if "community_sources" in answers:
+        profile["community_sources"] = {k: [x.strip() for x in v] for k, v in answers["community_sources"].items()}
     prefs = {k: answers[k] for k in PREF_KEYS if k in answers}
     for k in PROFILE_KEYS + PREF_KEYS + SUMMARY_ONLY:
         v = profile.get(k) if k in profile else prefs.get(k, answers.get(k))
