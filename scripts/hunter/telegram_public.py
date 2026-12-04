@@ -9,21 +9,51 @@ from .plaintext import html_to_text
 
 _POST = re.compile(r'data-post="[^"/]+/(\d+)"')
 _TIME = re.compile(r'<time[^>]*\bdatetime="([^"]+)"')
-_TEXT = re.compile(r'<div class="tgme_widget_message_text[^"]*"[^>]*>(.*?)</div>', re.S)
+_TEXT = re.compile(r'<div class="[^"]*(?<![\w-])js-message_text(?![\w-])[^"]*"[^>]*>(.*?)</div>', re.S)
 
 _ROLE = re.compile(
-    r"developer|engineer|programmer|designer|artist|animator|producer|manager|\bqa\b|tester|analyst|"
-    r"розробник|програміст|дизайнер|художник|аніматор|продюсер|менеджер|інженер|тестувальник|"
+    r"developer|engineer|programmer|designer|artist|animator|producer|manager|\bqa\b|tester|analyst|\bdev\b|\blead\b|"
+    r"розробник|розробниц|програміст|дизайнер|геймдизайнер|художни[кц]|аніматор|продюсер|менеджер|інженер|тестувальник|тестувальниц|"
     r"разработчик|программист|дизайнер|художник|аниматор|продюсер|менеджер|инженер|тестировщик",
     re.I,
 )
 _CUE = re.compile(
     r"hiring|vacanc|we are looking|looking for|\bapply\b|open position|job opening|"
-    r"вакансі|шукаємо|шукає|запрошуємо|набираємо|"
-    r"вакансия|ищем|ищет|приглашаем|требуется|набираем",
+    r"вакансі|шукаємо|шукає|запрошуємо|набираємо|потрібен|потрібна|потрібні|відкрита позиція|відкритий набір|"
+    r"вакансия|ищем|ищет|приглашаем|требуется|набираем|нужен|нужна|нужны",
     re.I,
 )
-_JOB_URL = re.compile(r"/(jobs?|careers?|vacanc\w*|positions?|apply|openings?)\b|greenhouse\.io|lever\.co|workable\.com|ashbyhq\.com|djinni\.co|work\.ua|jobs\.dou\.ua", re.I)
+_SEEKER = re.compile(
+    r"looking for (a )?(job|work)|шукаю (роботу|вакансію)|ищу (работу|вакансию)|#резюме|#шукаюроботу|#ищуработу|(?m:^\W*резюме\s*:)",
+    re.I,
+)
+_JOB_HOST = ("lever.co", "greenhouse.io", "workable.com", "ashbyhq.com", "djinni.co", "work.ua", "jobs.dou.ua")
+_JOB_PATH = re.compile(r"/(jobs?|careers?|vacanc\w*|positions?|apply|openings?)\b", re.I)
+_TG_HOSTS = {"t.me", "telegram.me", "telegram.dog"}
+_UK = re.compile("[іїєґІЇЄҐ]")
+_RU = re.compile("[ыэъёЫЭЪЁ]")
+
+
+def _host(u: str) -> str:
+    return (urlparse(u).hostname or "").lower().removeprefix("www.")
+
+
+def _is_job_link(u: str) -> bool:
+    h = _host(u)
+    return h not in _TG_HOSTS and (any(h == d or h.endswith("." + d) for d in _JOB_HOST) or bool(_JOB_PATH.search(urlparse(u).path)))
+
+
+def _language(text: str) -> str:
+    if _UK.search(text):
+        return "uk"
+    return "ru" if _RU.search(text) else "en"
+
+
+def _title(text: str) -> str:
+    for line in text.split("\n"):
+        if any(c.isalnum() for c in re.sub(r"#\S+", "", line)):
+            return line.strip()[:120]
+    return text[:120]
 
 
 class _Links(HTMLParser):
@@ -43,6 +73,7 @@ def parse_channel_html(html: str) -> list[dict]:
     posts = []
     for i, m in enumerate(marks):
         chunk = html[m.end(): marks[i + 1].start() if i + 1 < len(marks) else len(html)]
+        # js-message_text only: the quoted parent of a reply is js-message_reply_text
         t = _TEXT.search(chunk)
         body = t.group(1) if t else ""
         lp = _Links()
@@ -53,25 +84,29 @@ def parse_channel_html(html: str) -> list[dict]:
 
 
 def _is_job(post: dict) -> bool:
-    if any(_JOB_URL.search(u) and urlparse(u).hostname != "t.me" for u in post["links"]):
-        return True
-    return bool(_ROLE.search(post["text"]) and _CUE.search(post["text"]))
+    text = post["text"]
+    if _SEEKER.search(text) or not _ROLE.search(text):
+        return False
+    return any(_is_job_link(u) for u in post["links"]) or bool(_CUE.search(text))
 
 
-def posts_to_opportunities(channel: str, posts: list[dict]) -> list[Opportunity]:
+def posts_to_opportunities(channel: str, posts: list[dict], kind: str = "channel") -> list[Opportunity]:
+    """kind is "channel" (public preview) or "group" (owner export); it only changes the placeholder company."""
     out = []
     for p in posts:
         if not _is_job(p):
             continue
-        ext = [u for u in p["links"] if urlparse(u).hostname != "t.me"]
-        job = next((u for u in ext if _JOB_URL.search(u)), ext[0] if ext else None)
+        ext = [u for u in p["links"] if _host(u) not in _TG_HOSTS]
+        job = next((u for u in ext if _is_job_link(u)), ext[0] if ext else None)
         text = p["text"]
+        placeholder = f"Unknown (telegram:{channel})" if kind == "channel" else f"Unknown (group:{channel})"
         out.append(Opportunity(
             id=f"telegram-{channel}-{p['post_id']}",
-            title=text.split("\n", 1)[0][:120],
-            company="",
+            title=_title(text),
+            company=placeholder,
             source_url=job or f"https://t.me/{channel}/{p['post_id']}",
             published=p["date"],
+            language=_language(text),
             text=text,
             sources=[f"telegram:{channel}"],
         ))

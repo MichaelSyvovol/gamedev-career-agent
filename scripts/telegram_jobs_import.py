@@ -1,5 +1,6 @@
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -8,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hunter.telegram_public import parse_channel_html, posts_to_opportunities  # noqa: E402
 from telegram_import import _message_lists, flat  # noqa: E402
 
-_URL = __import__("re").compile(r"https?://[^\s)>\]]+")
+_URL = re.compile(r"https?://[^\s)>\]]+")
 
 
 def export_posts(doc) -> list[dict]:
@@ -20,8 +21,8 @@ def export_posts(doc) -> list[dict]:
             raw = m.get("text")
             links = [str(e.get("href") or e.get("text")) for e in raw if isinstance(e, dict) and e.get("type") in ("link", "text_link")] if isinstance(raw, list) else []
             text = flat(raw).strip()
-            links += _URL.findall(text)
-            posts.append({"post_id": str(m.get("id")), "date": m.get("date"), "text": text, "links": list(dict.fromkeys(l for l in links if l.startswith("http")))})
+            links += [u.rstrip(".,;:!?)\"'") for u in _URL.findall(text)]
+            posts.append({"post_id": str(m.get("id")), "date": m.get("date"), "text": text, "links": list(dict.fromkeys(l for l in links if l.startswith(("http://", "https://"))))})
     return posts
 
 
@@ -42,7 +43,7 @@ def main(argv=None) -> int:
     except (OSError, ValueError) as e:
         print(f"refused: {src}: {e}", file=sys.stderr)
         return 1
-    opps = [o.to_dict() for o in posts_to_opportunities(a.group, posts)]
+    opps = [o.to_dict() for o in posts_to_opportunities(a.group, posts, kind="group" if a.export else "channel")]
     data = json.dumps(opps, ensure_ascii=False, indent=2)
     if a.out:
         a.out.parent.mkdir(parents=True, exist_ok=True)
