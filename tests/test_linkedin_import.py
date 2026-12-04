@@ -51,3 +51,17 @@ def test_no_overwrite_and_ru_structure(tmp_path):
     n = len(list(d.iterdir()))
     run(tmp_path)
     assert len(list(d.iterdir())) > n  # a second run appends, never overwrites
+
+
+def test_inbox_row_with_owner_name_excluded():
+    assert not [t for t in owner_texts(FX) if t["text"].startswith("Imposter")]
+
+
+def test_template_copies_deduped():
+    assert len([t for t in owner_texts(FX) if "apply for the QA position" in t["text"]]) == 1
+
+
+def test_application_answers_scrubbed():
+    ans = " ".join(t["text"] for t in owner_texts(FX) if t["kind"] == "application-answer")
+    assert "like the studio tools" in ans
+    assert "@" not in ans and "http" not in ans and "123 4567" not in ans

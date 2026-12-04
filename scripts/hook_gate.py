@@ -59,7 +59,7 @@ SHELL_MUTATION = re.compile(
     r">|\b(rm|del|mv|move|cp|copy|tee|ni|si|sc|ln|chmod|patch|truncate|rename|install)\b|sed\s+-i|set-content|"
     r"add-content|out-file|remove-item|new-item|move-item|copy-item|rename-item|open\(|write|python[0-9.]*\s+-c|"
     r"git\s+(checkout|apply|restore)", re.IGNORECASE)
-OWN_SCRIPTS = ("pipeline", "tracker", "queries", "plaintext", "setup_profile", "doctor", "factcheck", "render", "voice", "research", "telegram_import", "pdf", "browse_budget", "store", "board", "accounts", "telegram_jobs_import")
+OWN_SCRIPTS = ("pipeline", "tracker", "queries", "plaintext", "setup_profile", "doctor", "factcheck", "render", "voice", "research", "telegram_import", "pdf", "browse_budget", "store", "board", "accounts", "telegram_jobs_import", "linkedin_import")
 UNSAFE_ARG_CHARS = re.compile(r"[;&|`$()<>%^\r\n]")
 
 

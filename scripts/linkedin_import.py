@@ -49,7 +49,7 @@ def owner_texts(export_dir) -> list[dict]:
 
     if me:
         for r in rows(d / "messages.csv"):
-            if _norm(r.get("FROM", "")) == me:
+            if _norm(r.get("FROM", "")) == me and r.get("FOLDER", "SENT").strip().casefold() == "sent":
                 c = r.get("CONTENT", "")
                 add(c, "job-message" if JOB_WORDS.search(f"{r.get('SUBJECT', '')} {r.get('CONVERSATION TITLE', '')} {c}") else "message", r.get("DATE"))
     for r in rows(d / "Profile.csv"):
@@ -65,6 +65,29 @@ def owner_texts(export_dir) -> list[dict]:
     for p in (d / "Jobs" / "Job Applicant Saved Answers.csv", d / "Job Applicant Saved Screening Question Responses.csv"):
         for r in rows(p):
             add(r.get("Answer"), "application-answer")
+    for r in rows(d / "Jobs" / "Job Applications.csv"):
+        for part in (r.get("Question And Answers") or "").split(" | "):
+            add(_scrub(part.partition(":")[2]), "application-answer", r.get("Application Date"))
+    return _dedupe(out)
+
+
+def _scrub(t: str) -> str:
+    return re.sub(r"[\w.+-]+@[\w-]+\.[\w.-]+|https?://\S+|www\.\S+|\+?\d[\d\s().-]{7,}\d", "", t)
+
+
+def _key(t: str) -> str:
+    s = t.strip()
+    body = s.split(chr(10), 1)[1] if chr(10) in s else s.split(" ", 1)[-1]
+    return " ".join(re.sub(r"\d", "", body).casefold().split())
+
+
+def _dedupe(items: list[dict]) -> list[dict]:
+    seen, out = set(), []
+    for i in items:
+        k = _key(i["text"])
+        if k not in seen:
+            seen.add(k)
+            out.append(i)
     return out
 
 
