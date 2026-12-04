@@ -31,7 +31,7 @@ _JOB_HOST = ("lever.co", "greenhouse.io", "workable.com", "ashbyhq.com", "djinni
 _JOB_PATH = re.compile(r"/(jobs?|careers?|vacanc\w*|positions?|apply|openings?)\b", re.I)
 _TG_HOSTS = {"t.me", "telegram.me", "telegram.dog"}
 _UK = re.compile("[іїєґІЇЄҐ]")
-_RU = re.compile("[ыэъёЫЭЪЁ]")
+_RU = re.compile("[Ѐ-ӿ]")
 
 
 def _host(u: str) -> str:

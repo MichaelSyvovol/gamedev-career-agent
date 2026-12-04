@@ -88,7 +88,7 @@ def test_cues_and_roles():
 
 def test_telegram_hosts_not_source_url_and_language_title():
     posts = [{"post_id": "5", "date": None, "text": "#jobs\n\U0001f525\nШукаємо Game Designer", "links": ["https://www.t.me/x/1", "https://telegram.me/y"]},
-             {"post_id": "6", "date": None, "text": "Ищем Unity developer, это срочно", "links": []},
+             {"post_id": "6", "date": None, "text": "Ищем Unity developer", "links": []},
              {"post_id": "7", "date": None, "text": "Hiring a QA engineer", "links": []}]
     a, b, c = posts_to_opportunities("ch", posts)
     assert a.source_url == "https://t.me/ch/5" and a.language == "uk" and a.title == "Шукаємо Game Designer"
