@@ -9,29 +9,54 @@ from urllib.parse import urlsplit
 
 _SECRET_KEY = re.compile(r"pass|token|secret|otp|code|api[_-]?key|pwd|credential|cookie|session", re.I)
 _TOKENISH = re.compile(r"[A-Za-z0-9_-]{20,}")
-_CODE = re.compile(r"\d{4,8}")
 
 
 def _file(root: Path) -> Path:
     return Path(root) / "accounts.json"
 
 
+ALLOWED = ("Outscal", "GameDev DOU", "InGameJob", "Hitmarker", "Sorcery", "Grackle HQ", "Work With Indies")
+_PRESET = Path(__file__).resolve().parents[2] / "presets" / "gamedev" / "sources.json"
+
+
+def _slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", name.strip().lower()).strip("-")
+
+
+def _hosts() -> dict[str, str | None]:
+    # slug -> host from the preset; None when the preset has no URL (Work With Indies)
+    out = {_slug(n): None for n in ALLOWED}
+    try:
+        for g in json.loads(_PRESET.read_text(encoding="utf-8")).get("sources", []):
+            for e in g.get("entries", []):
+                if _slug(e.get("name", "")) in out and e.get("url"):
+                    out[_slug(e["name"])] = urlsplit(e["url"]).hostname
+    except (OSError, ValueError):
+        pass
+    return out
+
+
 def _site(site: str) -> str:
-    if not isinstance(site, str):
-        raise ValueError("site must be a string")
-    s = re.sub(r"[^a-z0-9]+", "-", site.strip().lower()).strip("-")
-    if not s or len(s) > 40 or _CODE.fullmatch(s) or _TOKENISH.fullmatch(s):
-        raise ValueError(f"invalid site {site!r}")
+    s = _slug(site) if isinstance(site, str) else ""
+    if s not in _hosts():
+        raise ValueError(f"invalid site {site!r}: allowed sites are {', '.join(ALLOWED)}")
     return s
 
 
-def _url(url: str | None) -> str | None:
+def _url(site: str, url: str | None) -> str | None:
     if url is None:
         return None
     u = urlsplit(url) if isinstance(url, str) else None
-    if (not u or u.scheme != "https" or not u.hostname or u.username or u.password or u.query or u.fragment
-            or len(url) > 300 or any(_TOKENISH.fullmatch(p) or _CODE.fullmatch(p) for p in u.path.split("/"))):
-        raise ValueError("profile_url must be a plain https URL with no credentials, query, fragment or token-like part")
+    if not u or u.scheme != "https" or not u.hostname or u.username or u.password or u.query or u.fragment or len(url) > 300:
+        raise ValueError("profile_url must be a plain https URL with no credentials, query or fragment")
+    host, want = u.hostname.lower(), _hosts()[site]
+    if want is None:  # no known host: the host must at least name the site
+        ok = "workwithindies" in host.replace("-", "")
+    else:
+        base = ".".join(want.split(".")[-2:])
+        ok = host == base or host.endswith("." + base)
+    if not ok or (want and _TOKENISH.fullmatch(host.split(".")[0]) and host != want):
+        raise ValueError(f"profile_url host {host!r} does not belong to {site}")
     return url
 
 
@@ -49,8 +74,9 @@ def record(root: Path, site: str, registered: bool, profile_filled: bool, profil
         raise ValueError(f"refused: accounts.json stores no fields besides the fixed five, got {bad}")
     if not isinstance(registered, bool) or not isinstance(profile_filled, bool):
         raise ValueError("registered and profile_filled must be true or false")
-    row = {"site": _site(site), "registered": registered, "profile_filled": profile_filled,
-           "date": datetime.now(timezone.utc).date().isoformat(), "profile_url": _url(profile_url)}
+    site = _site(site)
+    row = {"site": site, "registered": registered, "profile_filled": profile_filled,
+           "date": datetime.now(timezone.utc).date().isoformat(), "profile_url": _url(site, profile_url)}
     rows = [r for r in load(root) if r.get("site") != row["site"]] + [row]
     rows.sort(key=lambda r: r["site"])
     Path(root).mkdir(parents=True, exist_ok=True)

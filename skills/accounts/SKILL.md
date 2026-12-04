@@ -10,7 +10,7 @@ Prepares accounts on the job sites where one adds value. The agent does the typi
 ## Rules
 
 1. Per-site explicit yes from the owner in chat before any sign-up page is opened. One yes covers one site. Ask for the next site separately.
-2. Candidate sites are the entries of `presets/gamedev/sources.json` with `login_value: true` (an entry without a URL: ask the owner for it). Never LinkedIn, Glassdoor, Indeed or Facebook.
+2. Allowed sites, and only these: Outscal, GameDev DOU, InGameJob, Hitmarker, Sorcery, Grackle HQ, Work With Indies (no URL in the preset: ask the owner for it). Not Djinni (the owner already has an account; it is read through the MCP connector). Never LinkedIn, Glassdoor, Indeed or Facebook. `accounts.py record` rejects any other site.
 3. The agent fills only non-sensitive sign-up fields: name, the email shown on the CV, location, role. It STOPS before the password, the email/SMS code, the CAPTCHA, accepting terms and pressing Create/Sign up. The owner does those.
 4. Never type a password, never solve a CAPTCHA, never accept terms or cookie banners beyond declining non-essential.
 5. Profile fill: build the full change list from `profile.json` and the CV, show it, save only after the owner's yes. CV upload stays gated by the hook gate; do not weaken or bypass it.

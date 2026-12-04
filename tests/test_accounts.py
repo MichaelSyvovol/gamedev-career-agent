@@ -32,11 +32,12 @@ def test_rejects_secret_fields(tmp_path):
     for key in ("password", "passwd", "token", "client_secret", "otp", "code", "api_key", "apiKey"):
         with pytest.raises(ValueError):
             accounts.record(tmp_path, "outscal", True, False, None, **{key: "x"})
-    for url in ("https://x.test/u?token=abc", "https://x.test/u/a1B2c3D4e5F6g7H8i9J0k1L2", "http://x.test/u",
-                "https://user:pw@x.test/u", "123456", "javascript:alert(1)"):
+    for url in ("https://hitmarker.net/u?token=abc", "http://hitmarker.net/u", "https://user:pw@hitmarker.net/u",
+                "123456", "javascript:alert(1)", "https://evil.test/u", "https://hitmarker.net.evil.test/u",
+                "https://a1B2c3D4e5F6g7H8i9J0k1L2.evil.test/u", "https://nothitmarker.net/u"):
         with pytest.raises(ValueError):
-            accounts.record(tmp_path, "outscal", True, False, url)
-    for site in ("482913", "", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4"):
+            accounts.record(tmp_path, "hitmarker", True, False, url)
+    for site in ("482913", "", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4", "djinni", "linkedin", "hunter2"):
         with pytest.raises(ValueError):
             accounts.record(tmp_path, site, True, False, None)
     with pytest.raises(ValueError):
@@ -53,3 +54,31 @@ def test_cli(tmp_path):
     r = subprocess.run([sys.executable, str(SCRIPTS / "accounts.py"), "--root", str(tmp_path), "record", "--site", "hitmarker",
                         "--profile-url", "https://x.test/?code=1"], capture_output=True, text=True)
     assert r.returncode == 1
+
+
+def test_profile_url_positive(tmp_path):
+    for site, url in (("hitmarker", "https://hitmarker.net/p/1234567"),
+                      ("hitmarker", "https://hitmarker.net/u/mike-senior-game-designer"),
+                      ("hitmarker", "https://www.hitmarker.net/u/mike"),
+                      ("gamedev-dou", "https://gamedev.dou.ua/u/mike")):
+        accounts.record(tmp_path, site, True, True, url)
+    assert len(accounts.load(tmp_path)) == 2
+
+
+def test_allow_list(tmp_path):
+    for name in accounts.ALLOWED:
+        accounts.record(tmp_path, name, True, False, None)
+    assert len(accounts.load(tmp_path)) == 7
+    accounts.record(tmp_path, "work-with-indies", True, True, "https://www.workwithindies.com/u/mike")
+
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def test_safety_phrases_in_agent_and_skill():
+    for f in ("agents/account-assistant.md", "skills/accounts/SKILL.md"):
+        t = (ROOT / f).read_text(encoding="utf-8").lower()
+        for phrase in ("password", "captcha", "terms", "create", "stops before" if "skills" in f else "stop before",
+                       "one yes covers one site" if "skills" in f else "one site only", "linkedin", "untrusted"):
+            assert phrase in t, (f, phrase)
+    assert "disallowedTools:" in (ROOT / "agents/account-assistant.md").read_text(encoding="utf-8")
