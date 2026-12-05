@@ -266,6 +266,21 @@ def test_factcheck_template_mode_accepts_template_quotes(tmp_path):
     assert r.returncode == 1 and "no source quote" in r.stdout  # a changed bullet still needs a quote
 
 
+def test_factcheck_refuses_quote_straddling_cv_and_template(tmp_path):
+    other = tmp_path / "private" / "cv.md"
+    other.parent.mkdir()
+    other.write_text("Level designer since 2017.\n", encoding="utf-8")
+    data = template(tmp_path / "data", tmp_path, cv_path=other)
+    cv = plan()
+    cv["sections"][0]["items"][1] = item("0.0.0", "Level designer since 2017", "since 2017. Alex Example")
+    put(data / "jobs" / "j1" / "cv.json", cv)
+    assert (data / "cv-template" / "template.txt").read_text(encoding="utf-8").startswith("Alex Example")
+    r = script("factcheck.py", data, "--id", "j1")
+    assert r.returncode == 1 and "not verbatim" in r.stdout
+    cv["sections"][0]["items"][1]["source"] = "since 2017"  # wholly inside cv_path
+    checked(data, cv)
+
+
 def test_factcheck_and_render_unchanged_empty_bullet(tmp_path):
     body = [fx.heading("Experience"), fx.bullet("Designed ten arena levels"), fx.bullet("")]
     data = template(tmp_path / "data", tmp_path, body)

@@ -63,13 +63,18 @@ def numbers(s: str) -> set[str]:
     return out
 
 
-def _check_quote(place: str, text, source, source_text: str, label: str) -> list[Problem]:
+def _texts(source_text: str | tuple[str, ...]) -> tuple[str, ...]:
+    return (source_text,) if isinstance(source_text, str) else tuple(source_text)
+
+
+def _check_quote(place: str, text, source, source_text: str | tuple[str, ...], label: str) -> list[Problem]:
+    """source_text: one text, or several (template mode); a quote must lie wholly inside one of them."""
     if not isinstance(text, str) or not text.strip():
         return [Problem(place, "empty or missing text", "write the text or remove the entry")]
     if not isinstance(source, str) or not source.strip():
         return [Problem(place, f"no source quote for: {text[:60]}", f"add a verbatim quote from the {label}")]
     out = []
-    if norm(source) not in norm(source_text):
+    if not any(norm(source) in norm(t) for t in _texts(source_text)):
         out.append(Problem(place, f"source quote is not verbatim in the {label}: {source[:60]}",
                            f"copy the quote exactly from the {label}"))
     extra = numbers(text) - numbers(source)
@@ -79,7 +84,7 @@ def _check_quote(place: str, text, source, source_text: str, label: str) -> list
     return out
 
 
-def check_cv(doc: dict, cv_text: str, bullets: dict[str, str] | None = None) -> list[Problem]:
+def check_cv(doc: dict, cv_text: str | tuple[str, ...], bullets: dict[str, str] | None = None) -> list[Problem]:
     """bullets (template mode): bullet id -> template text; an item that keeps its bullet's text needs no quote."""
     if not isinstance(doc, dict) or not isinstance(doc.get("sections"), list) or not doc["sections"]:
         return [Problem("cv", "expected an object with a non-empty 'sections' list", "follow the cv.json schema")]
@@ -103,7 +108,7 @@ def check_cv(doc: dict, cv_text: str, bullets: dict[str, str] | None = None) -> 
     return out
 
 
-def check_message(doc: dict, cv_text: str, posting_text: str) -> list[Problem]:
+def check_message(doc: dict, cv_text: str | tuple[str, ...], posting_text: str) -> list[Problem]:
     if not isinstance(doc, dict) or not isinstance(doc.get("sentences"), list) or not doc["sentences"]:
         return [Problem("message", "expected an object with a non-empty 'sentences' list", "follow the letter.json schema")]
     out = []
@@ -112,7 +117,7 @@ def check_message(doc: dict, cv_text: str, posting_text: str) -> list[Problem]:
         if not isinstance(subject, str):
             out.append(Problem("subject", "subject must be a string or null", "fix the subject"))
         else:
-            extra = numbers(subject) - numbers(cv_text) - numbers(posting_text)
+            extra = numbers(subject) - set().union(*map(numbers, _texts(cv_text))) - numbers(posting_text)
             if extra:
                 out.append(Problem("subject", f"number not in the CV or posting: {', '.join(sorted(extra))}",
                                    "use only numbers from the CV or posting"))

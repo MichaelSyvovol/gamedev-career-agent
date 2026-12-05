@@ -20,7 +20,7 @@ def _read(path: Path):
         return None, Problem(path.name, f"cannot read {path.name}: {e}", "write valid JSON")
 
 
-def _message(name: str, doc, cv_text: str, posting: dict) -> list[Problem]:
+def _message(name: str, doc, cv_text: str | tuple[str, ...], posting: dict) -> list[Problem]:
     out = check_message(doc, cv_text, posting["text"])
     if not isinstance(doc, dict):
         return out
@@ -50,7 +50,7 @@ def main(argv=None) -> int:
         cv_text, bullets = load_cv_text(load_profile(root)), None
         tpl = root / "cv-template"
         if (tpl / "template.docx").exists():  # template mode: the template's own text is CV text too
-            cv_text += "\n" + (tpl / "template.txt").read_text(encoding="utf-8-sig")
+            cv_text = (cv_text, (tpl / "template.txt").read_text(encoding="utf-8-sig"))  # quotes checked per text
             meta = json.loads((tpl / "template.json").read_text(encoding="utf-8"))
             bullets = {b["id"]: b["text"] for s in meta["sections"] for blk in s["blocks"] for b in blk}
         if not folder.is_dir():
