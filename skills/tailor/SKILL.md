@@ -49,4 +49,5 @@ Run the plugin scripts exactly as written: one plain `python "<script>" <args>` 
 - The script proves quotes are verbatim and numbers match; the auditor checks meaning. Neither proves the CV itself is current. The owner reads every draft before approving anything.
 - Tailoring selects and reorders CV facts; it does not add skills, titles, scope or numbers.
 - Template mode keeps the owner's layout: only bullet order inside a block and the text of `editable` bullets change. The page count is checked only when Word or LibreOffice is installed.
+- The board approval covers `cv.docx` and `cv.pdf`: a render or PDF after the owner approved makes that approval stale.
 - Quality rules: `references/quality-rules.md` (partial). Schemas: `references/draft-schema.md`.

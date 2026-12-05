@@ -14,12 +14,13 @@ from .models import Opportunity
 from .urls import public_https
 
 DRAFT_FILES = ("cv.md", "cover-letter.txt", "email.txt")
+BOUND_FILES = ("cv.docx", "cv.pdf")  # attachments the approval also covers
 _APPLIED = ("applied", "replied", "interview", "offer")
 READY_KEYS = ("cv", "docx", "pdf", "cover_letter", "email", "factcheck")
 COLUMNS = (*tracker._CHAIN, "rejected", "closed", "filtered-out")
 
 
-def readiness(job_dir: Path) -> dict[str, bool]:
+def readiness(job_dir: Path, root: Path) -> dict[str, bool]:
     has = lambda n: (job_dir / n).is_file()  # noqa: E731
     try:
         check = json.loads((job_dir / "factcheck.json").read_text(encoding="utf-8"))
@@ -27,12 +28,11 @@ def readiness(job_dir: Path) -> dict[str, bool]:
     except (OSError, ValueError, KeyError, TypeError):
         clean = False
     pdf = has("cv.pdf")
-    # job folders are always <root>/jobs/<name>; template mode is the same test as pdf.py and render.py
-    if pdf and (job_dir.parent.parent / "cv-template" / "template.docx").exists():
-        # only pdf.py --docx makes a PDF in template mode, and only from the current cv.docx
-        try:
-            pdf = (job_dir / "cv.pdf").stat().st_mtime >= (job_dir / "cv.docx").stat().st_mtime
-        except OSError:  # no cv.docx, or pdf.py --docx removed cv.pdf meanwhile
+    if pdf and (Path(root) / "cv-template" / "template.docx").exists():  # template mode: same test as pdf.py
+        try:  # only pdf.py --docx writes the sidecar, naming the cv.docx it converted
+            side = json.loads((job_dir / "cv.pdf.json").read_text(encoding="utf-8"))
+            pdf = side["docx_sha256"] == hashlib.sha256((job_dir / "cv.docx").read_bytes()).hexdigest()
+        except (OSError, ValueError, KeyError, TypeError):
             pdf = False
     return {"cv": has("cv.md"), "docx": has("cv.docx"), "pdf": pdf, "cover_letter": has("cover-letter.txt"),
             "email": has("email.txt"), "factcheck": clean}
@@ -43,6 +43,10 @@ def draft_hash(job_dir: Path) -> str:
     for n in DRAFT_FILES:
         data = (job_dir / n).read_bytes()  # FileNotFoundError when a draft is missing
         h.update(n.encode() + b"\n" + str(len(data)).encode() + b"\n" + data)
+    for n in BOUND_FILES:  # only when present, so jobs without them keep their old hash
+        if (job_dir / n).is_file():
+            data = (job_dir / n).read_bytes()
+            h.update(n.encode() + b"\n" + str(len(data)).encode() + b"\n" + data)
     return h.hexdigest()
 
 
@@ -125,7 +129,7 @@ def salary_compare(posting: Opportunity | None, matrix: dict | None, fx: dict | 
 
 def card(row: dict, posting: Opportunity | None, job: Path | None, market: dict | None,
          known: float | None = None, cv_link: str | None = None,
-         compare: str = "unknown") -> dict:
+         compare: str = "unknown", root: Path | None = None) -> dict:
     source = row["sources"].split(";")[0] if row["sources"] else ""
     try:
         dh = draft_hash(job) if job else None
@@ -138,7 +142,7 @@ def card(row: dict, posting: Opportunity | None, job: Path | None, market: dict 
         "source": source,
         "score": row["score"], "band": row["band"], "known": known,
         "summary": _summary(posting.text) if posting else "", "state": row["state"],
-        "readiness": readiness(job) if job else dict.fromkeys(READY_KEYS, False),
+        "readiness": readiness(job, root) if job and root else dict.fromkeys(READY_KEYS, False),
         "applied": bool(posting and posting.applied) or row["state"] in _APPLIED,
         "star": bool(posting and posting.star and any(x.startswith("watchlist:") for x in posting.sources)),
         "market": market, "salary": _salary(posting), "salary_compare": compare,
@@ -162,7 +166,7 @@ def build_cards(root: Path) -> list[dict]:
         job = job_folder(root, r["id"])
         posting = store.load_posting(root, r["id"])
         out.append(card(r, posting, job if job.is_dir() else None, None,
-                        known.get(r["id"]), cv_link, salary_compare(posting, matrix, fx)))
+                        known.get(r["id"]), cv_link, salary_compare(posting, matrix, fx), root))
     return out
 
 

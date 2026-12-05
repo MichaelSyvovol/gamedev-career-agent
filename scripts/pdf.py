@@ -1,4 +1,6 @@
 import argparse
+import hashlib
+import json
 import os
 import shutil
 import subprocess
@@ -34,7 +36,9 @@ def find_browser(env=None) -> str | None:
 
 def docx_mode(root: Path, folder: Path) -> int:
     docx, template = folder / "cv.docx", root / "cv-template" / "template.docx"
-    (folder / "cv.pdf").unlink(missing_ok=True)  # readiness is has("cv.pdf"): a refusal must leave none
+    side = folder / "cv.pdf.json"  # {"docx_sha256"}: readiness counts cv.pdf only for the cv.docx named here
+    for f in (folder / "cv.pdf", side):  # a refusal must leave neither
+        f.unlink(missing_ok=True)
     for f in (docx, template):
         if not f.is_file():
             print(f"input error: missing {f.name}", file=sys.stderr)
@@ -52,6 +56,7 @@ def docx_mode(root: Path, folder: Path) -> int:
                     old.unlink()
         with tempfile.TemporaryDirectory() as tmp:
             tmp_pdf = Path(tmp, "cv.pdf")
+            docx_sha = hashlib.sha256(docx.read_bytes()).hexdigest()
             convert(docx, tmp_pdf, conv)
             want, got = tpl_pdf.read_bytes(), tmp_pdf.read_bytes()
             pw, pg = page_count(want), page_count(got)
@@ -69,6 +74,7 @@ def docx_mode(root: Path, folder: Path) -> int:
                 print(f"refused: fonts missing: {', '.join(missing)}", file=sys.stderr)
                 return 1
             shutil.move(str(tmp_pdf), folder / "cv.pdf")
+            side.write_text(json.dumps({"docx_sha256": docx_sha}), encoding="utf-8")
     except (RuntimeError, OSError, MemoryError, ValueError, zlib.error) as e:
         print(f"refused: conversion or PDF check failed: {e}", file=sys.stderr)
         return 1
@@ -91,7 +97,8 @@ def main() -> int:
     if a.docx:
         return docx_mode(root, folder)
     if (root / "cv-template" / "template.docx").exists():
-        (folder / "cv.pdf").unlink(missing_ok=True)
+        for f in ("cv.pdf", "cv.pdf.json"):
+            (folder / f).unlink(missing_ok=True)
         print("refused: template mode: use --docx", file=sys.stderr)
         return 1
     html = folder / "cv.html"

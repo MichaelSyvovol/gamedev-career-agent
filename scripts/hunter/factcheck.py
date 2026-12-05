@@ -79,7 +79,8 @@ def _check_quote(place: str, text, source, source_text: str, label: str) -> list
     return out
 
 
-def check_cv(doc: dict, cv_text: str) -> list[Problem]:
+def check_cv(doc: dict, cv_text: str, bullets: dict[str, str] | None = None) -> list[Problem]:
+    """bullets (template mode): bullet id -> template text; an item that keeps its bullet's text needs no quote."""
     if not isinstance(doc, dict) or not isinstance(doc.get("sections"), list) or not doc["sections"]:
         return [Problem("cv", "expected an object with a non-empty 'sections' list", "follow the cv.json schema")]
     out = []
@@ -94,6 +95,9 @@ def check_cv(doc: dict, cv_text: str) -> list[Problem]:
             place = f"{where}.items[{j}]"
             if not isinstance(item, dict):
                 out.append(Problem(place, "item must be an object with text and source", "follow the cv.json schema"))
+                continue
+            bid = item.get("bullet")
+            if bullets and isinstance(bid, str) and bid in bullets and item.get("text") == bullets[bid]:
                 continue
             out += _check_quote(place, item.get("text"), item.get("source"), cv_text, "CV")
     return out

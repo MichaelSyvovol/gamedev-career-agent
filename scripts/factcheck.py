@@ -47,7 +47,12 @@ def main(argv=None) -> int:
     root = a.data_dir or resolve_data_dir()
     try:
         folder = job_folder(root, a.id)
-        cv_text = load_cv_text(load_profile(root))
+        cv_text, bullets = load_cv_text(load_profile(root)), None
+        tpl = root / "cv-template"
+        if (tpl / "template.docx").exists():  # template mode: the template's own text is CV text too
+            cv_text += "\n" + (tpl / "template.txt").read_text(encoding="utf-8-sig")
+            meta = json.loads((tpl / "template.json").read_text(encoding="utf-8"))
+            bullets = {b["id"]: b["text"] for s in meta["sections"] for blk in s["blocks"] for b in blk}
         if not folder.is_dir():
             raise ValueError(f"no job folder {folder}")
         posting = json.loads((folder / "posting.json").read_text(encoding="utf-8-sig"))
@@ -63,7 +68,7 @@ def main(argv=None) -> int:
     problems: list[tuple[str, Problem]] = []
     for name in present:
         doc, err = _read(folder / name)
-        found = [err] if err else check_cv(doc, cv_text) if name == "cv.json" else _message(name, doc, cv_text, posting)
+        found = [err] if err else check_cv(doc, cv_text, bullets) if name == "cv.json" else _message(name, doc, cv_text, posting)
         problems += [(name, p) for p in found]
     blocks = [(n, p) for n, p in problems if p.severity == "block"]
     notes = [(n, p) for n, p in problems if p.severity != "block"]

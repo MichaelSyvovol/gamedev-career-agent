@@ -1,4 +1,16 @@
-from hunter import render
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+import docx_fixtures as fx
+from hunter import board, docx_template as dt, render, store, tracker
+from hunter.approval import board_approved
+from hunter.models import Opportunity
 
 CV = {"sections": [
     {"heading": "Experience", "items": [{"text": "Led a team of 5 on a mobile game", "source": "x"}]},
@@ -68,18 +80,6 @@ def test_ats_warns_emoji():
 
 # --- render.py CLI: template mode (DOCX) and the unchanged non-template path ---
 
-import hashlib  # noqa: E402
-import json  # noqa: E402
-import shutil  # noqa: E402
-import subprocess  # noqa: E402
-import sys  # noqa: E402
-from pathlib import Path  # noqa: E402
-
-import pytest  # noqa: E402
-
-import docx_fixtures as fx  # noqa: E402
-from hunter import docx_template as dt  # noqa: E402
-
 ROOT = Path(__file__).resolve().parent.parent
 FX = Path(__file__).resolve().parent / "fixtures"
 POSTING = {"id": "j1", "title": "Level Designer", "company": "Fable Studio",
@@ -114,15 +114,17 @@ def plan(**text):
         {"heading": "Skills", "items": [t("1.0.0", "Unreal Engine, Blueprints")]}]}
 
 
-@pytest.fixture
-def tdata(tmp_path):
-    data = tmp_path / "data"
-    src = fx.build(tmp_path / "owner.docx")
-    cp = script("cv_template.py", data, "import", "--docx", str(src))
+def template(data, tmp_path, body=None, cv_path=None):
+    cp = script("cv_template.py", data, "import", "--docx", str(fx.build(tmp_path / "owner.docx", body)))
     assert cp.returncode == 0, cp.stderr
-    profile(data, data / "cv-template" / "template.txt")  # template mode: the CV text is the template text
+    profile(data, cv_path or data / "cv-template" / "template.txt")
     put(data / "jobs" / "j1" / "posting.json", POSTING)
     return data
+
+
+@pytest.fixture
+def tdata(tmp_path):
+    return template(tmp_path / "data", tmp_path)
 
 
 def checked(data, cv):
@@ -163,26 +165,38 @@ def bad_plans():
     del nobullet["sections"][1]["items"][0]["bullet"]
     heading = plan()
     heading["sections"][1]["heading"] = "Tools"
+    interleaved = plan()
+    exp = interleaved["sections"][0]["items"]
+    exp.insert(0, exp.pop(3))  # 0.1.0, 0.0.2, 0.0.0, 0.0.1, 0.1.1
+    earlier = plan()
+    exp = earlier["sections"][0]["items"]
+    exp[:] = exp[3:] + exp[:3]  # block 1 before block 0
+    listed = plan()
+    listed["sections"][1]["items"][0]["bullet"] = ["1.0.0"]
+    keyed = plan()
+    keyed["sections"][1]["items"][0]["bullet"] = {"id": "1.0.0"}
     return {"missing": (missing, "0.1.1: missing"), "moved": (moved, "0.1.1"),
-            "no-bullet": (nobullet, "bullet"), "heading": (heading, "heading")}
+            "no-bullet": (nobullet, "bullet"), "heading": (heading, "heading"),
+            "interleaved": (interleaved, "moved across blocks"), "earlier-block": (earlier, "moved across blocks"),
+            "list-bullet": (listed, "['1.0.0']"), "dict-bullet": (keyed, "{'id': '1.0.0'}")}
 
 
-@pytest.mark.parametrize("name", ["missing", "moved", "no-bullet", "heading"])
+@pytest.mark.parametrize("name", ["missing", "moved", "no-bullet", "heading", "interleaved", "earlier-block",
+                                  "list-bullet", "dict-bullet"])
 def test_render_refuses_invalid_plan(tdata, name):
     cv, why = bad_plans()[name]
     folder = checked(tdata, cv)
     (folder / "cv.pdf").write_bytes(b"old")
     r = script("render.py", tdata, "--id", "j1")
     assert r.returncode == 1 and "refused: template:" in r.stderr and why in r.stderr, r.stderr
+    assert "Traceback" not in r.stderr
     assert not any((folder / n).exists() for n in ("cv.docx", "cv.md", "NEXT.md"))
 
 
 def test_render_refuses_text_change_on_fixed_bullet(tmp_path):
     data = tmp_path / "data"
     body = [fx.heading("Experience"), fx.mixed_bullet("Shipped ", "two games")]
-    script("cv_template.py", data, "import", "--docx", str(fx.build(tmp_path / "o.docx", body)))
-    profile(data, data / "cv-template" / "template.txt")
-    put(data / "jobs" / "j1" / "posting.json", POSTING)
+    template(data, tmp_path, body)
     folder = checked(data, {"sections": [{"heading": "Experience", "items": [item("0.0.0", "Shipped games", "Shipped two games")]}]})
     r = script("render.py", data, "--id", "j1")
     assert r.returncode == 1 and "non-editable" in r.stderr and not (folder / "cv.docx").exists()
@@ -200,8 +214,66 @@ def test_render_refuses_mixed_template(tdata):
 def test_render_template_mode_drops_stale_pdf(tdata):
     folder = checked(tdata, plan())
     (folder / "cv.pdf").write_bytes(b"made before this render")
+    (folder / "cv.pdf.json").write_text("{}", encoding="utf-8")
     assert script("render.py", tdata, "--id", "j1").returncode == 0
-    assert not (folder / "cv.pdf").exists()
+    assert not (folder / "cv.pdf").exists() and not (folder / "cv.pdf.json").exists()
+
+
+def test_approval_binds_rendered_docx(tdata):
+    o = Opportunity(id="j1", title="Level Designer", company="Fable Studio", source_url="https://x.test/j1",
+                    sources=["s"], text=POSTING["text"])
+    store.save(tdata, [o])
+    tracker.upsert(tdata, o, "discovered")
+    tracker.upsert(tdata, o, "scored", score=7.0, band="good")
+    tracker.upsert(tdata, o, "drafted")
+    folder = checked(tdata, plan())
+    assert script("render.py", tdata, "--id", "j1").returncode == 0
+    for n in ("cover-letter.txt", "email.txt"):  # letter and email are not under test here
+        (folder / n).write_text(n, encoding="utf-8")
+    assert board.apply_moves(tdata, [{"id": "j1", "to": "approved", "draft_hash": board.draft_hash(folder)}])[0]["ok"]
+    assert board_approved(tdata, "j1")
+    md = (folder / "cv.md").read_bytes()
+    dt.write_tailored(tdata / "cv-template" / "template.docx", {"sections": [
+        {"heading": "Experience", "blocks": [[{"id": "0.0.0", "text": "Designed ten arena levels for co-op"},
+                                              {"id": "0.0.1", "text": "Ran weekly playtests"},
+                                              {"id": "0.0.2", "text": "Wrote the level style guide"}],
+                                             [{"id": "0.1.0", "text": "Built puzzle prototypes"},
+                                              {"id": "0.1.1", "text": "Tuned enemy placement"}]]},
+        {"heading": "Skills", "blocks": [[{"id": "1.0.0", "text": "Unreal Engine, Blueprints"}]]}]}, folder / "cv.docx")
+    assert (folder / "cv.md").read_bytes() == md and not board_approved(tdata, "j1")
+
+
+def test_factcheck_template_mode_accepts_template_quotes(tmp_path):
+    other = tmp_path / "private" / "cv.md"
+    other.parent.mkdir()
+    other.write_text("Alex Example. Level designer since 2017.\n", encoding="utf-8")
+    data = template(tmp_path / "data", tmp_path, cv_path=other)
+    cv = plan(**{"0.0.0": "Designed ten arena levels for co-op play"})
+    items = cv["sections"][0]["items"] + cv["sections"][1]["items"]
+    for it in items:
+        if it["text"] == it["source"]:
+            it.pop("source")  # unchanged bullets need no quote
+    assert items[1] == item("0.0.0", "Designed ten arena levels for co-op play", "Designed ten arena levels")
+    folder = checked(data, cv)  # the quote is only in template.txt, not in cv_path
+    assert script("render.py", data, "--id", "j1").returncode == 0 and (folder / "cv.docx").is_file()
+    items[1]["source"] = "Designed eleven arena levels"
+    put(folder / "cv.json", cv)
+    r = script("factcheck.py", data, "--id", "j1")
+    assert r.returncode == 1 and "not verbatim" in r.stdout
+    items[1].pop("source")
+    put(folder / "cv.json", cv)
+    r = script("factcheck.py", data, "--id", "j1")
+    assert r.returncode == 1 and "no source quote" in r.stdout  # a changed bullet still needs a quote
+
+
+def test_factcheck_and_render_unchanged_empty_bullet(tmp_path):
+    body = [fx.heading("Experience"), fx.bullet("Designed ten arena levels"), fx.bullet("")]
+    data = template(tmp_path / "data", tmp_path, body)
+    cv = {"sections": [{"heading": "Experience", "items": [{"bullet": "0.0.1", "text": ""},
+                                                           item("0.0.0", "Designed ten arena levels")]}]}
+    folder = checked(data, cv)
+    assert script("render.py", data, "--id", "j1").returncode == 0
+    assert paras(folder / "cv.docx") == [[["", "Designed ten arena levels"]]]
 
 
 QA_POSTING = {"id": "fable-1", "title": "Senior QA Engineer", "company": "Fable Studio",

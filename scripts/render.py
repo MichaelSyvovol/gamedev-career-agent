@@ -44,12 +44,17 @@ def _template_plan(tpl: Path, cv: dict) -> tuple[dict | None, list[str]]:
     for si, sec in enumerate(cv["sections"]):  # shape already checked by factcheck
         blocks = t.sections[si]["blocks"] if si < len(t.sections) else []
         home = {b.id: bi for bi, blk in enumerate(blocks) for b in blk}
-        out = [[] for _ in blocks]
+        out, last = [[] for _ in blocks], -1
         for j, it in enumerate(sec["items"]):
-            if it.get("bullet") in home:
-                out[home[it["bullet"]]].append({"id": it["bullet"], "text": it.get("text")})
-            else:
-                problems.append(f"sections[{si}].items[{j}]: bullet {it.get('bullet')!r} is not in section {si} of the template")
+            bid = it.get("bullet")
+            if not (isinstance(bid, str) and bid in home):
+                problems.append(f"sections[{si}].items[{j}]: bullet {bid!r} is not in section {si} of the template")
+                continue
+            if home[bid] < last:  # cv.md follows cv.json order, so blocks stay together and in template order
+                problems.append(f"sections[{si}].items[{j}]: bullet {bid}: moved across blocks "
+                                "(keep each block's items together, blocks in template order)")
+            last = max(last, home[bid])
+            out[home[bid]].append({"id": bid, "text": it.get("text")})
         secs.append({"heading": sec.get("heading"), "blocks": out})
     plan = {"sections": secs}
     return plan, problems + validate(t, plan)
@@ -112,7 +117,8 @@ def main(argv=None) -> int:
             out[dst] = message_text(load(src))
     out["NEXT.md"] = _next_md(check, [*out, *(["cv.docx"] if plan else []), "NEXT.md"], root, plan is not None)
     if plan:
-        (folder / "cv.pdf").unlink(missing_ok=True)  # made from the previous cv.docx
+        for stale in ("cv.pdf", "cv.pdf.json"):  # made from the previous cv.docx
+            (folder / stale).unlink(missing_ok=True)
         write_tailored(tpl, plan, folder / "cv.docx")
         print(folder / "cv.docx")
     for name, text in out.items():

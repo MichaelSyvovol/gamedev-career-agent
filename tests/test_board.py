@@ -1,5 +1,5 @@
+import hashlib
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -48,38 +48,71 @@ def test_star_comes_from_the_stored_watchlist_posting(tmp_path):
 
 def test_readiness_flags(tmp_path):
     j = job_dir(tmp_path, "a1")
-    assert not any(board.readiness(j).values())
+    assert not any(board.readiness(j, tmp_path).values())
     (j / "cv.md").write_text("x", encoding="utf-8")
     (j / "cv.pdf").write_bytes(b"x")
     (j / "factcheck.json").write_text(json.dumps({"verdict": "problems", "problems": [{}]}), encoding="utf-8")
-    r = board.readiness(j)
+    r = board.readiness(j, tmp_path)
     assert r["cv"] and r["pdf"] and not r["email"] and not r["factcheck"]
     (j / "factcheck.json").write_text(json.dumps({"verdict": "clean", "problems": []}), encoding="utf-8")
-    assert board.readiness(j)["factcheck"]
+    assert board.readiness(j, tmp_path)["factcheck"]
     (j / "factcheck.json").write_text("{bad", encoding="utf-8")
-    assert not board.readiness(j)["factcheck"]
+    assert not board.readiness(j, tmp_path)["factcheck"]
 
 
 def test_readiness_has_docx(tmp_path):
     j = job_dir(tmp_path, "a1")
-    assert list(board.readiness(j)) == ["cv", "docx", "pdf", "cover_letter", "email", "factcheck"]
-    assert list(board.READY_KEYS) == list(board.readiness(j))
+    assert list(board.readiness(j, tmp_path)) == ["cv", "docx", "pdf", "cover_letter", "email", "factcheck"]
+    assert list(board.READY_KEYS) == list(board.readiness(j, tmp_path))
     (j / "cv.docx").write_bytes(b"PK")
-    assert board.readiness(j)["docx"]
+    assert board.readiness(j, tmp_path)["docx"]
 
 
-def test_readiness_template_mode_pdf_needs_docx_pdf(tmp_path):
+def test_readiness_template_mode_pdf_needs_matching_sidecar(tmp_path):
     j = job_dir(tmp_path, "a1")
     (j / "cv.pdf").write_bytes(b"%PDF from cv.html")
-    assert board.readiness(j)["pdf"]  # no template: the HTML path counts
+    assert board.readiness(j, tmp_path)["pdf"]  # no template: the HTML path counts
     (tmp_path / "cv-template").mkdir()
     (tmp_path / "cv-template" / "template.docx").write_bytes(b"PK")
-    assert not board.readiness(j)["pdf"]  # template mode: no cv.docx, so not a pdf.py --docx PDF
+    (j / "cv.docx").write_bytes(b"PK-cv")
+    assert not board.readiness(j, tmp_path)["pdf"]  # HTML-made PDF: no sidecar
+    side = j / "cv.pdf.json"
+    side.write_text(json.dumps({"docx_sha256": hashlib.sha256(b"PK-old").hexdigest()}), encoding="utf-8")
+    assert not board.readiness(j, tmp_path)["pdf"]  # stale: made from another cv.docx
+    side.write_text("{bad", encoding="utf-8")
+    assert not board.readiness(j, tmp_path)["pdf"]
+    side.write_text(json.dumps({"docx_sha256": hashlib.sha256(b"PK-cv").hexdigest()}), encoding="utf-8")
+    assert board.readiness(j, tmp_path)["pdf"] and board.readiness(j, tmp_path)["docx"]
+    (j / "cv.docx").unlink()
+    assert not board.readiness(j, tmp_path)["pdf"]
+
+
+def test_draft_hash_unchanged_without_docx_or_pdf(tmp_path):
+    j = fill(tmp_path)
+    old = "e02d2bcff863a7085cfec58a0ffac9f534add58f0e7ab588dbfee3c4ff380f43"  # pinned before cv.docx/cv.pdf were bound
+    assert board.draft_hash(j) == old
     (j / "cv.docx").write_bytes(b"PK")
-    os.utime(j / "cv.pdf", (1, 1))
-    assert not board.readiness(j)["pdf"]  # older than cv.docx
-    os.utime(j / "cv.pdf", None)
-    assert board.readiness(j)["pdf"] and board.readiness(j)["docx"]
+    with_docx = board.draft_hash(j)
+    assert with_docx != old
+    (j / "cv.pdf").write_bytes(b"%PDF")
+    assert board.draft_hash(j) not in (old, with_docx)
+    (j / "cv.docx").write_bytes(b"PK2")
+    assert board.draft_hash(j) not in (old, with_docx)
+
+
+def test_board_approval_binds_docx_and_pdf(tmp_path):
+    from hunter.approval import board_approved
+    seed(tmp_path)
+    j = fill(tmp_path)
+    (j / "cv.docx").write_bytes(b"PK-1")
+    assert board.apply_moves(tmp_path, [{"id": "a1", "to": "approved", "draft_hash": board.draft_hash(j)}])[0]["ok"]
+    assert board_approved(tmp_path, "a1")
+    (j / "cv.docx").write_bytes(b"PK-2")
+    assert not board_approved(tmp_path, "a1")
+    (j / "cv.docx").write_bytes(b"PK-1")
+    assert board_approved(tmp_path, "a1")
+    (j / "cv.pdf").write_bytes(b"%PDF")
+    assert not board_approved(tmp_path, "a1")
 
 
 def test_apply_moves_rejects_forbidden(tmp_path):
@@ -326,7 +359,7 @@ def test_readiness_finds_docx_via_alias(tmp_path):
     (fill(tmp_path, "acme-qa") / "cv.docx").write_bytes(b"PK")
     _alias(tmp_path, "djinni-1", "acme-qa")
     assert board.build_cards(tmp_path)[0]["readiness"]["docx"]
-    assert not board.readiness(job_dir(tmp_path, "djinni-1"))["docx"]
+    assert not board.readiness(job_dir(tmp_path, "djinni-1"), tmp_path)["docx"]
 
 
 def test_board_no_alias_no_drafts(tmp_path):
