@@ -1,7 +1,9 @@
 {
   "name": "career-hunter",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Finds, filters and scores game-development job opportunities from owner-supplied sources. Never submits anything.",
   "license": "MIT",
-  "author": {"name": "Michael Syvovol"}
+  "author": {
+    "name": "Michael Syvovol"
+  }
 }
