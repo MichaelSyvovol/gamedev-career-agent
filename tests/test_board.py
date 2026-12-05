@@ -215,6 +215,17 @@ def test_known_from_newest_run_result(tmp_path):
     assert board.build_cards(tmp_path)[0]["known"] == 0.9
 
 
+def test_known_takes_the_latest_written_result_not_the_last_name(tmp_path):
+    import os
+    seed(tmp_path)
+    for name, k, t in (("2026-12-05-nightly", 0.5, 1_000_000), ("2026-12-05-morning", 0.9, 2_000_000)):
+        d = tmp_path / "runs" / name
+        d.mkdir(parents=True)
+        (d / "result.json").write_text(json.dumps({"shortlist": [{"id": "a1", "known_share": k}]}), encoding="utf-8")
+        os.utime(d / "result.json", (t, t))
+    assert board.build_cards(tmp_path)[0]["known"] == 0.9
+
+
 def test_non_dict_move_gets_error_result(tmp_path):
     r = board.apply_moves(tmp_path, ["x", None])
     assert [x["ok"] for x in r] == [False, False]

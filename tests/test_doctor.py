@@ -58,7 +58,8 @@ def _state(data, plugin_root):
     (data / "routines" / "state.json").write_text(json.dumps({"plugin_root": str(plugin_root), "routines": ["morning"]}), encoding="utf-8")
 
 
-def test_doctor_flags_old_plugin_root(tmp_path, capsys):
+def test_doctor_flags_old_plugin_root(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(doctor.shutil, "which", lambda n: "x")  # independent of claude and python on this PATH
     data = tmp_path / "d"
     plugin = make_plugin(tmp_path)
     _state(data, plugin)

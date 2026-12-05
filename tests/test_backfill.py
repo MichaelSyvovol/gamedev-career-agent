@@ -87,3 +87,13 @@ def test_link_drafts_bad_map_folder_is_not_linked(tmp_path):
         cp = link(tmp_path, "--map", f"djinni-1={bad}")
         assert cp.returncode == 1 and "not linked: djinni-1" in cp.stdout and "Traceback" not in cp.stderr
     assert "job" not in links_of(tmp_path)["djinni-1"]
+
+
+def test_link_drafts_refuses_another_tracked_ids_folder(tmp_path):
+    seed_job(tmp_path, "djinni-2", "Acme", "QA Lead", id_="djinni-2")
+    o = Opportunity(id="djinni-1", title="QA Lead", company="Acme", source_url="https://x.example/2", text="invented")
+    store.save(tmp_path, [o])
+    tracker.upsert(tmp_path, o, "discovered")
+    cp = link(tmp_path, "--map", "djinni-1=djinni-2")
+    assert cp.returncode == 1 and "not linked: djinni-1" in cp.stdout
+    assert "job" not in links_of(tmp_path).get("djinni-1", {})

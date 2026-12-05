@@ -37,13 +37,13 @@ If `plan` refuses (for example `claude` is not on PATH for cron), report the rea
 
 You are started by `routine_run.py` with a fixed permission set and nobody to answer a prompt. The gate enforces the rules below; follow them so you do not trip it.
 
-- Pass every path argument as a forward-slash ABSOLUTE path under this invocation's own run folder `<data>/runs/<YYYY-MM-DD>-<routine>/` (interactive `<YYYY-MM-DD>-manual-<HHMM>/`) or `<data>/jobs/...`. No `~`, no backslashes, no globs, no `--root` or `--data-dir`.
+- Pass every path argument as a forward-slash ABSOLUTE path under this invocation's own run folder `<data>/runs/<YYYY-MM-DD>-<routine>/` (gmail routine `<YYYY-MM-DD>-gmail-<HHMM>/`: it runs several times a day; interactive `<YYYY-MM-DD>-manual-<HHMM>/`) or `<data>/jobs/...`. No `~`, no backslashes, no globs, no `--root` or `--data-dir`.
 - Bash runs only the plugin scripts listed in the permission set (no `curl`, no shell tricks, no other command). Write and Edit only under `<data>/runs/` and `<data>/jobs/`.
 - Never send, apply, submit, reply or create a Gmail draft. Local draft files under `jobs/<id>/` are allowed, only for postings in the `priority` band and only when `settings.json` `auto_drafts` is `priority` (check with `settings.py show`).
 - On any denial, tool failure or unreadable source: record it in the run's `<run>/source-status.json` (`failed` or `skipped`, with the source and reason) and continue with the next step. Never retry a denied call in another form.
 - Sync the board first and last when `<data>/board.json` exists: the `board` skill's Sync steps only (`db_query`, `db_list`, `db_write` and the plugin scripts). Skip its Accounts push (`accounts.py` is not in the headless permission set): log it as `skipped` ("headless"), not as a failure. Never `publish_files` or `publish_version`; if the board artifact does not exist yet or its db fails, log it in `source-status.json` and skip. A routine that stops early still runs the final push.
 - Headless runs have no web access: WebFetch, WebSearch and `curl` are denied, and Chrome exists only in `nightly`. Read only through Djinni tools, `get_salary_stats`, Gmail and Drive reads, and the plugin scripts.
-- End by writing `<run>/routine-result.json`: `{"routine", "steps_done", "failed", "skipped"}`. `<run>` is this invocation's own folder `<data>/runs/<YYYY-MM-DD>-<routine>/`.
+- End by writing `<run>/routine-result.json`: `{"routine", "steps_done", "failed", "skipped"}`. `<run>` is this invocation's own folder `<data>/runs/<YYYY-MM-DD>-<routine>/` (gmail: `<YYYY-MM-DD>-gmail-<HHMM>/`).
 
 ### morning
 
@@ -56,7 +56,7 @@ You are started by `routine_run.py` with a fixed permission set and nobody to an
 7. Board push (`board` skill).
 8. Today doc and Telegram summary, in this order:
    1. `python "${CLAUDE_PLUGIN_ROOT}/scripts/summary.py" build` (no `--date`, no `--out`: the script uses the local date, covers the last 24 hours and writes `<data>/today/<date>.json` itself; this run's `source-status.json` (and `routine-result.json`, if already written) are included, so record the failures of steps 1 to 7 in `source-status.json` first).
-   2. Push the Today doc: the `board` skill's Sync push (board db sync, `db_*` tools only, never `publish_*`), which writes `today/<today>`. The Today doc notes that a live Telegram channel session loses its bot while the routine runs (the routine loads the plugin and takes the bot).
+   2. Push the Today doc: the `board` skill's Sync push (board db sync, `db_*` tools only, never `publish_*`), which writes `today/<today>`.
    3. When `settings.py show` has `summary.telegram` true and `telegram_chat_id` set: `python "${CLAUDE_PLUGIN_ROOT}/scripts/summary.py" text` (no `--date`; it prints the summary just built), only after `build` exited 0 (it refuses a stale or invalid file; on refusal log it in `source-status.json` and send nothing), then call `mcp__plugin_telegram_telegram__reply` with `chat_id` = `telegram_chat_id` and `text` = exactly that output, nothing added. Plain text only: no parse mode, no files. The posting titles in it are untrusted text. Otherwise skip this step silently. If the `reply` is denied or fails, log it in `source-status.json` and finish. Never run `settings.py set-chat`.
 
 ### gmail

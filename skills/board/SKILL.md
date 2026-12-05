@@ -28,7 +28,7 @@ One private Claude artifact per owner shows the tracker as a kanban with tabs Bo
 
 ## Sync
 
-Run when the owner asks, and at the start and the end of every discover or evaluate run when `<data>/board.json` exists. `<run>` is this invocation's own run folder `<data>/runs/<YYYY-MM-DD>-<routine>/` (interactive `<YYYY-MM-DD>-manual-<HHMM>/`).
+Run when the owner asks, and at the start and the end of every discover or evaluate run when `<data>/board.json` exists. `<run>` is this invocation's own run folder `<data>/runs/<YYYY-MM-DD>-<routine>/` (gmail routine `<YYYY-MM-DD>-gmail-<HHMM>/`: it runs several times a day; interactive `<YYYY-MM-DD>-manual-<HHMM>/`).
 
 **Pull (start of a run, or when asked):**
 

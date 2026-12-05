@@ -74,7 +74,8 @@ def link_drafts(root: Path, mapping: dict[str, str]) -> tuple[dict, list]:
             hits = by_key.get((o.company, o.title), []) if o else []
             folder = hits[0] if len(hits) == 1 else None
         try:
-            ok = folder is not None and job_dir(root, folder, create=False).is_dir()
+            ok = (folder is not None and job_dir(root, folder, create=False).is_dir()
+                  and (folder == i or folder not in tracked))  # never alias onto another tracked id's own folder
         except ValueError:
             ok = False
         if not ok:

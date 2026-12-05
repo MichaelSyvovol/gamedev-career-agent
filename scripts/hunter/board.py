@@ -99,7 +99,12 @@ def _salary(p: Opportunity | None) -> str:
 
 def _known(root: Path) -> dict[str, float]:
     out: dict[str, float] = {}
-    for p in sorted((Path(root) / "runs").glob("*/result.json")):  # oldest first, newest wins
+    def written(p: Path):
+        try:
+            return p.stat().st_mtime, p.parent.name
+        except OSError:
+            return 0.0, p.parent.name
+    for p in sorted((Path(root) / "runs").glob("*/result.json"), key=written):  # oldest write first, newest wins
         try:
             res = json.loads(p.read_text(encoding="utf-8"))
             for key in ("shortlist", "needs_verification", "below_threshold"):

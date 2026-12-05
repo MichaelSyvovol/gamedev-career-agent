@@ -269,7 +269,12 @@ def _data_config(path: Path, env) -> bool:
     data = _hunter()[1].resolve_data_dir(env)
     if any(_under_ci(path, data / name) for name in DATA_PROTECTED):
         return True
-    return _under_ci(path, data) and fnmatch.fnmatch(_bare(Path(_lnorm(path)).name), "claude*.md")
+    if not _under_ci(path, data):
+        return False
+    names = [_bare(n) for n in Path(_lnorm(path)).relative_to(Path(_lnorm(data))).parts]
+    # a CLAUDE*.md file, or any .claude* or .mcp.json name at any depth
+    return (fnmatch.fnmatch(names[-1] if names else "", "claude*.md")
+            or any(n.startswith(".claude") or n == ".mcp.json" for n in names))
 
 
 def _protected_one(path: Path, env) -> bool:

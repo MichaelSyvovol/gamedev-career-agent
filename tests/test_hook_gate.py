@@ -1686,7 +1686,7 @@ def test_trailing_dot_own_script_out_denied(data, cache, target, exists):
     d, rn = (str(p).replace("\\", "/") for p in (data, run))
     cmd = _cmd(root, "market", '--out "' + target.format(d=d, run=rn) + '"' if " " in target else "export --out " + target.format(d=d, run=rn))
     assert _sh(data, {**extra, **HEADLESS}, cmd, cwd=str(run)) == "deny", cmd
-    if "settings.local" not in target and "{run}/.mcp" not in target:  # interactive: settings only inside .claude*
+    if "settings.local" not in target:  # interactive: settings files count only inside .claude*
         assert _sh(data, extra, cmd, cwd=str(run)) == "deny", cmd
 
 
@@ -1752,3 +1752,19 @@ def test_djinni_mark_as_read_needs_the_owner(data, cache, tool):
     for ti in ({"conversation_id": 5}, {"conversation_id": 5, "mark_as_read": False}):
         for mode in ({}, HEADLESS):
             assert _gate(data, {"tool_name": tool, "tool_input": ti}, {**extra, **mode}) == "allow", ti
+
+
+@pytest.mark.parametrize("sub", ["jobs/x/.claude/skills/evil/SKILL.md", "jobs/x/.mcp.json", "runs/r1/.claude/settings.json",
+                                 "jobs/x/.claude-personal/agents/a.md", "jobs/x/.claude.json", "runs/r1/sub/.MCP.json",
+                                 "jobs/x/.claude"])
+def test_session_config_names_anywhere_in_data_denied(data, cache, sub):
+    root, _, extra = cache
+    target = data / sub
+    d = str(target).replace("\\", "/")
+    for mode in ({}, HEADLESS):
+        env = {**extra, **mode}
+        for tool in ("Write", "Edit"):
+            assert _gate(data, {"tool_name": tool, "tool_input": {"file_path": str(target)}}, env) == "deny", (mode, sub)
+        assert _sh(data, env, f"echo x > '{d}'") == "deny", (mode, sub)
+        assert _sh(data, env, _cmd(root, "market", f"export --out {d}")) == "deny", (mode, sub)
+    assert _gate(data, {"tool_name": "Write", "tool_input": {"file_path": str(data / "jobs" / "x" / "cv.md")}}, extra) == "allow"
