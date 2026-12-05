@@ -49,3 +49,15 @@ def test_cli_reads_a_file_argument(tmp_path):
     script = Path(__file__).resolve().parent.parent / "scripts" / "plaintext.py"
     r = subprocess.run([sys.executable, str(script), "--in", str(page)], capture_output=True, stdin=subprocess.DEVNULL)
     assert r.returncode == 0 and r.stdout.decode("utf-8").strip() == "Привіт"
+
+
+def test_cli_missing_file_is_one_line_error(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+    script = Path(__file__).resolve().parent.parent / "scripts" / "plaintext.py"
+    for src in (tmp_path / "missing.html", tmp_path):  # missing, and a folder (unreadable as a file)
+        r = subprocess.run([sys.executable, str(script), "--in", str(src)], capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL)
+        assert r.returncode == 1 and "Traceback" not in r.stderr and len(r.stderr.strip().splitlines()) == 1, r.stderr
+        assert r.stderr.startswith("cannot read") and r.stdout == ""
