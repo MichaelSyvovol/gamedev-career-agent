@@ -28,7 +28,7 @@ Then ask Claude Code to set up Career Hunter: the setup skill checks Python, cre
 
 ## Status: M4
 
-M4 adds scheduled routines, the owner's own CV template, follow-up on sent applications, a daily summary, board Today and Settings tabs, a PostToolUse hook that moves cards to `applied`, and two M3 fixes (consent for a site covers its subdomains; Telegram titles and URLs come out clean). Everything is tested with invented fixtures (full suite: 1734 passed on 2026-12-05). What did not run live is listed under Unverified.
+M4 adds scheduled routines, the owner's own CV template, follow-up on sent applications, a daily summary, board Today and Settings tabs, a PostToolUse hook that moves cards to `applied`, and two M3 fixes (consent for a site covers its subdomains; Telegram titles and URLs come out clean). Everything is tested with invented fixtures (full suite: 1735 passed on 2026-12-05). What did not run live is listed under Unverified.
 
 ## Routines
 

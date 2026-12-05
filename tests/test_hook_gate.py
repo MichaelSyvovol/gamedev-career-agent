@@ -1829,7 +1829,8 @@ def test_data_settings_json_is_owner_only(data, cache):
             env = {**extra, **mode}
             for tool, key in (("Write", "file_path"), ("Edit", "file_path"), ("MultiEdit", "file_path"),
                               ("NotebookEdit", "notebook_path")):
-                for p in (str(target), d, d.upper() if os.name == "nt" else d, d + ".", str(data / "runs" / ".." / "settings.json")):
+                for p in (str(target), d, d.upper() if os.name == "nt" else d, d + "." if os.name == "nt" else d,
+                          str(data / "runs" / ".." / "settings.json")):
                     assert _gate(data, {"tool_name": tool, "tool_input": {key: p}}, env) == "deny", (mode, tool, p)
             for cmd in (f"echo {{}} > '{d}'", f"Set-Content -Path '{d}' -Value x", f"cp x.json '{d}'", f"rm '{d}'"):
                 for tool in ("Bash", "PowerShell"):

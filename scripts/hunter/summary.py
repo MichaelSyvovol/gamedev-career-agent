@@ -56,7 +56,8 @@ def build(root, day: date, now: datetime | None = None) -> dict:
 
     def inwin(v) -> bool:
         t = _ts(v)
-        return t is not None and now - timedelta(hours=24) < t <= now
+        # 2 s slack: on Windows py3.10 datetime.now() is coarse (~16 ms) and can trail a just-written mtime
+        return t is not None and now - timedelta(hours=24) < t <= now + timedelta(seconds=2)
 
     rows = {r["id"]: r for r in tracker.load(root)}
     stars, errors = set(), []

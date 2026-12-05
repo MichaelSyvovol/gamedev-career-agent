@@ -90,6 +90,16 @@ def test_errors_only_failed_from_both_files(data):
     assert summary.text(d, "en") != "nothing new"
 
 
+def test_run_file_a_few_ms_ahead_of_coarse_clock_counts(data):
+    r = data / "runs" / "2026-12-05-morning"
+    r.mkdir()
+    f = r / "routine-result.json"
+    f.write_text(json.dumps({"routine": "morning", "failed": [{"source": "djinni", "error": "boom"}]}), encoding="utf-8")
+    t = now()
+    os.utime(f, (t.timestamp() + 0.02, t.timestamp() + 0.02))  # Windows py3.10 datetime.now() lags mtime by up to ~16 ms
+    assert len(summary.build(data, day(), now=t)["errors"]) == 1
+
+
 def test_skipped_only_is_nothing_new(data):
     r = data / "runs" / "2026-12-05-morning"
     r.mkdir()
