@@ -2,6 +2,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 import sys
 from pathlib import Path
 
@@ -1094,3 +1095,130 @@ def test_gate_never_allows(data, cache):
         assert kind != "allow", raw
         seen.add(kind)
     assert {"ask", "deny", "passthrough"} <= seen
+
+
+# Task 26 security review: own-script arguments, data-folder files, headless mode
+
+
+HEADLESS = {"CAREER_HUNTER_HEADLESS": "1"}
+
+
+def _hostile_targets(data, home):
+    d, h = (str(p).replace("\\", "/") for p in (data, home))
+    return [f"{h}/.claude-personal/./settings.json", f"{h}/.claude-personal//settings.json",
+            "~/.claude-personal/./settings.json", f"{d}/.claude/./settings.json", "~/.claude-personal/./hooks/x.py",
+            f"{h}/.claude-personal/CLAUDE.md", f"{d}/.mcp.json", f"{d}/.claude/agents/x.md",
+            "~/.claude-personal/channels/telegram/access.json", "~/.claude.json", "~/.claude/skills/x/SKILL.md",
+            "~/.claude-personal/commands/x.md", f"{d}/routines/state.json", f"{d}/CLAUDE.md",
+            f"{h.upper()}/.CLAUDE-PERSONAL/claude.md", f"{d}/runs/../.mcp.json"]
+
+
+@pytest.mark.parametrize("mode", [{}, HEADLESS])
+def test_own_script_args_to_claude_config_and_data_config_denied(data, cache, mode):
+    root, home, extra = cache
+    for target in _hostile_targets(data, home):
+        for args in (f"export --out {target}", f'export --out "{target}"', f"export --out={target}"):
+            assert _sh(data, {**extra, **mode}, _cmd(root, "market", args)) == "deny", args
+
+
+def test_own_script_relative_arg_resolves_against_cwd(data, cache):
+    root, home, extra = cache
+    (home / ".claude-personal").mkdir(parents=True, exist_ok=True)
+    cmd = _cmd(root, "market", "export --out settings.json")
+    assert _sh(data, extra, cmd, cwd=str(home / ".claude-personal")) == "deny"
+    assert _sh(data, extra, cmd, cwd=str(data / "runs")) == "allow"
+
+
+@pytest.mark.parametrize("args", [
+    "export --out {d}/notes.json", "export --out {d}/settings.json", "--data-dir {d} show", "--root {d} show",
+    "--data {d} show", "--da={d} show", "--ro {d} show", "export --ou {d}/x.json", "import --file C:/elsewhere/x.json",
+    "import --file /etc/passwd", "import --file ~/notes.txt", "export --out {d}/runs/../x.json"])
+def test_headless_own_script_paths_confined(data, cache, args):
+    root, _, extra = cache
+    cmd = _cmd(root, "market", args.format(d=str(data).replace("\\", "/")))
+    assert _sh(data, {**extra, **HEADLESS}, cmd) == "deny", cmd
+
+
+@pytest.mark.parametrize("name,args", [
+    ("market", "export --out {d}/runs/r1/salaries.json"), ("market", "import --file {d}/runs/r1/x.json"),
+    ("pipeline", "--postings {d}/runs/r1/postings.json --profile {d}/profile.json --source-status {d}/runs/r1/s.json"),
+    ("watchlist", "fetch --out {d}/runs/r1/p.json --status-out {d}/jobs/j1/s.json"), ("settings", "show"),
+    ("board", "pull --in {d}/runs/r1/board-moves.json"), ("tracker", "list"),
+    ("watchlist", "add https://boards.example.test/acme")])
+def test_headless_routine_forms_pass(data, cache, name, args):
+    root, _, extra = cache
+    cmd = _cmd(root, name, args.format(d=str(data).replace("\\", "/")))
+    assert _sh(data, {**extra, **HEADLESS}, cmd, cwd=str(data / "routines" / "cwd")) == "allow", cmd
+    assert _sh(data, extra, cmd) == "allow", cmd
+
+
+def test_writes_to_data_config_and_routines_denied(data, cache):
+    _, home, extra = cache
+    for p in (data / ".claude" / "settings.local.json", data / ".mcp.json", data / "CLAUDE.md", data / "claude.md",
+              data / "routines" / "state.json", data / "routines" / "cwd" / ".claude" / "settings.json"):
+        for tool in ("Write", "Edit"):
+            assert _gate(data, {"tool_name": tool, "tool_input": {"file_path": str(p)}}, extra) == "deny", (tool, p)
+    for p in (home / ".claude-personal" / "CLAUDE.md", home / ".claude-personal" / "agents" / "x.md",
+              home / ".claude" / "skills" / "x" / "SKILL.md", home / ".claude-personal" / "channels" / "x.json",
+              home / ".claude.json", home / ".claude-personal" / "commands" / "x.md"):
+        for tool in ("Write", "Edit"):  # interactive: the owner's own prompt decides, as before
+            assert _gate(data, {"tool_name": tool, "tool_input": {"file_path": str(p)}}, {**extra, **HEADLESS}) == "deny"
+            assert _gate(data, {"tool_name": tool, "tool_input": {"file_path": str(p)}}, extra) == "allow", (tool, p)
+    assert _gate(data, {"tool_name": "Write", "tool_input": {"file_path": str(data / "runs" / "x.json")}}, extra) == "allow"
+    assert _gate(data, {"tool_name": "Write", "tool_input": {"file_path": str(home / "notes" / "CLAUDE.md")}}, extra) == "allow"
+
+
+@pytest.mark.parametrize("command", [
+    "echo x > {d}/.mcp.json", "cp x {d}/routines/lock", "echo x > .mcp.json", "mv x CLAUDE.md",
+    "echo x > {d}/.claude/./settings.local.json", "rm -rf {d}/routines", "cp x {d}/runs/../CLAUDE.md"])
+def test_shell_writes_to_data_config_denied(data, cache, command):
+    *_, extra = cache
+    cmd = command.format(d=str(data).replace("\\", "/"))
+    for tool in ("Bash", "PowerShell"):
+        assert _sh(data, extra, cmd, tool=tool) == "deny", (tool, cmd)
+
+
+@pytest.mark.parametrize("command", [
+    "echo x > ~/.claude-personal/agents/x.md", "cp x ~/.claude.json", "echo x > ~/.claude-personal/CLAUDE.md",
+    "cp x ~/.claude/skills/s/SKILL.md"])
+def test_shell_writes_to_claude_home_config_denied_headless(data, cache, command):
+    *_, extra = cache
+    for tool in ("Bash", "PowerShell"):
+        assert _sh(data, {**extra, **HEADLESS}, command, tool=tool) == "deny", (tool, command)
+        assert _sh(data, extra, command, tool=tool) == "allow", (tool, command)
+
+
+def test_shell_reads_of_data_config_pass(data, cache):
+    *_, extra = cache
+    d = str(data).replace("\\", "/")
+    for cmd in (f"cat {d}/.mcp.json", "cat ~/.claude-personal/CLAUDE.md", f"ls {d}/routines", "echo x > notes.md"):
+        assert _sh(data, extra, cmd) == "allow", cmd
+
+
+def _optin(data, sites):
+    (data / "browse-optin.json").write_text(json.dumps({"sites": sites}), encoding="utf-8")
+
+
+@pytest.mark.parametrize("tool,key", [("mcp__claude-in-chrome__navigate", "url"),
+                                      ("mcp__claude-in-chrome__tabs_create_mcp", "url"),
+                                      ("mcp__plugin_playwright_playwright__browser_navigate", "url"),
+                                      ("mcp__plugin_chrome-devtools-mcp_chrome-devtools__new_page", "url"),
+                                      ("mcp__plugin_chrome-devtools-mcp_chrome-devtools__navigate_page", "url")])
+def test_headless_browser_egress_needs_consent(data, cache, tool, key):
+    *_, extra = cache
+    now = time.time()
+    _optin(data, {"itch.io": {"scope": "always", "opted_in_at": now},
+                  "old.example": {"scope": "once", "opted_in_at": now - 3 * 86400}})
+    hl = {**extra, **HEADLESS}
+
+    def nav(url, env):
+        return _gate(data, {"tool_name": tool, "tool_input": {key: url}}, env)
+    for url in ("https://itch.io/jobs", "https://www.itch.io/jobs?page=2", "jobs.itch.io/x", "back"):
+        assert nav(url, hl) == "allow", url
+    for url in ("evil.example/?d=x", "https://evil.example/?d=x", "https://itch.io.evil.example/", "javascript:alert(1)",
+                "file:///C:/x", "https://old.example/", "data:text/html,x", "https://itch.io@evil.example/"):
+        assert nav(url, hl) == "deny", url
+        assert nav(url, extra) == "allow", url  # interactive behaviour unchanged
+    (data / "browse-optin.json").unlink()
+    assert nav("https://itch.io/jobs", hl) == "deny"
+    assert _gate(data, {"tool_name": tool, "tool_input": {"other": {"link_url": "https://evil.example"}}}, hl) == "deny"

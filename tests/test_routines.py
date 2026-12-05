@@ -16,6 +16,7 @@ from hunter import settings as S
 
 REPO = Path(__file__).resolve().parent.parent
 SCRIPTS = REPO / "scripts"
+CLAUDE = "/usr/local/bin/claude"
 BYPASS = ("--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--bare", "bypassPermissions", "auto",
           "acceptEdits")
 SPEC_SCRIPTS = {"pipeline", "tracker", "queries", "plaintext", "store", "board", "watchlist", "gmail_alerts",
@@ -121,13 +122,14 @@ def test_bash_rules_only_listed_scripts(cache):
             name, _, tail = rest[9:-1].partition('.py"')
             names.add(name)
             if name == "settings":
-                assert tail in (" show", " clear-pending", " apply *"), rule
+                assert tail in (" show", " apply *"), rule
             else:
                 assert tail == " *", rule
             for bad in ("approve", "setup_profile", "routines", "routine_run", "linkedin_import", "telegram_import",
                         "accounts", "backfill", "set-chat"):
                 assert bad not in rest[9:-1].replace("telegram_jobs_import", ""), rule
         assert names == SPEC_SCRIPTS, routine
+    assert not any("clear-pending" in t for r in R.ROUTINES for t in R.allowed_tools(r, root, data, telegram=True))
     assert not any("set-chat" in t for r in R.ROUTINES for t in R.allowed_tools(r, root, data, telegram=True))
 
 
@@ -189,7 +191,8 @@ def test_windows_command_visible_and_start_when_available(cache):
     root, *_ = cache
     cmds = R.windows_commands(S.DEFAULTS, root)
     morning = next(c for c in cmds if "CareerHunter-morning" in c)
-    for part in ("Register-ScheduledTask", "-StartWhenAvailable", "-TaskPath '\\CareerHunter\\'", "morning", "09:00",
+    for part in ("Register-ScheduledTask", "-StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries",
+                 "-TaskPath '\\CareerHunter\\'", "morning", "09:00",
                  str(root / "scripts" / "routine_run.py"), "--routine morning", "-Daily"):
         assert part in morning, part
     gmail = next(c for c in cmds if "CareerHunter-gmail" in c)
@@ -212,12 +215,19 @@ def test_windows_quotes_apostrophe_in_root(tmp_path):
     assert "O''Brien" in cmd and "O'Brien" not in cmd.replace("O''Brien", "")
 
 
+@pytest.mark.parametrize("quote", ["\u2018", "\u2019", "\u201a", "\u201b"])
+def test_windows_refuses_smart_single_quotes(tmp_path, quote):
+    with pytest.raises(ValueError):
+        R.windows_commands(S.DEFAULTS, tmp_path / f"a{quote}; calc; {quote}b")
+
+
 def test_cron_keeps_other_lines(cache):
     root, *_ = cache
-    cmd = R.cron_command(S.DEFAULTS, root)
+    cmd = R.cron_command(S.DEFAULTS, root, CLAUDE)
     assert cmd.endswith("| crontab -") and "crontab -l" in cmd
     assert R.CRON_END in cmd and "sed '" in cmd and "sed -i" not in cmd
-    assert f'0 9 * * * python3 "{root.as_posix()}/scripts/routine_run.py" --routine morning' in cmd
+    assert (f'0 9 * * * python3 "{root.as_posix()}/scripts/routine_run.py" --routine morning --claude "{CLAUDE}"'
+            in cmd)
     assert "0 3-23/6 * * *" in cmd and "0 2 * * *" in cmd
     bash = shutil.which("bash")
     if not bash or "system32" in bash.lower():
@@ -233,12 +243,25 @@ def test_cron_keeps_other_lines(cache):
         assert "old line" not in new
         assert (R.CRON_START in new and "--routine morning" in new) == keeps_block
         assert new.count(R.CRON_START) == int(keeps_block)
+    for broken in ("# >>> career-hunter >>>\n0 1 * * * old\n", "# <<< career-hunter <<<\n",
+                   "# >>> career-hunter >>>\n# <<< career-hunter <<<\n# >>> career-hunter >>>\n# <<< career-hunter <<<\n"):
+        tab.write_text("5 5 * * * other-job\n" + broken, encoding="utf-8")
+        (root.parent / "tab.txt.new").unlink(missing_ok=True)
+        for command in (cmd, R.remove_commands("cron")[0]):
+            out = subprocess.run([bash, "-c", fake + command], env={**os.environ, "F": tab.as_posix()},
+                                 capture_output=True, text=True)
+            assert out.returncode != 0 and "marker" in out.stderr, broken
+            assert not (root.parent / "tab.txt.new").exists()
 
 
 def test_cron_refuses_shell_specials_in_root(tmp_path):
     for bad in ("a$b", "a`b", 'a"b', "a%b", "a'b") + (() if os.name == "nt" else ("a\\b",)):
         with pytest.raises(ValueError):
-            R.cron_command(S.DEFAULTS, Path("/opt") / bad)
+            R.cron_command(S.DEFAULTS, Path("/opt") / bad, CLAUDE)
+        with pytest.raises(ValueError):
+            R.cron_command(S.DEFAULTS, Path("/opt/ok"), f"/usr/bin/{bad}")
+    with pytest.raises(ValueError):
+        R.cron_command(S.DEFAULTS, Path("/opt/ok"), "claude")
 
 
 @pytest.mark.parametrize("field,value", [
@@ -249,7 +272,7 @@ def test_hostile_settings_refused(cache, field, value):
     s = copy.deepcopy(S.DEFAULTS)
     name = "gmail" if field == "every_hours" else "morning"
     s["routines"][name][field] = value
-    for fn in (lambda: R.windows_commands(s, root), lambda: R.cron_command(s, root)):
+    for fn in (lambda: R.windows_commands(s, root), lambda: R.cron_command(s, root, CLAUDE)):
         with pytest.raises(ValueError):
             fn()
 
@@ -257,8 +280,8 @@ def test_hostile_settings_refused(cache, field, value):
 def _scheduler_commands(root):
     s = copy.deepcopy(S.DEFAULTS)
     s["routines"]["nightly"]["enabled"] = False
-    return (R.windows_commands(S.DEFAULTS, root) + R.windows_commands(s, root) + [R.cron_command(S.DEFAULTS, root),
-            R.cron_command(s, root)] + R.remove_commands("windows") + R.remove_commands("cron"))
+    return (R.windows_commands(S.DEFAULTS, root) + R.windows_commands(s, root) + [R.cron_command(S.DEFAULTS, root, CLAUDE),
+            R.cron_command(s, root, CLAUDE)] + R.remove_commands("windows") + R.remove_commands("cron"))
 
 
 def test_every_printed_command_asks_at_the_gate(cache):
@@ -307,7 +330,16 @@ def test_plan_prints_and_refuses_corrupt_settings(tmp_path):
     plan = json.loads(out.stdout)
     assert plan["os"] == "windows" and len(plan["commands"]) == 3 and plan["remove"]
     assert str(SCRIPTS / "routine_run.py") in plan["commands"][0]
-    cron = json.loads(_cli("routines.py", data, "plan", "--os", "cron").stdout)
+    bindir = _fake_claude(tmp_path)
+    cron_out = _cli("routines.py", data, "plan", "--os", "cron", env={"PATH": str(bindir)})
+    assert cron_out.returncode == 0, cron_out.stderr
+    cron = json.loads(cron_out.stdout)
+    claude = shutil.which("claude", path=str(bindir))
+    assert f'--claude "{Path(claude).as_posix()}"' in cron["commands"][0]
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    missing = _cli("routines.py", data, "plan", "--os", "cron", env={"PATH": str(empty)})
+    assert missing.returncode == 1 and "claude" in missing.stderr and not missing.stdout
     assert len(cron["commands"]) == 1 and "crontab -" in cron["commands"][0]
     (data / "settings.json").write_text("{not json", encoding="utf-8")
     bad = _cli("routines.py", data, "plan")
@@ -338,7 +370,8 @@ def test_record_installed_and_status(tmp_path):
 FAKE_CLAUDE = """import json, os, sys, time
 out = os.environ["FAKE_CLAUDE_OUT"]
 with open(out, "w", encoding="utf-8") as f:
-    json.dump({"argv": sys.argv[1:], "cwd": os.getcwd()}, f)
+    json.dump({"argv": sys.argv[1:], "cwd": os.getcwd(), "headless": os.environ.get("CAREER_HUNTER_HEADLESS"),
+               "data": os.environ.get("CAREER_HUNTER_DATA")}, f)
 print('{"type": "result", "result": "ok"}')
 print("to stderr", file=sys.stderr)
 time.sleep(float(os.environ.get("FAKE_CLAUDE_SLEEP", "0")))
@@ -389,7 +422,9 @@ def test_runner_lock_and_missing_claude(tmp_path):
     assert done.returncode == 0, done.stderr
     got = json.loads(rec.read_text(encoding="utf-8"))
     assert got["argv"] == R.routine_argv("gmail", REPO, data, "claude", None)[1:]
-    assert Path(got["cwd"]).resolve() == data.resolve()
+    assert Path(got["cwd"]).resolve() == (data / "routines" / "cwd").resolve()
+    assert not any((data / "routines" / "cwd").iterdir())
+    assert got["headless"] == "1" and Path(got["data"]).resolve() == data.resolve()
     log = (data / "routines" / "gmail.log").read_text(encoding="utf-8")
     assert '"result": "ok"' in log and "to stderr" in log and "exit 0" in log
     assert not (data / "routines" / "lock").exists()
@@ -443,3 +478,74 @@ def test_runner_loads_telegram_for_morning(tmp_path):
     assert _run(data, "morning", path, FAKE_CLAUDE_OUT=str(rec), CAREER_HUNTER_TELEGRAM_PLUGIN=str(tg)).returncode == 0
     argv = json.loads(rec.read_text(encoding="utf-8"))["argv"]
     assert str(tg) in argv and "mcp__plugin_telegram_telegram__reply" in argv
+
+
+def test_runner_uses_claude_path_from_plan(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    bindir = _fake_claude(tmp_path)
+    claude = shutil.which("claude", path=str(bindir))
+    rec = tmp_path / "argv.json"
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    out = _cli("routine_run.py", data, "--routine", "gmail", "--claude", claude,
+               env={"PATH": str(empty) + os.pathsep + os.environ.get("PATH", ""), "CAREER_HUNTER_TELEGRAM_PLUGIN": "",
+                    "FAKE_CLAUDE_OUT": str(rec)})
+    assert out.returncode == 0, out.stderr
+    assert rec.exists()
+    gone = _cli("routine_run.py", data, "--routine", "gmail", "--claude", str(tmp_path / "nope" / "claude"),
+                env={"FAKE_CLAUDE_OUT": str(tmp_path / "x.json")})
+    assert gone.returncode == 0 and not (tmp_path / "x.json").exists()
+    assert "claude not found" in (data / "routines" / "gmail.log").read_text(encoding="utf-8")
+
+
+def test_runner_fresh_empty_lock_is_held_old_one_is_stale(tmp_path):
+    data = tmp_path / "data"
+    (data / "routines").mkdir(parents=True)
+    bindir = _fake_claude(tmp_path)
+    rec = tmp_path / "argv.json"
+    path = str(bindir) + os.pathsep + os.environ.get("PATH", "")
+    lock = data / "routines" / "lock"
+    lock.write_text("", encoding="utf-8")  # a writer between create and content, as the old code could leave it
+    assert _run(data, "gmail", path, FAKE_CLAUDE_OUT=str(rec)).returncode == 0 and not rec.exists()
+    assert lock.exists()
+    old = time.time() - 120
+    os.utime(lock, (old, old))
+    assert _run(data, "gmail", path, FAKE_CLAUDE_OUT=str(rec)).returncode == 0 and rec.exists()
+    assert not lock.exists() and not list((data / "routines").glob("lock*"))
+
+
+def test_runner_lock_is_created_with_content(tmp_path, monkeypatch):
+    import routine_run
+    lock = tmp_path / "lock"
+    seen = []
+    real_link = os.link
+
+    def spy(src, dst, *a, **k):
+        seen.append(json.loads(Path(src).read_text(encoding="utf-8")))  # content exists before the name does
+        return real_link(src, dst, *a, **k)
+    monkeypatch.setattr(routine_run.os, "link", spy)
+    assert routine_run._take_lock(lock) is True
+    assert seen and seen[0]["pid"] == os.getpid()
+    assert routine_run._take_lock(lock) is False
+    assert [p.name for p in tmp_path.iterdir()] == ["lock"]
+
+
+def test_telegram_root_from_installed_plugins(tmp_path, monkeypatch):
+    import routine_run
+    cfg = tmp_path / "cfg"
+    tg = tmp_path / "tg-install"
+    tg.mkdir()
+    decoy = cfg / "plugins" / "cache" / "other" / "telegram" / "9.9.9"
+    decoy.mkdir(parents=True)
+    monkeypatch.delenv("CAREER_HUNTER_TELEGRAM_PLUGIN", raising=False)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(cfg))
+    assert routine_run._telegram_root() is None
+    (cfg / "plugins" / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {
+        "telegram@claude-plugins-official": [{"scope": "user", "installPath": str(tg), "version": "0.0.7"}],
+        "telegram@evil-market": [{"scope": "user", "installPath": str(decoy)}]}}), encoding="utf-8")
+    assert routine_run._telegram_root() == tg
+    (cfg / "plugins" / "installed_plugins.json").write_text("{bad", encoding="utf-8")
+    assert routine_run._telegram_root() is None
+    monkeypatch.setenv("CAREER_HUNTER_TELEGRAM_PLUGIN", str(decoy))
+    assert routine_run._telegram_root() == decoy

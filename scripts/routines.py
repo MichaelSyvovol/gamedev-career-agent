@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import shutil
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -41,8 +42,13 @@ def main(argv=None) -> int:
     try:
         settings = S.load(root)
         if a.cmd == "plan":
-            cmds = (R.windows_commands(settings, PLUGIN_ROOT) if a.os == "windows"
-                    else [R.cron_command(settings, PLUGIN_ROOT)])
+            if a.os == "windows":
+                cmds = R.windows_commands(settings, PLUGIN_ROOT)
+            else:
+                claude = shutil.which("claude")
+                if not claude:
+                    raise ValueError("claude is not on PATH; cron needs its absolute path, so install it first")
+                cmds = [R.cron_command(settings, PLUGIN_ROOT, os.path.abspath(claude))]
             print(json.dumps({"os": a.os, "commands": cmds, "remove": R.remove_commands(a.os)}, ensure_ascii=False,
                              indent=2))
         elif a.cmd == "record":

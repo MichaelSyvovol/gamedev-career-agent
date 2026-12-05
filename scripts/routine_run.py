@@ -18,6 +18,9 @@ from hunter.pdfinfo import _kill_tree  # noqa: E402
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[1]
 STALE_AFTER = 2 * 3600
+UNREADABLE_STALE_AFTER = 60
+KILL_WAIT = 30
+TELEGRAM_PLUGIN = "telegram@claude-plugins-official"
 
 
 def _log(path: Path, text: str) -> None:
@@ -46,34 +49,53 @@ def _alive(pid: int) -> bool:
     return True
 
 
-def _take_lock(lock: Path) -> bool:
-    for _ in range(2):
-        try:
-            fd = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        except FileExistsError:
-            try:
-                held = json.loads(lock.read_text(encoding="utf-8"))
-                stale = time.time() - float(held["started"]) > STALE_AFTER or not _alive(int(held["pid"]))
-            except (OSError, ValueError, KeyError, TypeError):
-                stale = True  # unreadable lock: left by a crash mid-write
-            if not stale:
-                return False
-            lock.unlink(missing_ok=True)
-            continue
-        with os.fdopen(fd, "w", encoding="utf-8") as f:
-            json.dump({"pid": os.getpid(), "started": time.time()}, f)
+def _stale(lock: Path) -> bool:
+    try:
+        held = json.loads(lock.read_text(encoding="utf-8"))
+        return time.time() - float(held["started"]) > STALE_AFTER or not _alive(int(held["pid"]))
+    except FileNotFoundError:
         return True
-    return False
+    except (OSError, ValueError, KeyError, TypeError):
+        try:  # unreadable or empty: stale only once no writer can still be finishing it
+            return time.time() - lock.stat().st_mtime > UNREADABLE_STALE_AFTER
+        except FileNotFoundError:
+            return True
+
+
+def _take_lock(lock: Path) -> bool:
+    """The lock appears with its content in one step: write a private temp file, then hard-link it to the name."""
+    tmp = lock.with_name(f"{lock.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps({"pid": os.getpid(), "started": time.time()}), encoding="utf-8")
+    try:
+        for _ in range(2):
+            try:
+                os.link(tmp, lock)
+                return True
+            except FileExistsError:
+                if not _stale(lock):
+                    return False
+                lock.unlink(missing_ok=True)
+        return False
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 def _telegram_root():
-    """CAREER_HUNTER_TELEGRAM_PLUGIN (empty: none), else the newest cached telegram plugin."""
+    """CAREER_HUNTER_TELEGRAM_PLUGIN (empty: none), else the official plugin's installPath from installed_plugins.json."""
     forced = os.environ.get("CAREER_HUNTER_TELEGRAM_PLUGIN")
     if forced is not None:
         return Path(forced) if forced and Path(forced).is_dir() else None
     base = Path(os.environ["CLAUDE_CONFIG_DIR"]) if os.environ.get("CLAUDE_CONFIG_DIR") else Path.home() / ".claude"
-    found = [p for p in (base / "plugins" / "cache").glob("*/telegram/*") if p.is_dir()]
-    return max(found, key=lambda p: p.stat().st_mtime) if found else None
+    try:
+        entries = json.loads((base / "plugins" / "installed_plugins.json").read_text(encoding="utf-8"))[
+            "plugins"][TELEGRAM_PLUGIN]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    for e in entries if isinstance(entries, list) else []:
+        path = e.get("installPath") if isinstance(e, dict) else None
+        if isinstance(path, str) and path and Path(path).is_dir():
+            return Path(path)
+    return None
 
 
 def _timeout(routine: str) -> int:
@@ -84,7 +106,7 @@ def _timeout(routine: str) -> int:
         return t
 
 
-def run(routine: str, data: Path) -> int:
+def run(routine: str, data: Path, claude_path: str | None = None) -> int:
     folder = data / "routines"
     folder.mkdir(parents=True, exist_ok=True)
     log = folder / f"{routine}.log"
@@ -96,12 +118,20 @@ def run(routine: str, data: Path) -> int:
     if not settings["routines"][routine]["enabled"]:
         _log(log, f"{routine}: disabled in settings.json, skipped")
         return 0
-    claude = shutil.which("claude")
+    if claude_path:
+        claude = claude_path if Path(claude_path).is_file() else None
+    else:
+        claude = shutil.which("claude")
     if not claude:
-        _log(log, f"{routine}: claude not found on PATH, skipped")
+        _log(log, f"{routine}: claude not found {'at the planned path' if claude_path else 'on PATH'}, skipped")
         return 0  # the scheduler must not retry-loop
     lock = folder / "lock"
-    if not _take_lock(lock):
+    try:
+        taken = _take_lock(lock)
+    except OSError as e:
+        _log(log, f"{routine}: cannot take the lock ({e}), skipped")
+        return 1
+    if not taken:
         _log(log, f"{routine}: another routine holds the lock, skipped")
         return 0
     try:
@@ -109,16 +139,22 @@ def run(routine: str, data: Path) -> int:
         argv = R.routine_argv(routine, PLUGIN_ROOT, data, claude, tg)
         _log(log, f"{routine}: start{' with telegram' if tg else ''}")
         timeout = _timeout(routine)
+        cwd = folder / "cwd"  # empty, gate-protected: no project settings, CLAUDE.md or .mcp.json can be planted here
+        cwd.mkdir(exist_ok=True)
+        env = {**os.environ, "CAREER_HUNTER_HEADLESS": "1", "CAREER_HUNTER_DATA": str(data)}
         with open(log, "ab") as out:
             # the log file, not a pipe: orphaned children must not block us after a timeout
-            proc = subprocess.Popen(argv, cwd=data, stdin=subprocess.DEVNULL, stdout=out, stderr=out,
+            proc = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=out,
                                     start_new_session=os.name != "nt")
             try:
                 code = proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
                 _kill_tree(proc)
-                proc.wait()
-                _log(log, f"{routine}: timed out after {timeout} s, stopped")
+                try:
+                    proc.wait(timeout=KILL_WAIT)
+                    _log(log, f"{routine}: timed out after {timeout} s, stopped")
+                except subprocess.TimeoutExpired:
+                    _log(log, f"{routine}: timed out after {timeout} s and could not be stopped; giving up")
                 return 1
         _log(log, f"{routine}: exit {code}")
         return 0 if code == 0 else 1
@@ -132,8 +168,9 @@ def run(routine: str, data: Path) -> int:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Run one Career Hunter routine headless (started by the OS scheduler).")
     ap.add_argument("--routine", required=True, choices=R.ROUTINES)
+    ap.add_argument("--claude", default=None, help="absolute path of claude (cron plans pass it)")
     a = ap.parse_args(argv)
-    return run(a.routine, resolve_data_dir())
+    return run(a.routine, resolve_data_dir().resolve(), a.claude)
 
 
 if __name__ == "__main__":

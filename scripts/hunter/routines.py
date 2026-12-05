@@ -19,7 +19,7 @@ TELEGRAM_REPLY = "mcp__plugin_telegram_telegram__reply"
 SCRIPTS = ("pipeline", "tracker", "queries", "plaintext", "store", "board", "watchlist", "gmail_alerts",
            "telegram_jobs_import", "market", "factcheck", "render", "pdf", "voice", "browse_budget", "research",
            "cv_template", "followup", "summary")
-SETTINGS_ARGS = ("show", "clear-pending", "apply *")  # never set-chat: owner-only, in a terminal
+SETTINGS_ARGS = ("show", "apply *")  # never set-chat (owner-only) or clear-pending (only after the owner applies)
 RULES = {
     "files": ("Read({data}/**)", "Glob({data}/**)", "Grep({data}/**)", "Read({root}/**)", "Glob({root}/**)",
               "Grep({root}/**)", "Write({data}/runs/**)", "Edit({data}/runs/**)", "Write({data}/jobs/**)",
@@ -131,6 +131,8 @@ def _hours(value) -> int:
 
 
 def _ps(text: str) -> str:
+    if re.search("[\u2018-\u201b]", text):  # PowerShell reads these as single quotes too
+        raise ValueError("value has a typographic single quote, which PowerShell reads as a quote")
     return "'" + text.replace("'", "''") + "'"
 
 
@@ -161,23 +163,39 @@ def windows_commands(settings: dict, plugin_root: Path) -> list[str]:
             trigger = f"New-ScheduledTaskTrigger -Daily -At {_ps(f'{h:02d}:{m:02d}')}"
         arg = _ps(f'"{script}" --routine {name}')
         cmds.append(f'Register-ScheduledTask {_task(name)} -Action (New-ScheduledTaskAction -Execute "python" '
-                    f"-Argument {arg}) -Trigger ({trigger}) "
-                    "-Settings (New-ScheduledTaskSettingsSet -StartWhenAvailable) -Force")
+                    f"-Argument {arg}) -Trigger ({trigger}) -Settings (New-ScheduledTaskSettingsSet "
+                    "-StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries) -Force")
     return cmds
 
 
 # No ">" may appear in a printed command (the gate reads it as a write and would deny, not ask), so the start
 # marker is printed with octal escapes and matched as three non-"<" characters.
-_SED = r"sed '/^# [^<]\{3\} career-hunter [^<]\{3\}$/,/^# <<< career-hunter <<<$/d'"
+_START_RE = r"^# [^<]\{3\} career-hunter [^<]\{3\}$"
+_END_RE = r"^# <<< career-hunter <<<$"
 _START = r"printf '# \076\076\076 career-hunter \076\076\076\n'"
+# Read the crontab once and refuse unless the markers pair up (none, or one of each), so sed never deletes
+# everything after a lone start marker.
+_READ = ("t=$(crontab -l 2>/dev/null); "
+         rf"""s=$(printf '%s\n' "$t" | grep -c '{_START_RE}'); e=$(printf '%s\n' "$t" | grep -c '{_END_RE}'); """
+         'if [ "$s" != "$e" ] || [ "$s" -gt 1 ]; then echo "career-hunter: unmatched or repeated career-hunter '
+         'markers in the crontab; fix them with crontab -e, then apply again" >&2; exit 1; fi; ')
+_OLD = rf"""[ -n "$t" ] && printf '%s\n' "$t" | sed '/{_START_RE}/,/{_END_RE}/d'"""
 
 
-def cron_command(settings: dict, plugin_root: Path) -> str:
-    """Rewrites only the marked career-hunter block of the user's crontab; every other line is kept."""
+def _cron_safe(path: str, what: str) -> str:
+    if re.search(r"[\"'`$%\\\r\n]", path):
+        raise ValueError(f"{what} has characters that are special to cron or the shell")
+    return path
+
+
+def cron_command(settings: dict, plugin_root: Path, claude: str) -> str:
+    """Rewrites only the marked career-hunter block of the user's crontab; every other line is kept.
+    claude is the absolute path found at plan time: cron's PATH rarely has it."""
     routines = _checked(settings)
-    root = Path(plugin_root).as_posix()
-    if re.search(r"[\"'`$%\\\r\n]", root):
-        raise ValueError("plugin path has characters that are special to cron or the shell")
+    root = _cron_safe(Path(plugin_root).as_posix(), "plugin path")
+    claude = _cron_safe(Path(claude).as_posix(), "claude path")
+    if not re.match(r"/|[A-Za-z]:/", claude):
+        raise ValueError("claude path must be absolute")
     lines = []
     for name in ROUTINES:
         r = routines[name]
@@ -189,14 +207,14 @@ def cron_command(settings: dict, plugin_root: Path) -> str:
         else:
             h, m = _hhmm(r["time"])
             when = f"{m} {h} * * *"
-        lines.append(f"'{when} python3 \"{root}/scripts/routine_run.py\" --routine {name}'")
+        lines.append(f"'{when} python3 \"{root}/scripts/routine_run.py\" --routine {name} --claude \"{claude}\"'")
     body = f"printf '%s\\n' {' '.join(lines)} '{CRON_END}'"
-    return f"(crontab -l 2>/dev/null | {_SED}; {_START}; {body}) | crontab -"
+    return f"{_READ}({_OLD}; {_START}; {body}) | crontab -"
 
 
 def remove_commands(os_name: str) -> list[str]:
     if os_name == "windows":
         return [_unregister(name) for name in ROUTINES]
     if os_name == "cron":
-        return [f"crontab -l 2>/dev/null | {_SED} | crontab -"]
+        return [f"{_READ}({_OLD}) | crontab -"]
     raise ValueError(f"unknown os {os_name!r}")
