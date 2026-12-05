@@ -30,8 +30,12 @@ Creating, changing or deleting an operating-system scheduler entry happens only 
 
 The agent can run `board.py submit-intent` without a prompt (it is a plugin script). The next browser click or Enter that you allow within 10 minutes then moves the card to `applied`, even if it was not the real Submit. Undo it on the board.
 
+Follow-up moves rest on message files the agent saves under `<run>/followup/`. `followup.py` checks them against the application record (thread, recipient domain, Djinni job, dates), but it does not fetch them again from Gmail or Djinni: the files are attested by the agent, not verified. A card can move on a fabricated file. Undo the move on the board.
+
+Shell text checks in an interactive session are a speed bump. Exotic spellings (cmd.exe caret escapes, quote splitting, environment-variable or brace expansion) are not all caught. These protections hold regardless of spelling: outbound MCP tools are gated by name (ask or deny), the owner-only scripts (`approve.py`, `browse_budget.py optin`, `settings.py set-chat`) refuse without a real console, and a headless run allows only the plugin's own scripts with allowlisted arguments.
+
 Prompt rules can be bypassed by prompt injection. The hook is text matching on tool names and commands, not a sandbox. Processes outside Claude Code hooks can edit the plugin, settings or approval records. Review `hooks/` and `scripts/` before installing.
 
 ## Reporting
 
-Open a private report to the maintainer (Michael Syvovol) through the repository's security advisory feature once a remote exists. No remote is configured yet, so there is no reporting channel until then.
+Open a private report to the maintainer (Michael Syvovol) through the GitHub repository's private security advisory feature (Security tab, "Report a vulnerability"). Do not open a public issue for a security problem.
