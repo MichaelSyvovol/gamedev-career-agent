@@ -1837,3 +1837,39 @@ def test_data_settings_json_is_owner_only(data, cache):
     assert _sh(data, extra, f"cat '{d}'") == "allow"
     assert _sh(data, extra, _cmd(root, "settings", "show")) == "allow"
     assert _sh(data, {**extra, **HEADLESS}, _cmd(root, "settings", f"apply --in {str(data).replace(chr(92), '/')}/runs/r1/s.json")) == "allow"
+
+
+U, GS = "mcp__claude_ai_Upwork__upwork__", "mcp__claude_ai_Google_Sheets__"
+MCP_TABLE = [  # (tool, interactive, headless); "gated" = deny without an approval record
+    (U + "update_profile", "deny", "deny"), (U + "start_attachment_upload", "deny", "deny"),
+    (U + "confirm_attachment_upload", "deny", "deny"), (U + "boost_profile", "deny", "deny"),
+    (U + "set_tool_permission", "deny", "deny"), (U + "manage_proposals", "deny", "deny"),
+    (U + "send_message", "deny", "deny"), (U + "respond_to_offer", "deny", "deny"), (U + "submit_milestones", "deny", "deny"),
+    (U + "set_tool_mode", "ask", "ask"), (U + "manage_portfolio", "ask", "ask"), (U + "save_job", "ask", "ask"),
+    ("mcp__claude_ai_Gmail__reply_all", "deny", "deny"), ("mcp__claude_ai_Gmail__reply", "deny", "deny"),
+    ("mcp__claude_ai_Gmail__send_message", "deny", "deny"), ("mcp__claude_ai_Gmail__forward", "deny", "deny"),
+    ("mcp__djinni__apply_to_job", "deny", "deny"), ("mcp__djinni__update_profile", "deny", "deny"),
+    ("mcp__claude_ai_Google_Drive__share_file", "deny", "deny"), ("mcp__claude_ai_Google_Drive__create_file", "deny", "deny"),
+    ("mcp__claude_ai_Google_Calendar__create_event", "deny", "deny"),
+    ("mcp__claude_ai_Google_Docs__update_doc", "ask", "ask"), ("mcp__claude_ai_Google_Slides__update_presentation", "ask", "ask"),
+    *[(GS + t, "ask", "ask") for t in ("append_values", "update_values", "batch_clear_values", "insert_dimension",
+                                       "update_formulas", "update_spreadsheet", "copy_sheet_to_another_spreadsheet")],
+    ("mcp__plugin_puppeteer_puppeteer__click", "ask", "deny"), ("mcp__plugin_puppeteer_puppeteer__fill", "ask", "deny"),
+    # read-only tools, owner-facing servers and the routine's Telegram reply keep passing
+    (U + "get_upload_status", "allow", "allow"), (U + "get_profile", "allow", "allow"), (U + "find_jobs", "allow", "allow"),
+    (U + "list_freelancer_proposals", "allow", "allow"), ("mcp__claude_ai_Gmail__list_drafts", "allow", "allow"),
+    ("mcp__claude_ai_Gmail__search_threads", "allow", "allow"), ("mcp__claude_ai_Google_Docs__read_doc", "allow", "allow"),
+    (GS + "get_values", "allow", "allow"), ("mcp__claude_ai_Google_Drive__download_file_content", "allow", "allow"),
+    ("mcp__claude_ai_Google_Drive__get_file_permissions", "allow", "allow"),
+    ("mcp__claude_ai_Google_Drive__list_shared_drives", "allow", "allow"), ("mcp__djinni__search_jobs", "allow", "allow"),
+    ("mcp__claude-artifacts__publish_version", "allow", "allow"), ("mcp__claude-artifacts__db_write", "allow", "allow"),
+    ("mcp__plugin_telegram_telegram__reply", "allow", "allow"),
+]
+
+
+@pytest.mark.parametrize("tool,interactive,headless", MCP_TABLE)
+def test_real_mcp_tool_decisions(data, cache, tool, interactive, headless):
+    *_, extra = cache
+    ti = {"x": "y"}
+    assert _gate(data, {"tool_name": tool, "tool_input": ti}, extra) == interactive
+    assert _gate(data, {"tool_name": tool, "tool_input": ti}, {**extra, **HEADLESS}) == headless

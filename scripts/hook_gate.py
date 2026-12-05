@@ -28,6 +28,7 @@ GATED_TOOLS = frozenset({
     "mcp__djinni__archive_conversation",
     "mcp__claude_ai_Gmail__send_message",
     "mcp__claude_ai_Gmail__reply",
+    "mcp__claude_ai_Gmail__reply_all",
     "mcp__claude_ai_Gmail__forward",
     "mcp__claude_ai_Upwork__upwork__manage_proposals",
     "mcp__claude_ai_Upwork__upwork__respond_to_offer",
@@ -46,12 +47,18 @@ DRAFT_TOOL = re.compile(r"mcp__[\w-]*gmail[\w-]*__(?:create|update)_draft", re.I
 # The same djinni and Gmail outbound tools under any server name.
 GATED_PATTERN = re.compile(
     r"mcp__[\w-]*djinni[\w-]*__(?:apply_to_job|reply_in_conversation|upload_cv|update_profile|create_subscription"
-    r"|update_subscription|delete_subscription|archive_conversation)|mcp__[\w-]*gmail[\w-]*__(?:send_message|reply|forward)",
+    r"|update_subscription|delete_subscription|archive_conversation)|mcp__[\w-]*gmail[\w-]*__(?:send_message|reply(?:_all)?|forward)",
     re.IGNORECASE)
-# Both verb lists count only as the leading word of the action name (after a server-name prefix), so read tools such
-# as list_shared_drives or list_comments stay silent. OUTBOUND_NAME needs an approval; OUTBOUND_LEAD only asks.
-OUTBOUND_NAME = re.compile(r"(?:apply|send|submit|upload|share|forward|invite)(?![a-z])", re.IGNORECASE)
-OUTBOUND_LEAD = re.compile(r"(?:reply|post|publish|comment|respond|propos(?:e|al)|accept|rsvp)(?![a-z])", re.IGNORECASE)
+# Words of an MCP action name (after a server-name prefix, split on "_" and other separators). Any word counts, unless
+# the first word is a read verb (get_upload_status, list_shared_drives, get_file_permissions stay silent).
+# OUTBOUND_NAME needs an approval; OUTBOUND_LEAD only asks.
+READ_VERBS = frozenset({"get", "list", "search", "read", "find", "download", "fetch", "query", "view", "describe"})
+OUTBOUND_NAME = frozenset({"apply", "send", "submit", "upload", "share", "forward", "invite", "boost", "profile",
+                           "permission", "permissions"})
+OUTBOUND_LEAD = frozenset({"reply", "post", "publish", "comment", "respond", "propose", "proposal", "proposals", "accept",
+                           "rsvp", "update", "append", "clear", "insert", "copy", "create", "delete", "edit", "write",
+                           "set", "add", "remove", "modify", "patch", "put", "move", "rename", "trash", "archive",
+                           "manage", "confirm", "save"})
 # Owner-facing: Telegram replies go only to the owner's allowlisted chat; artifacts start private to the owner.
 OWNER_FACING_SERVERS = ("mcp__plugin_telegram_telegram__", "mcp__claude-artifacts__")
 _FLAGS = r"(?:\s+-[\w.-]+(?:[ \t=]+[^\s-]\S*)?)*?"
@@ -86,7 +93,7 @@ SCHEDULER_SHELL = re.compile(
 # The PowerShell tool without an inline runtime: only web cmdlets and .NET network classes, not words like https.
 PS_NET = re.compile(r"invoke-webrequest|invoke-restmethod|\biwr\b|\birm\b|webclient|httpclient|webrequest|net\.sockets"
                     r"|tcpclient|udpclient|start-bitstransfer|send-mailmessage", re.IGNORECASE)
-BROWSER_PREFIXES = ("mcp__claude-in-chrome__", "mcp__plugin_browser-use", "mcp__plugin_chrome-devtools", "mcp__puppeteer__",
+BROWSER_PREFIXES = ("mcp__claude-in-chrome__", "mcp__plugin_browser-use", "mcp__plugin_chrome-devtools", "mcp__puppeteer__", "mcp__plugin_puppeteer",
                     "mcp__chrome-devtools__", "mcp__browser-use__", "mcp__playwright__")
 BROWSER_ACTION = re.compile(
     r"computer|exec|run_code|evaluate|type|fill|select|click|press_key|form_input|javascript|drag|drop|batch|dialog"
@@ -157,8 +164,12 @@ def _action(tool: str) -> str:
 
 
 def _mcp_verb(tool: str, verbs) -> bool:
-    return (tool.startswith("mcp__") and not tool.startswith(OWNER_FACING_SERVERS)
-            and bool(verbs.match(_action(tool))))
+    if not tool.startswith("mcp__") or tool.startswith(OWNER_FACING_SERVERS):
+        return False
+    if verbs is OUTBOUND_LEAD and _is_browser(tool):
+        return False  # browser actions ask by their own rule; tab and page creation is navigation, checked for consent
+    words = [w for w in re.split(r"[^a-z0-9]+", _action(tool)) if w]
+    return bool(words) and words[0] not in READ_VERBS and any(w in verbs for w in words)
 
 
 def _is_gated(tool: str, env) -> bool:
@@ -180,7 +191,7 @@ def _is_browser_submit(tool: str) -> bool:
 # Exact server names (the third part of mcp__<server>__<action>) whose calls can be an application's final Submit.
 BROWSER_SERVERS = frozenset({"claude-in-chrome", "playwright", "plugin_playwright_playwright", "puppeteer",
                              "chrome-devtools", "plugin_chrome-devtools-mcp_chrome-devtools", "browser-use",
-                             "plugin_browser-use_browser-use"})
+                             "plugin_browser-use_browser-use", "plugin_puppeteer_puppeteer"})
 COMPUTER_CLICKS = ("left_click", "double_click", "triple_click")
 
 
@@ -613,7 +624,7 @@ def _evaluate(raw: bytes, env, now):
         return (_decision("ask", "creating an email draft puts text in the owner's mailbox; the owner must confirm"),
                 tool, tool_input, None)
     if _mcp_verb(tool, OUTBOUND_LEAD):
-        return (_decision("ask", "this tool can reply, post or publish to other people; the owner must confirm it"),
+        return (_decision("ask", "this tool can reply, post, publish or change data outside this machine; the owner must confirm it"),
                 tool, tool_input, None)
     return None, tool, tool_input, None
 
