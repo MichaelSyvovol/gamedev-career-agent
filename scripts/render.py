@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from hunter.datadir import job_dir, resolve_data_dir  # noqa: E402
+from hunter.datadir import job_folder, resolve_data_dir  # noqa: E402
 from hunter.factcheck import content_hash  # noqa: E402
 from hunter.render import ats_warnings, message_text, to_html, to_markdown, to_text  # noqa: E402
 
@@ -49,7 +49,7 @@ def main(argv=None) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     root = a.data_dir or resolve_data_dir()
     try:
-        folder = job_dir(root, a.id, create=False)
+        folder = job_folder(root, a.id)
     except ValueError as e:
         print(f"input error: {e}", file=sys.stderr)
         return 2

@@ -56,6 +56,7 @@ def link_drafts(root: Path, mapping: dict[str, str]) -> tuple[dict, list]:
     except (OSError, ValueError):
         links = {}
     ids = [r["id"] for r in tracker.load(root)]
+    tracked = set(ids)
     linked, left = {}, []
     by_key: dict[tuple, list[str]] = {}
     for d in sorted((root / "jobs").glob("*/posting.json")):
@@ -72,7 +73,11 @@ def link_drafts(root: Path, mapping: dict[str, str]) -> tuple[dict, list]:
             o = store.load_posting(root, i)
             hits = by_key.get((o.company, o.title), []) if o else []
             folder = hits[0] if len(hits) == 1 else None
-        if folder is None or not job_dir(root, folder, create=False).is_dir():
+        try:
+            ok = folder is not None and job_dir(root, folder, create=False).is_dir()
+        except ValueError:
+            ok = False
+        if not ok:
             left.append(i)
             continue
         links.setdefault(i, {"run": None, "digest": None})["job"] = folder
@@ -101,8 +106,9 @@ def main_link_drafts(argv) -> int:
     for i in left:
         print(f"not linked: {i}")
     taken = set(linked.values())
+    tracked = {r["id"] for r in tracker.load(a.data_dir)}
     for f in sorted(folders):
-        if f.name not in taken and f.name not in {r["id"] for r in tracker.load(a.data_dir)}:
+        if f.name not in taken and f.name not in tracked:
             print(f"unmatched folder: {f.name}")
     return 1 if left else 0
 

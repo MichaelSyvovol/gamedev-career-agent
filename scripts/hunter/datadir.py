@@ -37,6 +37,18 @@ def job_dir(root: Path, job_id: str, create: bool = True) -> Path:
     return path
 
 
+def job_folder(root: Path, job_id: str) -> Path:
+    """The one resolver for a job's drafts folder: jobs/<tracker id>, else the `job` alias in backfill-links.json."""
+    own = job_dir(root, job_id, create=False)
+    if own.is_dir():
+        return own
+    try:
+        alias = json.loads((Path(root) / "backfill-links.json").read_text(encoding="utf-8"))[job_id]["job"]
+        return job_dir(root, alias, create=False)
+    except (OSError, ValueError, KeyError, TypeError):
+        return own
+
+
 def load_profile(root: Path) -> Profile:
     return Profile.from_dict(json.loads((root / "profile.json").read_text(encoding="utf-8")))
 

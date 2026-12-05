@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from hunter.datadir import job_dir, load_profile, resolve_data_dir  # noqa: E402
+from hunter.datadir import job_folder, load_profile, resolve_data_dir  # noqa: E402
 from hunter.drafts import check_shape  # noqa: E402
 from hunter.factcheck import CvUnavailable, Problem, check_cv, check_message, content_hash, load_cv_text  # noqa: E402
 from hunter.voice import inventory, label, profile_cap  # noqa: E402
@@ -46,7 +46,7 @@ def main(argv=None) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     root = a.data_dir or resolve_data_dir()
     try:
-        folder = job_dir(root, a.id, create=False)
+        folder = job_folder(root, a.id)
         cv_text = load_cv_text(load_profile(root))
         if not folder.is_dir():
             raise ValueError(f"no job folder {folder}")

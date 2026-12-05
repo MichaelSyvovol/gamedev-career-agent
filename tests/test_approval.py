@@ -266,3 +266,15 @@ def test_addrs_strict(to):
     from hunter.approval import _addrs
     assert _addrs("hire@example.com") == _addrs(["Hire <Hire@Example.com>"]) == ["hire@example.com"]
     assert _addrs(to) != ["hire@example.com"]
+
+
+def test_board_approved_follows_alias(tmp_path):
+    from hunter import board
+    from hunter.approval import board_approved
+    j = _board_job(tmp_path, state="drafted", id="djinni-1")
+    j.rename(tmp_path / "jobs" / "acme-qa")
+    (tmp_path / "backfill-links.json").write_text(json.dumps({"djinni-1": {"run": "r", "digest": None, "job": "acme-qa"}}), encoding="utf-8")
+    j = board.job_folder(tmp_path, "djinni-1")
+    assert j.name == "acme-qa"
+    assert board.apply_moves(tmp_path, [{"id": "djinni-1", "to": "approved", "draft_hash": board.draft_hash(j)}])[0]["ok"]
+    assert board_approved(tmp_path, "djinni-1")

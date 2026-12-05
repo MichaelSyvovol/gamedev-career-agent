@@ -75,6 +75,15 @@ def test_link_drafts_links_exact_match_only(tmp_path):
 
 def test_link_drafts_map_flag(tmp_path):
     seed_job(tmp_path, "weird", "Other", "Thing")
-    link(tmp_path, "--map", "djinni-1=weird")
+    cp = link(tmp_path, "--map", "djinni-1=weird")
+    assert "linked djinni-1 -> jobs/weird" in cp.stdout and cp.returncode == 0
     assert links_of(tmp_path)["djinni-1"]["job"] == "weird" and links_of(tmp_path)["djinni-1"]["run"] == "r1"
     assert link(tmp_path, "--map", "djinni-1=missing").returncode == 1
+
+
+def test_link_drafts_bad_map_folder_is_not_linked(tmp_path):
+    seed_job(tmp_path, "weird", "Other", "Thing")
+    for bad in ("../x", "bad/name"):
+        cp = link(tmp_path, "--map", f"djinni-1={bad}")
+        assert cp.returncode == 1 and "not linked: djinni-1" in cp.stdout and "Traceback" not in cp.stderr
+    assert "job" not in links_of(tmp_path)["djinni-1"]

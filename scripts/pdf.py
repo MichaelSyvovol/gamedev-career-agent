@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from hunter.datadir import job_dir, resolve_data_dir  # noqa: E402
+from hunter.datadir import job_folder, resolve_data_dir  # noqa: E402
 
 CANDIDATES = (
     r"C:\Program Files\Google\Chrome\Application\chrome.exe",
@@ -36,7 +36,7 @@ def main() -> int:
     ap.add_argument("--id", required=True)
     a = ap.parse_args()
     try:
-        folder = job_dir(a.root or resolve_data_dir(), a.id)
+        folder = job_folder(a.root or resolve_data_dir(), a.id)
     except ValueError as e:
         print(f"input error: {e}", file=sys.stderr)
         return 2

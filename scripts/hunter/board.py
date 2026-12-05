@@ -9,7 +9,7 @@ from pathlib import Path
 
 from . import market as mkt, store, tracker
 from .approval import _addrs
-from .datadir import job_dir, write_atomic
+from .datadir import job_dir, job_folder, write_atomic  # noqa: F401
 from .models import Opportunity
 from .urls import public_https
 
@@ -137,18 +137,6 @@ def card(row: dict, posting: Opportunity | None, job: Path | None, market: dict 
         "local": str(job) if drafts else None, "draft_hash": dh, "payload": pay,
         "payload_hash": payload_hash(pay) if pay else None,
     }
-
-
-def job_folder(root: Path, id: str) -> Path:
-    """The one resolver for a job's drafts folder: jobs/<tracker id>, else the `job` alias recorded in backfill-links.json."""
-    own = job_dir(root, id, create=False)
-    if own.is_dir():
-        return own
-    try:
-        alias = json.loads((Path(root) / "backfill-links.json").read_text(encoding="utf-8"))[id]["job"]
-        return job_dir(root, alias, create=False)
-    except (OSError, ValueError, KeyError, TypeError):
-        return own
 
 
 def build_cards(root: Path) -> list[dict]:
