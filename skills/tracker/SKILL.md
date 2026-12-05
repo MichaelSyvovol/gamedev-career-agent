@@ -48,5 +48,5 @@ The tracker library refuses anything else (`forbidden transition`). Same-state w
 ## What the agent does and does not do
 
 - The pipeline writes `discovered`, `scored`, `filtered-out`. The agent may use `set` for `drafted`, `rejected`, `closed`, `discovered` and `scored`, only when the owner asks, and only along the allowed transitions (a forbidden one exits 1 with the reason). A row with the same company and title found again in a later run reuses its row instead of creating a duplicate.
-- `approved`, `applied`, `replied`, `interview` and `offer` come from the owner. The agent only reads and reports them. Do not edit `tracker.tsv` or `history.jsonl` directly and do not call the tracker library to set those states.
+- `approved`, `applied`, `replied`, `interview` and `offer` come from the owner. `applied` also comes from a confirmed send: after an owner-allowed Gmail send or Djinni apply of a board-approved job, or an allowed final Submit click (board skill), a hook moves the card and writes `<data>/approvals/applied-<id>.json`. The agent still never sets `applied` by hand. The agent only reads and reports these states. Do not edit `tracker.tsv` or `history.jsonl` directly and do not call the tracker library to set those states.
 - Follow-up drafting is out of scope for M1: say it does not exist yet.

@@ -1066,11 +1066,14 @@ def test_new_own_scripts_pass(cache, name):
     assert hook_gate._is_own_script(_cmd(root, name, "show"), extra)
 
 
-def test_gate_never_allows(data, cache):
-    import hook_gate
-    root, _, extra = cache
-    env = _env(data, extra)
+FINAL_SUBMIT = "FINAL SUBMIT for T at Acme: allow only if this click submits the application"
+
+
+def _never_allow_raws(data, root):
+    from hunter import board
     write_record(data, APPLY, *action_from_tool_input(APPLY_INPUT), fields=APPLY_INPUT)
+    _board_job(data)
+    board.submit_intent(data, "a1")
     recorded = {"tool_name": APPLY, "tool_input": APPLY_INPUT}
     events = [recorded, {"tool_name": APPLY, "tool_input": {**APPLY_INPUT, "job_id": "999"}},
               {"tool_name": "mcp__claude_ai_Gmail__send_message", "tool_input": {"to": "a@b.test", "body": "x"}},
@@ -1087,14 +1090,62 @@ def test_gate_never_allows(data, cache):
                 _cmd(root, "applied_hook"), "schtasks /Create /TN x", "crontab -", "echo x > approvals/y",
                 "python -c 'import urllib'", "powershell -enc AAAA"]
     events += [{"tool_name": tool, "tool_input": {"command": c}} for c in commands for tool in ("Bash", "PowerShell")]
-    raws = [json.dumps({"cwd": str(data), **e}).encode("utf-8") for e in events] + [b"{not json", b"", b"[]"]
+    events.append({"tool_name": "mcp__claude-in-chrome__computer", "tool_input": {"action": "left_click", "ref": "e9"}})
+    return [json.dumps({"cwd": str(data), **e}).encode("utf-8") for e in events] + [b"{not json", b"", b"[]"]
+
+
+def test_gate_never_allows(data, cache):
+    import hook_gate
+    root, _, extra = cache
+    env = _env(data, extra)
     seen = set()
-    for raw in raws:
+    for raw in _never_allow_raws(data, root):
         out = hook_gate.decide(raw, env)
         kind = out["hookSpecificOutput"]["permissionDecision"] if out else "passthrough"
         assert kind != "allow", raw
         seen.add(kind)
     assert {"ask", "deny", "passthrough"} <= seen
+
+
+def test_never_allow_list_includes_final_submit(data, cache):
+    import hook_gate
+    root, _, extra = cache
+    reasons = [(out or {}).get("hookSpecificOutput", {}).get("permissionDecisionReason")
+               for out in (hook_gate.decide(raw, _env(data, extra)) for raw in _never_allow_raws(data, root))]
+    assert FINAL_SUBMIT in reasons
+
+
+def test_final_submit_reason_in_gate(data):
+    from hunter import board
+    plain = run_hook(data, {"tool_name": BROWSER_SUBMIT[0], "tool_input": {"ref": "e1"}})["permissionDecisionReason"]
+    assert "FINAL SUBMIT" not in plain
+    _board_job(data)
+    _board_job(data, id="b2", url="https://x.test/b2")
+    board.submit_intent(data, "a1", now=time.time() - 601)
+    assert run_hook(data, {"tool_name": BROWSER_SUBMIT[0], "tool_input": {"ref": "e1"}})["permissionDecisionReason"] == plain
+    board.submit_intent(data, "a1")
+    for tool in BROWSER_SUBMIT:
+        out = run_hook(data, {"tool_name": tool, "tool_input": {"ref": "e1"}})
+        assert (out["permissionDecision"], out["permissionDecisionReason"]) == ("ask", FINAL_SUBMIT), tool
+    for tool in BROWSER_READ:
+        assert decision(run_hook(data, {"tool_name": tool, "tool_input": {}})) == "allow"
+    board.submit_intent(data, "b2")  # two fresh intents: no job can be named
+    assert run_hook(data, {"tool_name": BROWSER_SUBMIT[0], "tool_input": {"ref": "e1"}})["permissionDecisionReason"] == plain
+
+
+def test_write_to_applied_and_intent_denied(data, cache):
+    root, _, extra = cache
+    for name in ("applied-a1.json", "submit-intent-a1.json"):
+        target = data / "approvals" / name
+        for payload in ({"tool_name": "Write", "tool_input": {"file_path": str(target), "content": "{}"}},
+                        {"tool_name": "Edit", "tool_input": {"file_path": str(target), "old_string": "a", "new_string": "b"}},
+                        {"tool_name": "Write", "tool_input": {"file_path": f"approvals/{name}"}, "cwd": str(data)}):
+            assert _gate(data, payload, extra) == "deny", payload
+        t = str(target).replace("\\", "/")
+        for command in (f"echo {{}} > {t}", f"echo {{}} > approvals/{name}", f"Set-Content -Path {t} -Value x",
+                        f"cp x.json {t}", f"python -c \"open('{t}','w')\""):
+            for tool in ("Bash", "PowerShell"):
+                assert _sh(data, extra, command, tool=tool, cwd=str(data)) == "deny", (tool, command)
 
 
 # Task 26 security review: own-script arguments, data-folder files, headless mode

@@ -51,6 +51,12 @@ Run when the owner asks, and at the start and the end of every discover or evalu
 8. Accounts: `python "${CLAUDE_PLUGIN_ROOT}/scripts/accounts.py" list --json`, and `set` one `accounts/{site}` per row with exactly `site`, `registered`, `profile_filled`, `date`, `profile_url` (null stays null). Delete docs whose site is no longer listed. Never write anything else here.
 9. `db_write` `meta/sync` last, after steps 7 and 8: `at` (now, UTC ISO), `plugin_root` (`${CLAUDE_PLUGIN_ROOT}` with forward slashes), `cards` (count), `results` (the pull lines, or `[]`), `watchlist` (ids pushed in step 7).
 
+## Applied cards and the final submit
+
+A card reaches `applied` only from the owner: a move on the page (the page's `sent` row too), or a confirmed send. After a Gmail send or Djinni apply that the gate matched to a board-approved job and the owner allowed, a PostToolUse hook (`scripts/applied_hook.py`) moves the card and writes `<data>/approvals/applied-<id>.json`. You never move a card to `applied` yourself and never write in `approvals/`.
+
+For a form or ATS application of a board-approved job, when the owner asks you to submit it in the browser: right before the final Submit click run `python "${CLAUDE_PLUGIN_ROOT}/scripts/board.py" submit-intent --id <job>` (one command; valid 10 minutes; refused unless the job is approved with its current drafts), then make that one click. The gate's prompt then reads "FINAL SUBMIT for <title> at <company>"; after the owner allows it, the hook moves the card. Do not run `submit-intent` for any other click or in a routine. A card moved by a click that was not the real Submit is the owner's to move back.
+
 ## Static fallback
 
 Use it when `publish_files` and `publish_version` are unavailable or refused, when `declare_capabilities` fails, or when `db_*` calls fail because the db is unavailable for this owner:

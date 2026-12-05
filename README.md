@@ -108,7 +108,7 @@ claude plugin install career-hunter@career-hunter-local
 
 Then check Python, the data folder and the manifest. Inside Claude Code the setup skill runs `python "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.py"` for you. From a terminal, use the installed plugin folder (`python "<plugin folder>/scripts/doctor.py"`; `claude plugin list` shows where it is) or `python scripts/doctor.py` from a clone.
 
-Review `hooks/` and `scripts/` before installing. The plugin registers a PreToolUse hook that runs on every tool call, and its scripts read and write files in your data folder.
+Review `hooks/` and `scripts/` before installing. The plugin registers a PreToolUse hook that runs on every tool call, a PostToolUse hook for MCP tools, and its scripts read and write files in your data folder.
 
 ## Data and privacy
 
@@ -126,6 +126,8 @@ Nothing outbound happens without the owner. Layers:
    - Read-only browser tools (navigate, read page text) pass, within the site consents above. Telegram replies to your own chat and artifacts (private to you) are exempt.
    - The plugin's own scripts run without a prompt only when the command is exactly `python "<plugin folder>/scripts/<name>.py" <args>` with no shell metacharacters in the arguments.
 3. `scripts/approve.py --tool <tool> --input-file <json>` creates a single-use record for exactly that tool input, needs a real terminal, and is run only by the owner. The agent writes the input to `<data>/pending/<n>.json` and tells you the command; it does not run it. On the board, your Approve or Send click records the approval bound to a hash of the exact drafts, and the gate still asks at the final action.
+
+Applied on a confirmed send: after a Gmail send or Djinni apply that maps to a board-approved job and returns a message or application id, or after an allowed browser click while exactly one fresh submit intent exists (`board.py submit-intent --id <job>`, valid 10 minutes; the gate then asks with "FINAL SUBMIT for <title> at <company>"), a PostToolUse hook (`scripts/applied_hook.py`) moves the card from `approved` to `applied` and writes `<data>/approvals/applied-<id>.json`. Open points: an owner allow-rule for a browser click skips the prompt, so the gate reason is not shown: unverified. The exact `tool_response` shapes of the Gmail and Djinni connectors (the hook needs an `id` in them): unverified.
 
 The agent never auto-sends. Every gated decision (allow, ask, deny) is appended as one JSON line to `<data>/gate-log.jsonl`: timestamp, tool, decision, a SHA-256 hash of the action and the reason. Content is never logged. A logging failure does not change the decision.
 

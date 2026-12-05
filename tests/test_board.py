@@ -383,3 +383,79 @@ def test_job_folder_alias_key_in_backfill_links(tmp_path):
     assert links["djinni-1"] == {"run": "r1", "digest": None, "job": "acme-qa"}
     _alias(tmp_path, "djinni-2", "../x")
     assert board.job_folder(tmp_path, "djinni-2") == (tmp_path / "jobs" / "djinni-2").resolve()
+
+
+def _approved(root, i="a1"):
+    seed(root, i=i)
+    j = fill(root, i)
+    assert board.apply_moves(root, [{"id": i, "to": "approved", "draft_hash": board.draft_hash(j)}])[0]["ok"]
+    return j
+
+
+def test_owner_move_to_applied_writes_owner_evidence(tmp_path):
+    _approved(tmp_path)
+    assert board.apply_moves(tmp_path, [{"id": "a1", "to": "applied"}])[0]["ok"]
+    ev = json.loads((tmp_path / "approvals" / "applied-a1.json").read_text(encoding="utf-8"))
+    assert ev["via"] == "owner" and ev["at"] and set(ev) == {"via", "at"}
+    assert board.apply_moves(tmp_path, [{"id": "a1", "to": "replied"}])[0]["ok"]
+    assert json.loads((tmp_path / "approvals" / "applied-a1.json").read_text(encoding="utf-8")) == ev
+
+
+def test_board_sent_move_keeps_hook_evidence(tmp_path):
+    _approved(tmp_path)
+    tracker.confirm_applied(tmp_path, "a1", {"via": "gmail", "message_id": "m1", "thread_id": "t1"})
+    assert board.apply_moves(tmp_path, [{"id": "a1", "to": "applied"}])[0]["ok"]  # the page's `sent` row, pulled later
+    ev = json.loads((tmp_path / "approvals" / "applied-a1.json").read_text(encoding="utf-8"))
+    assert (ev["via"], ev["thread_id"]) == ("gmail", "t1")
+
+
+def test_refused_owner_move_to_applied_writes_no_evidence(tmp_path):
+    seed(tmp_path)
+    assert board.apply_moves(tmp_path, [{"id": "a1", "to": "rejected"}])[0]["ok"]
+    assert not board.apply_moves(tmp_path, [{"id": "a1", "to": "applied"}])[0]["ok"]
+    assert not (tmp_path / "approvals" / "applied-a1.json").exists()
+
+
+def test_submit_intent_needs_board_approval(tmp_path):
+    seed(tmp_path)
+    j = fill(tmp_path)
+    for bad in ("a1", "missing", "../x"):
+        try:
+            board.submit_intent(tmp_path, bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(bad)
+    board.apply_moves(tmp_path, [{"id": "a1", "to": "approved", "draft_hash": board.draft_hash(j)}])
+    path = board.submit_intent(tmp_path, "a1", now=1000.0)
+    assert path == tmp_path / "approvals" / "submit-intent-a1.json"
+    assert [i["id"] for i in board.fresh_intents(tmp_path, now=1600.0)] == ["a1"]
+    assert board.fresh_intents(tmp_path, now=1601.0) == []
+    (j / "cv.md").write_text("changed", encoding="utf-8")
+    try:
+        board.submit_intent(tmp_path, "a1")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("stale drafts")
+
+
+def test_fresh_intents_ignore_forged_or_broken_files(tmp_path):
+    d = tmp_path / "approvals"
+    d.mkdir()
+    (d / "submit-intent-a1.json").write_text(json.dumps({"id": "b2", "at": 1000.0}), encoding="utf-8")
+    (d / "submit-intent-c3.json").write_text("{bad", encoding="utf-8")
+    (d / "submit-intent-d4.json").write_text(json.dumps({"id": "d4", "at": "1000"}), encoding="utf-8")
+    (d / "submit-intent-e5.json").write_text(json.dumps({"id": "e5", "at": 2000.0}), encoding="utf-8")  # in the future
+    assert board.fresh_intents(tmp_path, now=1100.0) == []
+
+
+def test_cli_submit_intent(tmp_path):
+    _approved(tmp_path)
+    run = lambda *a: subprocess.run([sys.executable, str(SCRIPTS / "board.py"), "--root", str(tmp_path), *a],  # noqa: E731
+                                    capture_output=True, text=True)
+    r = run("submit-intent", "--id", "a1")
+    assert r.returncode == 0 and "submit-intent-a1.json" in r.stdout
+    assert [i["id"] for i in board.fresh_intents(tmp_path)] == ["a1"]
+    r = run("submit-intent", "--id", "zz")
+    assert r.returncode == 1 and r.stderr.startswith("refused:")

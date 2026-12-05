@@ -550,7 +550,8 @@ def _evaluate(raw: bytes, env, now):
         return (_deny("headless run: this browser address is not covered by the owner's browse consent"),
                 tool, tool_input, None)
     if _is_browser_submit(tool):
-        return (_decision("ask", "browser click, typing, script and form tools can submit; the owner must confirm each call"),
+        return (_decision("ask", _final_submit(datadir, env, now)
+                          or "browser click, typing, script and form tools can submit; the owner must confirm each call"),
                 tool, tool_input, None)
     if DRAFT_TOOL.fullmatch(tool):
         return (_decision("ask", "creating an email draft puts text in the owner's mailbox; the owner must confirm"),
@@ -559,6 +560,20 @@ def _evaluate(raw: bytes, env, now):
         return (_decision("ask", "this tool can reply, post or publish to other people; the owner must confirm it"),
                 tool, tool_input, None)
     return None, tool, tool_input, None
+
+
+def _final_submit(datadir, env, now) -> str | None:
+    """The final-submit reason while exactly one fresh submit intent exists (board.py submit-intent), else None."""
+    try:
+        from hunter import board, tracker
+        root = datadir.resolve_data_dir(env)
+        intents = board.fresh_intents(root, now)
+        if len(intents) != 1:
+            return None
+        row = next(r for r in tracker.load(root) if r["id"] == intents[0]["id"])
+        return f"FINAL SUBMIT for {row['title']} at {row['company']}: allow only if this click submits the application"
+    except Exception:  # the plain browser reason still asks
+        return None
 
 
 def _urls(obj, key: str = ""):

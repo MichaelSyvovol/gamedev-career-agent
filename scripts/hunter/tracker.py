@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -171,4 +172,39 @@ def owner_move(root: Path, id: str, state: str, note: str = "") -> None:
         raise ValueError("approved is set only by apply_moves with a matching draft_hash")
     if state not in STATES:
         raise ValueError(f"unknown state: {state}")
-    _move(root, id, state, note)
+    if state == "applied":  # every applied card gets an evidence file; a hook-written one is kept
+        _to_applied(root, id, {"via": "owner"}, note, keep=True)
+    else:
+        _move(root, id, state, note)
+
+
+def applied_file(root: Path, id: str) -> Path:
+    """<data>/approvals/applied-<id>.json: outside jobs/, so only plugin code writes it (the gate protects approvals/)."""
+    from .datadir import job_dir
+    job_dir(Path(root), id, create=False)  # validates the id, which becomes part of a file name
+    return Path(root) / "approvals" / f"applied-{id}.json"
+
+
+def _to_applied(root: Path, id: str, evidence: dict, note: str, keep: bool = False) -> None:
+    from .datadir import write_atomic
+    path = applied_file(root, id)
+    old = path.read_bytes() if path.exists() else None
+    if old is None or not keep:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        write_atomic(path, json.dumps({"at": at, **evidence}, ensure_ascii=False, indent=2))
+    try:
+        _move(root, id, "applied", note)
+    except BaseException:
+        path.unlink(missing_ok=True) if old is None else write_atomic(path, old)
+        raise
+
+
+def confirm_applied(root: Path, id: str, evidence: dict) -> None:
+    """applied after a confirmed send or allowed final submit; only from approved, anything else changes nothing."""
+    row = next((r for r in load(root) if r["id"] == id), None)
+    if row is None or row["state"] != "approved":
+        print(f"confirm_applied: {id} is {row['state'] if row else 'not tracked'}, not approved; nothing moved",
+              file=sys.stderr)
+        return
+    _to_applied(root, id, evidence, "confirmed send")

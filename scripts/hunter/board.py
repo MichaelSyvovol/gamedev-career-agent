@@ -4,11 +4,12 @@ import hashlib
 import html
 import json
 import re
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import market as mkt, store, tracker
-from .approval import _addrs
+from .approval import _addrs, board_approved
 from .datadir import job_dir, job_folder, write_atomic  # noqa: F401
 from .models import Opportunity
 from .urls import public_https
@@ -219,6 +220,37 @@ def apply_moves(root: Path, moves: list[dict]) -> list[dict]:
         except (ValueError, TimeoutError, OSError, TypeError) as e:
             results.append({"id": id, "ok": False, "reason": str(e)})
     return results
+
+
+INTENT_TTL = 600  # seconds a final-submit intent stays fresh
+
+
+def submit_intent(root: Path, id: str, now: float | None = None) -> Path:
+    """<data>/approvals/submit-intent-<id>.json: the next allowed browser submit applies for this board-approved job."""
+    now = time.time() if now is None else now
+    job_dir(Path(root), id, create=False)  # validates the id, which becomes part of a file name
+    if not board_approved(root, id):
+        raise ValueError(f"{id} is not approved on the board with its current drafts")
+    path = Path(root) / "approvals" / f"submit-intent-{id}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    write_atomic(path, json.dumps({"id": id, "at": now}))
+    return path
+
+
+def fresh_intents(root: Path, now: float | None = None) -> list[dict]:
+    """Intents written in the last INTENT_TTL seconds whose id matches their file name: [{id, at, path}]."""
+    now = time.time() if now is None else now
+    out = []
+    for path in sorted((Path(root) / "approvals").glob("submit-intent-*.json")):
+        try:
+            rec = json.loads(path.read_text(encoding="utf-8"))
+            id, at = rec["id"], rec["at"]
+            if (isinstance(id, str) and path.name == f"submit-intent-{id}.json" and isinstance(at, (int, float))
+                    and 0 <= now - at <= INTENT_TTL):
+                out.append({"id": id, "at": at, "path": path})
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return out
 
 
 def _link(c: dict) -> str:

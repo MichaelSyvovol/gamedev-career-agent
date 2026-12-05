@@ -15,9 +15,19 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name, flag in (("export", "--out"), ("pull", "--in"), ("html", "--out")):
         sub.add_parser(name).add_argument(flag, dest="path", type=Path, required=True)
+    sub.add_parser("submit-intent", help="run right before the final Submit click of a board-approved job").add_argument(
+        "--id", required=True)
     a = ap.parse_args(argv)
     root = a.root or resolve_data_dir()
     sys.stdout.reconfigure(encoding="utf-8")
+    if a.cmd == "submit-intent":
+        try:
+            path = board.submit_intent(root, a.id)
+        except (OSError, ValueError) as e:
+            print(f"refused: {e}", file=sys.stderr)
+            return 1
+        print(f"wrote {path} (valid {board.INTENT_TTL // 60} minutes)")
+        return 0
     if a.cmd == "pull":
         try:
             moves = json.loads(a.path.read_text(encoding="utf-8"))
