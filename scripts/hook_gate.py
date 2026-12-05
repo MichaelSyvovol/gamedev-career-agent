@@ -572,6 +572,8 @@ def _evaluate(raw: bytes, env, now):
         if not isinstance(tool_input, dict) or _touches_protected(tool, tool_input, cwd, env, datadir):
             return (_deny("the approvals folder, approval tooling, plugin files and Claude settings are owner-only"),
                     tool, tool_input, None)
+        if tool in SHELL_TOOLS and _headless(env) and not _is_own_script(tool_input.get("command"), env, cwd):
+            return _deny("headless run: the shell runs only the plugin scripts by their exact path"), tool, tool_input, None
         if tool in SHELL_TOOLS and _scheduler_shell(str(tool_input.get("command", ""))):
             return (_decision("ask", "this command changes the operating system scheduler; the owner must allow it"),
                     tool, tool_input, None)

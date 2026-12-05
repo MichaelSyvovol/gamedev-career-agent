@@ -1725,3 +1725,17 @@ def test_browser_script_urls_ask_interactively(data, cache, url):
         assert _gate(data, {"tool_name": tool, "tool_input": {"url": url}}, extra) == "ask", (tool, url)
         assert _gate(data, {"tool_name": tool, "tool_input": {"url": url}}, {**extra, **HEADLESS}) == "deny", (tool, url)
     assert _gate(data, {"tool_name": "mcp__claude-in-chrome__navigate", "tool_input": {"url": "https://itch.io"}}, extra) == "allow"
+
+
+@pytest.mark.parametrize("command", [
+    'PYTHONPATH={d}/jobs/x python "{r}/scripts/tracker.py" list', "python {d}/jobs/x/evil.py",
+    'cd {d}/runs && python "{r}/scripts/tracker.py" list', "git status", "ls {d}/runs", "echo hi",
+    '$env:PYTHONPATH="{d}/jobs/x"; python "{r}/scripts/tracker.py" list'])
+def test_headless_shell_outside_own_scripts_denied(data, cache, command):
+    root, _, extra = cache
+    d, r = (str(p).replace("\\", "/") for p in (data, root))
+    cmd = command.format(d=d, r=r)
+    for tool in ("Bash", "PowerShell"):
+        assert _sh(data, {**extra, **HEADLESS}, cmd, tool=tool) == "deny", (tool, cmd)
+        assert _sh(data, extra, cmd, tool=tool) == "allow", (tool, cmd)  # interactive: Claude Code's own prompt
+    assert _sh(data, {**extra, **HEADLESS}, _cmd(root, "tracker", "list")) == "allow"
