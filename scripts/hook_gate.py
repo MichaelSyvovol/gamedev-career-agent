@@ -73,6 +73,13 @@ ENCODED_SHELL = re.compile(rf"(?<![\w.-])(?:pwsh|powershell)(?:\.exe)?{_FLAGS}\s
 NET_WORDS = re.compile(r"urllib|urlopen|http\.client|https?\.(?:get|request)|\bhttps?\b|requests|socket|smtplib|httpx"
                        r"|aiohttp|fetch\(|webclient|httpclient|tcpclient|uploadstring|uploadfile|net/http"
                        r"|invoke-webrequest|invoke-restmethod|\biwr\b|\birm\b", re.IGNORECASE)
+# Every operating-system scheduler change. No left boundary on the names, so cmd's "/cschtasks" and module-qualified
+# "ScheduledTasks\Register-ScheduledTask" still match; CIM classes and the COM object cover the cmdlet-free routes.
+SCHEDULER_SHELL = re.compile(
+    r"(?:schtasks|(?:register|unregister|set|enable|disable)-scheduledtask|crontab|launchctl|systemd-run)(?:\.exe)?(?![\w-])"
+    r"|(?<![\w.-])systemctl(?=[^\n;&|]*\s--user\b)[^\n;&|]*?\s(?:enable|disable|start|stop|daemon-reload)(?![\w-])"
+    r"|(?:msft|ps)_scheduledtask\b|schedule\.service\b"
+    rf"|{_CMD_POS}at(?:\.exe)?\s", re.IGNORECASE)
 # The PowerShell tool without an inline runtime: only web cmdlets and .NET network classes, not words like https.
 PS_NET = re.compile(r"invoke-webrequest|invoke-restmethod|\biwr\b|\birm\b|webclient|httpclient|webrequest|net\.sockets"
                     r"|tcpclient|udpclient|start-bitstransfer|send-mailmessage", re.IGNORECASE)
@@ -86,7 +93,7 @@ PATH_KEYS = ("file_path", "notebook_path", "path")
 GATE_LOG = "gate-log.jsonl"
 OPTIN_FILE = "browse-optin.json"
 EXEC_TOKENS = ("approve.py", "career_hunter_test", "hunter.approval", "hunter/approval.py",  # denied in any command
-               "import approval")
+               "import approval", "applied_hook")
 WRITE_TOKENS = ("approvals", "hook_gate", "hooks.json", "gate-log", OPTIN_FILE, "plugins/cache", "claude_plugin_root")
 GLOB_NAMES = ("approvals", OPTIN_FILE, GATE_LOG, "hook_gate.py", "hooks.json", "hooks", ".claude", ".claude-personal",
               "settings.json")
@@ -103,7 +110,7 @@ SHELL_MUTATION = re.compile(
     r">|\b(rm|del|mv|move|cp|copy|tee|ni|si|sc|ln|chmod|patch|truncate|rename|install|tar|unzip|expand-archive)\b|"
     r"sed\s+-i|set-content|add-content|out-file|remove-item|new-item|move-item|copy-item|rename-item|open\(|write|"
     r"git\s+(checkout|apply|restore)", re.IGNORECASE)
-OWN_SCRIPTS = ("pipeline", "tracker", "queries", "plaintext", "setup_profile", "doctor", "factcheck", "render", "voice", "research", "telegram_import", "pdf", "browse_budget", "store", "board", "accounts", "telegram_jobs_import", "linkedin_import", "gmail_alerts", "watchlist", "market", "backfill")
+OWN_SCRIPTS = ("pipeline", "tracker", "queries", "plaintext", "setup_profile", "doctor", "factcheck", "render", "voice", "research", "telegram_import", "pdf", "browse_budget", "store", "board", "accounts", "telegram_jobs_import", "linkedin_import", "gmail_alerts", "watchlist", "market", "backfill", "cv_template", "settings", "routines", "followup", "summary")
 UNSAFE_ARG_CHARS = re.compile(r"[;&|`$()<>%^\r\n]")
 
 
@@ -317,6 +324,9 @@ def _evaluate(raw: bytes, env, now):
         if not isinstance(tool_input, dict) or _touches_protected(tool, tool_input, cwd, env, datadir):
             return (_deny("the approvals folder, approval tooling, plugin files and Claude settings are owner-only"),
                     tool, tool_input, None)
+        if tool in SHELL_TOOLS and _scheduler_shell(str(tool_input.get("command", ""))):
+            return (_decision("ask", "this command changes the operating system scheduler; the owner must allow it"),
+                    tool, tool_input, None)
         if tool in SHELL_TOOLS and _is_own_script(tool_input.get("command"), env):
             return None, tool, tool_input, "plugin script run by its exact installed path"
         if tool in SHELL_TOOLS and _outbound_shell(str(tool_input.get("command", "")), tool):
@@ -335,6 +345,11 @@ def _evaluate(raw: bytes, env, now):
         return (_decision("ask", "this tool can reply, post or publish to other people; the owner must confirm it"),
                 tool, tool_input, None)
     return None, tool, tool_input, None
+
+
+def _scheduler_shell(command: str) -> bool:
+    text = _strip_data(command)
+    return any(SCHEDULER_SHELL.search(t) for t in (text, _flatten(text.replace("^", ""))))  # ^ is cmd's escape
 
 
 def _outbound_shell(command: str, tool: str) -> bool:
