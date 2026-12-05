@@ -38,3 +38,26 @@ def test_table_cells_and_rows_separated():
 def test_definition_list_and_list_items_separated():
     out = html_to_text("<dl><dt>Pay</dt><dd>100</dd></dl><ul><li>x</li><li>y</li></ul>")
     assert "Pay100" not in out and "xy" not in out
+
+
+def test_cli_reads_a_file_argument(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+    page = tmp_path / "page.html"
+    page.write_text("<p>Привіт</p><script>x()</script>", encoding="utf-8")
+    script = Path(__file__).resolve().parent.parent / "scripts" / "plaintext.py"
+    r = subprocess.run([sys.executable, str(script), "--in", str(page)], capture_output=True, stdin=subprocess.DEVNULL)
+    assert r.returncode == 0 and r.stdout.decode("utf-8").strip() == "Привіт"
+
+
+def test_cli_missing_file_is_one_line_error(tmp_path):
+    import subprocess
+    import sys
+    from pathlib import Path
+    script = Path(__file__).resolve().parent.parent / "scripts" / "plaintext.py"
+    for src in (tmp_path / "missing.html", tmp_path):  # missing, and a folder (unreadable as a file)
+        r = subprocess.run([sys.executable, str(script), "--in", str(src)], capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL)
+        assert r.returncode == 1 and "Traceback" not in r.stderr and len(r.stderr.strip().splitlines()) == 1, r.stderr
+        assert r.stderr.startswith("cannot read") and r.stdout == ""

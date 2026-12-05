@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from hunter.datadir import job_dir, load_profile, resolve_data_dir  # noqa: E402
+from hunter.datadir import job_folder, load_profile, resolve_data_dir  # noqa: E402
 from hunter.drafts import check_shape  # noqa: E402
 from hunter.factcheck import CvUnavailable, Problem, check_cv, check_message, content_hash, load_cv_text  # noqa: E402
 from hunter.voice import inventory, label, profile_cap  # noqa: E402
@@ -20,7 +20,7 @@ def _read(path: Path):
         return None, Problem(path.name, f"cannot read {path.name}: {e}", "write valid JSON")
 
 
-def _message(name: str, doc, cv_text: str, posting: dict) -> list[Problem]:
+def _message(name: str, doc, cv_text: str | tuple[str, ...], posting: dict) -> list[Problem]:
     out = check_message(doc, cv_text, posting["text"])
     if not isinstance(doc, dict):
         return out
@@ -46,8 +46,13 @@ def main(argv=None) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     root = a.data_dir or resolve_data_dir()
     try:
-        folder = job_dir(root, a.id, create=False)
-        cv_text = load_cv_text(load_profile(root))
+        folder = job_folder(root, a.id)
+        cv_text, bullets = load_cv_text(load_profile(root)), None
+        tpl = root / "cv-template"
+        if (tpl / "template.docx").exists():  # template mode: the template's own text is CV text too
+            cv_text = (cv_text, (tpl / "template.txt").read_text(encoding="utf-8-sig"))  # quotes checked per text
+            meta = json.loads((tpl / "template.json").read_text(encoding="utf-8"))
+            bullets = {b["id"]: b["text"] for s in meta["sections"] for blk in s["blocks"] for b in blk}
         if not folder.is_dir():
             raise ValueError(f"no job folder {folder}")
         posting = json.loads((folder / "posting.json").read_text(encoding="utf-8-sig"))
@@ -63,7 +68,7 @@ def main(argv=None) -> int:
     problems: list[tuple[str, Problem]] = []
     for name in present:
         doc, err = _read(folder / name)
-        found = [err] if err else check_cv(doc, cv_text) if name == "cv.json" else _message(name, doc, cv_text, posting)
+        found = [err] if err else check_cv(doc, cv_text, bullets) if name == "cv.json" else _message(name, doc, cv_text, posting)
         problems += [(name, p) for p in found]
     blocks = [(n, p) for n, p in problems if p.severity == "block"]
     notes = [(n, p) for n, p in problems if p.severity != "block"]

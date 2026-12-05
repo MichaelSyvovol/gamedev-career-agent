@@ -73,6 +73,8 @@ def check_and_consume(root: Path, tool: str, recipient: str, attachments: list[s
         want = action_hash(tool, recipient, attachments, content, fields)
         records, bad = [], []
         for path in sorted(folder.glob("*.json")):
+            if path.name.startswith(("applied-", "submit-intent-")):  # applied evidence and submit intents, not approvals
+                continue
             try:
                 rec = json.loads(path.read_text(encoding="utf-8"))
                 if (not isinstance(rec, dict) or not isinstance(rec.get("hash"), str)
@@ -116,10 +118,10 @@ def board_approved(root: Path, job_id: str, rows: list[dict] | None = None) -> b
     """True only when the job is `approved` in the tracker and approved.json matches the current drafts."""
     try:
         from . import board, tracker
-        from .datadir import job_dir
+        from .datadir import job_folder
         if not isinstance(job_id, str):
             return False
-        job = job_dir(Path(root), job_id, create=False)
+        job = job_folder(Path(root), job_id)
         rec = json.loads((job / "approved.json").read_text(encoding="utf-8"))
         row = next((r for r in (tracker.load(Path(root)) if rows is None else rows) if r["id"] == job_id), None)
         have, want = rec.get("draft_hash") if isinstance(rec, dict) else None, board.draft_hash(job)
@@ -159,21 +161,21 @@ def _body_ok(body, pay: dict) -> bool:
 
 def _payload(root: Path, row: dict) -> dict | None:
     from . import board, store
-    from .datadir import job_dir
+    from .datadir import job_folder
     try:
         link = json.loads((root / "profile.json").read_text(encoding="utf-8")).get("cv_link")
     except (OSError, ValueError, AttributeError):
         link = None
-    pay = board.payload(job_dir(root, row["id"], create=False), store.load_posting(root, row["id"]),
+    pay = board.payload(job_folder(root, row["id"]), store.load_posting(root, row["id"]),
                         (row.get("sources") or "").split(";")[0], link)
     return pay
 
 
 def _approved_to(root: Path, job_id: str, pay: dict) -> list[str]:
     """The recipient the owner approved: approved.json's (typed on the board), else the To: line of email.txt."""
-    from .datadir import job_dir
+    from .datadir import job_folder
     try:
-        rec = json.loads((job_dir(root, job_id, create=False) / "approved.json").read_text(encoding="utf-8"))
+        rec = json.loads((job_folder(root, job_id) / "approved.json").read_text(encoding="utf-8"))
         got = _addrs(rec.get("recipient")) if isinstance(rec, dict) and "recipient" in rec else []
     except (OSError, ValueError):
         got = []

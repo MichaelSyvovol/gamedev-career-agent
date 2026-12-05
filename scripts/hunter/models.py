@@ -49,6 +49,7 @@ class Profile:
     skills: list[str]
     target_roles: list[str]
     cv_path: str | None = None
+    cv_template: dict | None = None  # {kind: gdoc, file_id} or {kind: docx, path}
     community_sources: dict = field(default_factory=dict)  # {telegram: [...], facebook: [...]}
 
     def to_dict(self) -> dict:

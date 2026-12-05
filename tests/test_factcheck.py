@@ -146,3 +146,21 @@ def test_content_hash_changes_with_bytes(tmp_path):
 
 def test_norm():
     assert norm("  “Hello”— World ") == '"hello"- world'
+
+
+SOURCES = ("Built puzzle prototypes for Alpha Beta", "Gamma Delta level design since 2019")
+
+
+def test_quote_straddling_two_sources_refused():
+    doc = {"sections": [{"heading": "Experience", "items": [{"text": "Alpha Beta Gamma", "source": "Beta Gamma"}]}]}
+    assert any("not verbatim" in p.problem for p in check_cv(doc, SOURCES))
+    msg = {"sentences": [{"text": "Beta Gamma.", "source_kind": "cv", "source": "Beta Gamma"}]}
+    assert any("not verbatim" in p.problem for p in check_message(msg, SOURCES, POSTING))
+
+
+def test_quote_inside_either_source_passes():
+    for src in ("Built puzzle prototypes", "level design since 2019"):
+        doc = {"sections": [{"heading": "Experience", "items": [{"text": src, "source": src}]}]}
+        assert check_cv(doc, SOURCES) == []
+    msg = {"subject": "Designer since 2019", "sentences": [{"text": "Since 2019.", "source_kind": "cv", "source": "since 2019"}]}
+    assert check_message(msg, SOURCES, POSTING) == []  # numbers are checked against the union

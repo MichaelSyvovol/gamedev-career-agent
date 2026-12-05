@@ -7,6 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from hunter.approval import action_from_tool_input, write_record  # noqa: E402
+from hunter import datadir  # noqa: E402
 from hunter.datadir import ensure_layout, resolve_data_dir  # noqa: E402
 
 
@@ -25,8 +26,8 @@ def main(argv=None) -> int:
 
     sys.stdout.reconfigure(newline="\n")
     test_mode = args.assume_tty_for_tests and os.environ.get("CAREER_HUNTER_TEST") == "1"
-    if not test_mode and not sys.stdin.isatty():
-        print("Refused: stdin is not a terminal. Run this command yourself in a terminal.", file=sys.stderr)
+    if not test_mode and not datadir.real_console():
+        print(datadir.CONSOLE_REFUSAL, file=sys.stderr)
         return 2
     try:
         fields = json.loads(args.input_file.read_bytes().decode("utf-8"))

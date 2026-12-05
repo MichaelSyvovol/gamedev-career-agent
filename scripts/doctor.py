@@ -1,5 +1,6 @@
 import argparse
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -51,6 +52,68 @@ def check_hooks(root):
     return True, "hooks file valid JSON"
 
 
+def check_template(data_dir):
+    try:
+        configured = json.loads((data_dir / "profile.json").read_text(encoding="utf-8")).get("cv_template")
+    except (OSError, ValueError, AttributeError):
+        configured = None
+    if not configured:
+        return True, "no CV template configured (optional)"
+    d = data_dir / "cv-template"
+    missing = [n for n in ("template.docx", "template.txt", "template.json") if not (d / n).is_file()]
+    if missing:
+        return False, f"CV template set in the profile but {d} lacks {', '.join(missing)}: re-run setup group 6"
+    return True, "CV template imported"
+
+
+def _installed_state(data_dir):
+    """The state.json dict when routines are installed, else None (absent, unreadable, malformed or removed)."""
+    try:
+        state = json.loads((data_dir / "routines" / "state.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    if isinstance(state, dict) and isinstance(state.get("routines"), list) and state["routines"]:
+        return state
+    return None
+
+
+def _same_root(a, b):
+    try:
+        return os.path.normcase(str(Path(a).resolve())) == os.path.normcase(str(Path(b).resolve()))
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def routine_problems(data_dir, root):
+    """Schedule problems the owner fixes by saying 'apply schedule'."""
+    out = []
+    state = _installed_state(data_dir)
+    if state and not _same_root(state.get("plugin_root"), root):
+        out.append("schedule points at an old plugin version; say 'apply schedule'")
+    try:
+        if json.loads((data_dir / "settings.json").read_text(encoding="utf-8")).get("scheduler_pending") is True:
+            out.append("settings changed and the schedule is not updated; say 'apply schedule'")
+    except (OSError, ValueError, AttributeError, RecursionError):
+        pass
+    return out
+
+
+def check_routines(data_dir, root):
+    problems = routine_problems(data_dir, root)
+    if problems:
+        return False, "; ".join(problems)
+    return True, "routines schedule current or not installed"
+
+
+def check_claude(data_dir):
+    path = shutil.which("claude")
+    if path:
+        return True, f"claude on PATH: {path}"
+    if _installed_state(data_dir):
+        return False, "claude not on PATH but routines are installed: the scheduled runs will do nothing"
+    return True, "claude not on PATH (routines need it; interactive use does not)"
+
+
 def main(argv=None, plugin_root=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-dir", type=Path)
@@ -59,7 +122,8 @@ def main(argv=None, plugin_root=None):
     root = plugin_root or ROOT
     data_dir = args.data_dir or resolve_data_dir()
     results = [check_python(), check_interpreter(), check_data_dir(data_dir),
-               check_manifest(root), check_hooks(root)]
+               check_manifest(root), check_hooks(root), check_template(data_dir),
+               check_claude(data_dir), check_routines(data_dir, root)]
     for ok, msg in results:
         print(f"{'OK' if ok else 'FAIL'} {msg}")
     return 0 if all(ok for ok, _ in results) else 1

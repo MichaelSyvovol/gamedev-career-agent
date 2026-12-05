@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Mapping
 
@@ -15,6 +16,25 @@ def resolve_data_dir(env: Mapping[str, str] | None = None) -> Path:
     env = os.environ if env is None else env
     override = env.get("CAREER_HUNTER_DATA")
     return Path(override) if override else Path.home() / ".career-hunter"
+
+
+CONSOLE_REFUSAL = "Refused: run this in your own terminal (a separate PowerShell or Terminal window, not ! in Claude Code); the script needs a real console."
+
+
+def real_console() -> bool:
+    """stdin is an interactive console. Windows isatty() is also True for the NUL device, so ask the console itself."""
+    try:
+        if not sys.stdin.isatty():
+            return False
+        if os.name != "nt":
+            return True
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+        mode = wintypes.DWORD()
+        return bool(ctypes.windll.kernel32.GetConsoleMode(msvcrt.get_osfhandle(sys.stdin.fileno()), ctypes.byref(mode)))
+    except (AttributeError, OSError, ValueError):
+        return False
 
 
 def ensure_layout(root: Path) -> None:
@@ -35,6 +55,18 @@ def job_dir(root: Path, job_id: str, create: bool = True) -> Path:
     if create:
         path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+def job_folder(root: Path, job_id: str) -> Path:
+    """The one resolver for a job's drafts folder: jobs/<tracker id>, else the `job` alias in backfill-links.json."""
+    own = job_dir(root, job_id, create=False)
+    if own.is_dir():
+        return own
+    try:
+        alias = json.loads((Path(root) / "backfill-links.json").read_text(encoding="utf-8"))[job_id]["job"]
+        return job_dir(root, alias, create=False)
+    except (OSError, ValueError, KeyError, TypeError):
+        return own
 
 
 def load_profile(root: Path) -> Profile:

@@ -1,7 +1,10 @@
+import hashlib
 import json
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 from hunter import board, datadir, store, tracker
 from hunter.datadir import job_dir
@@ -34,7 +37,7 @@ def test_card_fields(tmp_path):
     assert (c["score"], c["band"], c["state"], c["star"], c["applied"]) == (7.5, "good", "drafted", False, False)
     assert c["known"] is None and c["market"] is None  # no run result yet
     assert len(c["summary"].splitlines()) <= 3 and len(c["summary"]) <= 300
-    assert set(c["readiness"]) == {"cv", "pdf", "cover_letter", "email", "factcheck"}
+    assert set(c["readiness"]) == {"cv", "docx", "pdf", "cover_letter", "email", "factcheck"}
 
 
 def test_star_comes_from_the_stored_watchlist_posting(tmp_path):
@@ -47,16 +50,71 @@ def test_star_comes_from_the_stored_watchlist_posting(tmp_path):
 
 def test_readiness_flags(tmp_path):
     j = job_dir(tmp_path, "a1")
-    assert not any(board.readiness(j).values())
+    assert not any(board.readiness(j, tmp_path).values())
     (j / "cv.md").write_text("x", encoding="utf-8")
     (j / "cv.pdf").write_bytes(b"x")
     (j / "factcheck.json").write_text(json.dumps({"verdict": "problems", "problems": [{}]}), encoding="utf-8")
-    r = board.readiness(j)
+    r = board.readiness(j, tmp_path)
     assert r["cv"] and r["pdf"] and not r["email"] and not r["factcheck"]
     (j / "factcheck.json").write_text(json.dumps({"verdict": "clean", "problems": []}), encoding="utf-8")
-    assert board.readiness(j)["factcheck"]
+    assert board.readiness(j, tmp_path)["factcheck"]
     (j / "factcheck.json").write_text("{bad", encoding="utf-8")
-    assert not board.readiness(j)["factcheck"]
+    assert not board.readiness(j, tmp_path)["factcheck"]
+
+
+def test_readiness_has_docx(tmp_path):
+    j = job_dir(tmp_path, "a1")
+    assert list(board.readiness(j, tmp_path)) == ["cv", "docx", "pdf", "cover_letter", "email", "factcheck"]
+    assert list(board.READY_KEYS) == list(board.readiness(j, tmp_path))
+    (j / "cv.docx").write_bytes(b"PK")
+    assert board.readiness(j, tmp_path)["docx"]
+
+
+def test_readiness_template_mode_pdf_needs_matching_sidecar(tmp_path):
+    j = job_dir(tmp_path, "a1")
+    (j / "cv.pdf").write_bytes(b"%PDF from cv.html")
+    assert board.readiness(j, tmp_path)["pdf"]  # no template: the HTML path counts
+    (tmp_path / "cv-template").mkdir()
+    (tmp_path / "cv-template" / "template.docx").write_bytes(b"PK")
+    (j / "cv.docx").write_bytes(b"PK-cv")
+    assert not board.readiness(j, tmp_path)["pdf"]  # HTML-made PDF: no sidecar
+    side = j / "cv.pdf.json"
+    side.write_text(json.dumps({"docx_sha256": hashlib.sha256(b"PK-old").hexdigest()}), encoding="utf-8")
+    assert not board.readiness(j, tmp_path)["pdf"]  # stale: made from another cv.docx
+    side.write_text("{bad", encoding="utf-8")
+    assert not board.readiness(j, tmp_path)["pdf"]
+    side.write_text(json.dumps({"docx_sha256": hashlib.sha256(b"PK-cv").hexdigest()}), encoding="utf-8")
+    assert board.readiness(j, tmp_path)["pdf"] and board.readiness(j, tmp_path)["docx"]
+    (j / "cv.docx").unlink()
+    assert not board.readiness(j, tmp_path)["pdf"]
+
+
+def test_draft_hash_unchanged_without_docx_or_pdf(tmp_path):
+    j = fill(tmp_path)
+    old = "e02d2bcff863a7085cfec58a0ffac9f534add58f0e7ab588dbfee3c4ff380f43"  # pinned before cv.docx/cv.pdf were bound
+    assert board.draft_hash(j) == old
+    (j / "cv.docx").write_bytes(b"PK")
+    with_docx = board.draft_hash(j)
+    assert with_docx != old
+    (j / "cv.pdf").write_bytes(b"%PDF")
+    assert board.draft_hash(j) not in (old, with_docx)
+    (j / "cv.docx").write_bytes(b"PK2")
+    assert board.draft_hash(j) not in (old, with_docx)
+
+
+def test_board_approval_binds_docx_and_pdf(tmp_path):
+    from hunter.approval import board_approved
+    seed(tmp_path)
+    j = fill(tmp_path)
+    (j / "cv.docx").write_bytes(b"PK-1")
+    assert board.apply_moves(tmp_path, [{"id": "a1", "to": "approved", "draft_hash": board.draft_hash(j)}])[0]["ok"]
+    assert board_approved(tmp_path, "a1")
+    (j / "cv.docx").write_bytes(b"PK-2")
+    assert not board_approved(tmp_path, "a1")
+    (j / "cv.docx").write_bytes(b"PK-1")
+    assert board_approved(tmp_path, "a1")
+    (j / "cv.pdf").write_bytes(b"%PDF")
+    assert not board_approved(tmp_path, "a1")
 
 
 def test_apply_moves_rejects_forbidden(tmp_path):
@@ -65,12 +123,8 @@ def test_apply_moves_rejects_forbidden(tmp_path):
                                        {"id": "a1", "to": "bogus"}, {"id": "../x", "to": "closed"}])
     assert [r["ok"] for r in res] == [False] * 4 and all(r["reason"] for r in res)
     assert [r["state"] for r in tracker.load(tmp_path)] == ["drafted"]
-    try:
+    with pytest.raises(ValueError):
         tracker.owner_move(tmp_path, "a1", "approved", "")
-    except ValueError:
-        pass
-    else:
-        raise AssertionError
 
 
 def test_approved_needs_matching_hash(tmp_path):
@@ -158,6 +212,17 @@ def test_known_from_newest_run_result(tmp_path):
         d = tmp_path / "runs" / ts
         d.mkdir(parents=True)
         (d / "result.json").write_text(json.dumps({"shortlist": [{"id": "a1", "known_share": k}]}), encoding="utf-8")
+    assert board.build_cards(tmp_path)[0]["known"] == 0.9
+
+
+def test_known_takes_the_latest_written_result_not_the_last_name(tmp_path):
+    import os
+    seed(tmp_path)
+    for name, k, t in (("2026-12-05-nightly", 0.5, 1_000_000), ("2026-12-05-morning", 0.9, 2_000_000)):
+        d = tmp_path / "runs" / name
+        d.mkdir(parents=True)
+        (d / "result.json").write_text(json.dumps({"shortlist": [{"id": "a1", "known_share": k}]}), encoding="utf-8")
+        os.utime(d / "result.json", (t, t))
     assert board.build_cards(tmp_path)[0]["known"] == 0.9
 
 
@@ -283,3 +348,333 @@ def test_approve_without_recipient_still_works_and_header_must_agree(tmp_path):
     assert not board.apply_moves(tmp_path, [dict(move, recipient="other@acme.test")])[0]["ok"]
     assert board.apply_moves(tmp_path, [move])[0]["ok"]
     assert "recipient" not in json.loads((j / "approved.json").read_text(encoding="utf-8"))
+
+
+def _alias(root, i, folder):
+    p = root / "backfill-links.json"
+    p.write_text(json.dumps({i: {"run": "r1", "digest": None, "job": folder}}), encoding="utf-8")
+
+
+def test_board_finds_drafts_via_alias(tmp_path):
+    seed(tmp_path, i="djinni-1")
+    fill(tmp_path, "acme-qa")
+    _alias(tmp_path, "djinni-1", "acme-qa")
+    c = board.build_cards(tmp_path)[0]
+    assert c["draft_hash"] and c["readiness"]["cv"] and c["readiness"]["email"]
+
+
+def test_readiness_finds_docx_via_alias(tmp_path):
+    seed(tmp_path, i="djinni-1")
+    (fill(tmp_path, "acme-qa") / "cv.docx").write_bytes(b"PK")
+    _alias(tmp_path, "djinni-1", "acme-qa")
+    assert board.build_cards(tmp_path)[0]["readiness"]["docx"]
+    assert not board.readiness(job_dir(tmp_path, "djinni-1"), tmp_path)["docx"]
+
+
+def test_board_no_alias_no_drafts(tmp_path):
+    seed(tmp_path, i="djinni-1")
+    fill(tmp_path, "acme-qa")
+    c = board.build_cards(tmp_path)[0]
+    assert not c["draft_hash"] and not any(c["readiness"].values())
+
+
+def test_job_folder_prefers_tracker_id_folder(tmp_path):
+    own, other = fill(tmp_path, "djinni-1"), fill(tmp_path, "acme-qa")
+    _alias(tmp_path, "djinni-1", "acme-qa")
+    assert board.job_folder(tmp_path, "djinni-1") == own != other
+
+
+def test_job_folder_alias_key_in_backfill_links(tmp_path):
+    fill(tmp_path, "acme-qa")
+    _alias(tmp_path, "djinni-1", "acme-qa")
+    assert board.job_folder(tmp_path, "djinni-1") == (tmp_path / "jobs" / "acme-qa").resolve()
+    links = json.loads((tmp_path / "backfill-links.json").read_text(encoding="utf-8"))
+    assert links["djinni-1"] == {"run": "r1", "digest": None, "job": "acme-qa"}
+    _alias(tmp_path, "djinni-2", "../x")
+    assert board.job_folder(tmp_path, "djinni-2") == (tmp_path / "jobs" / "djinni-2").resolve()
+
+
+def _approved(root, i="a1"):
+    seed(root, i=i)
+    j = fill(root, i)
+    assert board.apply_moves(root, [{"id": i, "to": "approved", "draft_hash": board.draft_hash(j)}])[0]["ok"]
+    return j
+
+
+def test_owner_move_to_applied_writes_owner_evidence(tmp_path):
+    _approved(tmp_path)
+    assert board.apply_moves(tmp_path, [{"id": "a1", "to": "applied"}])[0]["ok"]
+    ev = json.loads((tmp_path / "approvals" / "applied-a1.json").read_text(encoding="utf-8"))
+    assert ev["via"] == "owner" and ev["at"] and set(ev) == {"via", "at"}
+    assert board.apply_moves(tmp_path, [{"id": "a1", "to": "replied"}])[0]["ok"]
+    assert json.loads((tmp_path / "approvals" / "applied-a1.json").read_text(encoding="utf-8")) == ev
+
+
+def test_board_sent_move_keeps_hook_evidence(tmp_path):
+    _approved(tmp_path)
+    tracker.confirm_applied(tmp_path, "a1", {"via": "gmail", "message_id": "m1", "thread_id": "t1"})
+    assert board.apply_moves(tmp_path, [{"id": "a1", "to": "applied"}])[0]["ok"]  # the page's `sent` row, pulled later
+    ev = json.loads((tmp_path / "approvals" / "applied-a1.json").read_text(encoding="utf-8"))
+    assert (ev["via"], ev["thread_id"]) == ("gmail", "t1")
+
+
+def test_board_sent_pair_writes_board_evidence_with_recipient_domain(tmp_path):
+    from datetime import date
+    from hunter import followup
+    seed(tmp_path)
+    j = fill(tmp_path)
+    moves = [{"id": "a1", "to": "approved", "draft_hash": board.draft_hash(j), "recipient": "Hire@Studio.example"},
+             {"id": "a1", "to": "applied"}]  # the page's `sent` row, as the board skill writes it
+    assert all(r["ok"] for r in board.apply_moves(tmp_path, moves))
+    ev = json.loads((tmp_path / "approvals" / "applied-a1.json").read_text(encoding="utf-8"))
+    assert (ev["via"], ev["recipient_domain"]) == ("board", "studio.example") and ev["at"]
+    assert set(ev) == {"via", "at", "recipient_domain"}
+    assert "from:studio.example" in followup.query(tmp_path, date(2026, 12, 1))
+
+
+def test_applied_without_a_preceding_approval_stays_owner_evidence(tmp_path):
+    seed(tmp_path, i="b2")
+    j = fill(tmp_path, "b2")
+    assert board.apply_moves(tmp_path, [{"id": "b2", "to": "approved", "draft_hash": board.draft_hash(j),
+                                         "recipient": "hire@studio.example"}])[0]["ok"]
+    assert board.apply_moves(tmp_path, [{"id": "b2", "to": "applied"}])[0]["ok"]  # an owner drag in a later pull
+    ev = json.loads((tmp_path / "approvals" / "applied-b2.json").read_text(encoding="utf-8"))
+    assert set(ev) == {"via", "at"} and ev["via"] == "owner"
+
+
+def test_refused_owner_move_to_applied_writes_no_evidence(tmp_path):
+    seed(tmp_path)
+    assert board.apply_moves(tmp_path, [{"id": "a1", "to": "rejected"}])[0]["ok"]
+    assert not board.apply_moves(tmp_path, [{"id": "a1", "to": "applied"}])[0]["ok"]
+    assert not (tmp_path / "approvals" / "applied-a1.json").exists()
+
+
+def test_submit_intent_needs_board_approval(tmp_path):
+    seed(tmp_path)
+    j = fill(tmp_path)
+    for bad in ("a1", "missing", "../x"):
+        with pytest.raises(ValueError):
+            board.submit_intent(tmp_path, bad)
+    board.apply_moves(tmp_path, [{"id": "a1", "to": "approved", "draft_hash": board.draft_hash(j)}])
+    path = board.submit_intent(tmp_path, "a1", now=1000.0)
+    assert path == tmp_path / "approvals" / "submit-intent-a1.json"
+    assert [i["id"] for i in board.fresh_intents(tmp_path, now=1600.0)] == ["a1"]
+    assert board.fresh_intents(tmp_path, now=1601.0) == []
+    (j / "cv.md").write_text("changed", encoding="utf-8")
+    with pytest.raises(ValueError):
+        board.submit_intent(tmp_path, "a1")
+
+
+def test_fresh_intents_ignore_forged_or_broken_files(tmp_path):
+    d = tmp_path / "approvals"
+    d.mkdir()
+    (d / "submit-intent-a1.json").write_text(json.dumps({"id": "b2", "at": 1000.0}), encoding="utf-8")
+    (d / "submit-intent-c3.json").write_text("{bad", encoding="utf-8")
+    (d / "submit-intent-d4.json").write_text(json.dumps({"id": "d4", "at": "1000"}), encoding="utf-8")
+    (d / "submit-intent-e5.json").write_text(json.dumps({"id": "e5", "at": 2000.0}), encoding="utf-8")  # in the future
+    assert board.fresh_intents(tmp_path, now=1100.0) == []
+
+
+def test_cli_submit_intent(tmp_path):
+    _approved(tmp_path)
+    run = lambda *a: subprocess.run([sys.executable, str(SCRIPTS / "board.py"), "--root", str(tmp_path), *a],  # noqa: E731
+                                    capture_output=True, text=True)
+    r = run("submit-intent", "--id", "a1")
+    assert r.returncode == 0 and "submit-intent-a1.json" in r.stdout
+    assert [i["id"] for i in board.fresh_intents(tmp_path)] == ["a1"]
+    r = run("submit-intent", "--id", "zz")
+    assert r.returncode == 1 and r.stderr.startswith("refused:")
+
+
+# ---------- Today and Settings tabs (Task 32) ----------
+
+def _followup_event(root, i="a1"):
+    seed(root, i=i, state="drafted")
+    tracker.owner_move(root, i, "applied", "moved on the board")
+    (root / "approvals").mkdir(exist_ok=True)
+    (root / "approvals" / f"applied-{i}.json").write_text(json.dumps(
+        {"via": "gmail", "at": "2026-12-01T10:00:00+00:00", "message_id": "sent1", "thread_id": "t1",
+         "recipient_domain": "acme.com"}), encoding="utf-8")
+    run = root / "runs" / "r1"
+    (run / "followup").mkdir(parents=True)
+    (run / "followup" / "m1.json").write_text(json.dumps(
+        {"message_id": "m1", "thread_id": "t1", "from": "Hiring <hr@acme.com>", "date": "2026-12-04",
+         "subject": "Re: role", "snippet": "<img src=x onerror=alert(1)> let's talk", "source": "gmail"}),
+        encoding="utf-8")
+    from hunter import followup
+    [res] = followup.apply(root, [{"job_id": i, "kind": "replied", "file": "m1.json", "message_id": "m1"}], run)
+    assert res["ok"], res
+    return res["event_id"]
+
+
+def _state(root, i="a1"):
+    return next(r["state"] for r in tracker.load(root) if r["id"] == i)
+
+
+def test_pull_runs_undo(tmp_path):
+    n = _followup_event(tmp_path)
+    assert _state(tmp_path) == "replied"
+    [res] = board.apply_moves(tmp_path, [{"undo": n}])
+    assert res == {"id": f"undo/{n}", "ok": True, "reason": ""}
+    assert _state(tmp_path) == "applied"
+    [again] = board.apply_moves(tmp_path, [{"undo": n}])
+    assert not again["ok"] and "already undone" in again["reason"]
+
+
+@pytest.mark.parametrize("bad", ["1", 1.0, True, None, -1, 0, [1], {"x": 1}, "1; rm -rf /"])
+def test_pull_refuses_bad_undo_id(tmp_path, bad):
+    _followup_event(tmp_path)
+    [res] = board.apply_moves(tmp_path, [{"undo": bad}])
+    assert not res["ok"] and "event id" in res["reason"]
+    assert len(res["id"]) <= 40
+    assert _state(tmp_path) == "replied"
+
+
+def _today(root, d, **kw):
+    (root / "today").mkdir(exist_ok=True)
+    doc = {"date": d, "new": [], "drafted": [], "followups": [], "suggestions": [], "applied": [],
+           "scheduler_pending": False, "errors": [], **kw}
+    (root / "today" / f"{d}.json").write_text(json.dumps(doc), encoding="utf-8")
+    return doc
+
+
+def test_export_today_docs_limited_14(tmp_path):
+    days = [f"2026-11-{d:02d}" for d in range(1, 21)]
+    for d in days:
+        _today(tmp_path, d)
+    (tmp_path / "today" / "notes.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "today" / "2026-11-30.json").write_text("{broken", encoding="utf-8")
+    out = board.export_tabs(tmp_path)
+    assert sorted(out["today"]) == days[-14:]
+
+
+def test_push_writes_today_doc(tmp_path):
+    from datetime import datetime, timezone
+    from hunter import summary
+    n = _followup_event(tmp_path)
+    d = datetime.now(timezone.utc).astimezone().date()
+    doc = summary.build(tmp_path, d)
+    out = board.export_tabs(tmp_path)
+    assert out["today"][d.isoformat()] == doc
+    rec = out["followups"][str(n)]
+    assert (rec["event_id"], rec["job_id"], rec["to"], rec["kind"], rec["undone"]) == (n, "a1", "replied", "move", False)
+    assert rec["evidence"]["quote"].startswith("<img") and "message_id" not in rec["evidence"]
+    assert "telegram_chat_id" not in out["settings"] and out["settings"]["auto_drafts"] == "priority"
+
+
+def test_cli_export_tabs(tmp_path):
+    _today(tmp_path, "2026-12-05")
+    out = tmp_path / "tabs.json"
+    db = tmp_path / "db-settings.json"
+    db.write_text("null", encoding="utf-8")
+    cmd = [sys.executable, str(SCRIPTS / "board.py"), "--root", str(tmp_path), "export-tabs", "--out", str(out)]
+    assert subprocess.run(cmd, capture_output=True, text=True).returncode != 0  # the db record is required
+    r = subprocess.run(cmd + ["--db-settings", str(db)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    got = json.loads(out.read_text(encoding="utf-8"))
+    assert list(got["today"]) == ["2026-12-05"] and got["settings"]["auto_drafts"] == "priority"
+
+
+def test_pull_applies_settings_file(tmp_path):
+    from hunter import settings
+    run = tmp_path / "runs" / "r1"
+    run.mkdir(parents=True)
+    page = {"routines": {"morning": {"enabled": True, "time": "08:30"}}, "summary": {"language": "en"},
+            "telegram_chat_id": "666", "by": "page", "at": "2026-12-05T10:00:00Z"}
+    [res] = board.apply_moves(tmp_path, [{"settings": page}], run_dir=run)
+    assert res["id"] == "settings/current" and res["ok"], res
+    assert res["changed"] == ["routines", "summary"] and res["scheduler_change"] is True
+    stored = settings.load(tmp_path)
+    assert stored["routines"]["morning"]["time"] == "08:30" and stored["summary"]["language"] == "en"
+    assert stored["telegram_chat_id"] is None and stored["scheduler_pending"] is True
+    assert json.loads((run / "board-settings.json").read_text(encoding="utf-8")) == {
+        "routines": {"morning": {"enabled": True, "time": "08:30"}}, "summary": {"language": "en"}}
+    assert res["reason"] == "ignored: telegram_chat_id"
+    before = (tmp_path / "settings.json").read_bytes()
+    for bad in ({"auto_drafts": "all"}, {"routines": {"gmail": {"every_hours": 5}}},
+                {"routines": {"nightly": {"time": "25:00", "cmd": "x"}}}):
+        [r] = board.apply_moves(tmp_path, [{"settings": {**bad, "by": "page"}}], run_dir=run)
+        assert not r["ok"] and r["reason"], bad
+    for bad in ("not an object", ["by", "page"]):
+        [r] = board.apply_moves(tmp_path, [{"settings": bad}], run_dir=run)
+        assert not r["ok"] and r["reason"], bad
+    assert (tmp_path / "settings.json").read_bytes() == before
+
+
+def test_cli_pull_writes_board_settings_next_to_input(tmp_path):
+    run = tmp_path / "runs" / "r1"
+    run.mkdir(parents=True)
+    src = run / "board-moves.json"
+    src.write_text(json.dumps([{"settings": {"auto_drafts": "off", "by": "page"}}]), encoding="utf-8")
+    r = subprocess.run([sys.executable, str(SCRIPTS / "board.py"), "--root", str(tmp_path), "pull", "--in", str(src)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout.splitlines()[0])["changed"] == ["auto_drafts"]
+    assert json.loads((run / "board-settings.json").read_text(encoding="utf-8")) == {"auto_drafts": "off"}
+
+
+def test_pull_refuses_unknown_settings_keys(tmp_path):
+    from hunter import settings
+    for extra in ({"send_to": "x@y.z"}, {"version": 1}, {"scheduler_pending": False}):
+        [r] = board.apply_moves(tmp_path, [{"settings": {"auto_drafts": "off", "by": "page", **extra}}])
+        assert not r["ok"] and next(iter(extra)) in r["reason"], extra
+    assert not (tmp_path / "settings.json").exists() and settings.load(tmp_path)["auto_drafts"] == "priority"
+
+
+@pytest.mark.parametrize("by", [None, "agent", "Page", 1])
+def test_pull_refuses_settings_not_from_page(tmp_path, by):
+    rec = {"auto_drafts": "off", **({} if by is None else {"by": by})}
+    [r] = board.apply_moves(tmp_path, [{"settings": rec}])
+    assert not r["ok"] and "by" in r["reason"]
+    assert not (tmp_path / "settings.json").exists()
+
+
+def test_export_settings_only_when_push_may_overwrite(tmp_path):
+    from hunter import settings
+    settings.apply(tmp_path, {"auto_drafts": "off"})
+    cur = settings.load(tmp_path)
+    mine = {k: cur[k] for k in board.SETTINGS_KEYS}
+    may = lambda rec: board.export_tabs(tmp_path, db_settings=rec)["settings"] is not None  # noqa: E731
+    assert may(None)  # no record yet
+    assert may({**mine, "by": "agent"})  # the agent's own copy
+    assert may({**mine, "by": "page", "at": "t"})  # a page record the pull applied
+    assert not may({**mine, "auto_drafts": "priority", "by": "page"})  # saved after the pull
+    assert not may({**mine, "routines": {"gmail": {"every_hours": 5}}, "by": "page"})  # refused: owner sees it
+    assert not may({**mine, "send_to": "x", "by": "page"})  # refused unknown key
+    out = board.export_tabs(tmp_path, db_settings={**mine, "by": "page"})["settings"]
+    assert "telegram_chat_id" not in out and out["auto_drafts"] == "off"
+
+
+def test_export_skips_malformed_followup_records(tmp_path):
+    n = _followup_event(tmp_path)
+    good = json.loads((tmp_path / "followup-log.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    with open(tmp_path / "followup-log.jsonl", "a", encoding="utf-8") as f:
+        for bad in ({**good, "event_id": True}, {**good, "event_id": "7"}, {**good, "event_id": 8, "evidence": "x"},
+                    {**good, "event_id": 0}):
+            f.write(json.dumps(bad) + chr(10))
+    assert list(board.export_tabs(tmp_path)["followups"]) == [str(n)]
+
+
+def test_export_today_broken_doc_replaced_by_next_older(tmp_path):
+    days = [f"2026-11-{d:02d}" for d in range(1, 17)]
+    for d in days:
+        _today(tmp_path, d)
+    (tmp_path / "today" / "2026-11-10.json").write_text("{broken", encoding="utf-8")
+    (tmp_path / "today" / "2026-11-12.json").write_text("[1, 2]", encoding="utf-8")
+    assert sorted(board.export_tabs(tmp_path)["today"]) == [d for d in days if d not in ("2026-11-10", "2026-11-12")][-14:]
+
+
+def test_page_never_builds_markup_from_strings():
+    page = (SCRIPTS.parent / "skills" / "board" / "assets" / "board.html").read_text(encoding="utf-8")
+    script = page[page.index("<script>"):]
+    for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser",
+                 "createContextualFragment", "srcdoc", "eval(", "new Function"):
+        assert sink not in script, sink
+    assert all(t in page for t in ('{id:"today"', '{id:"settings"'))
+    assert "telegram_chat_id" not in script  # the page never sets the chat id
+
+
+def test_export_keeps_page_settings_when_settings_file_is_invalid(tmp_path):
+    (tmp_path / "settings.json").write_text("{bad", encoding="utf-8")
+    assert board.export_tabs(tmp_path, db_settings={"auto_drafts": "off", "by": "page"})["settings"] is None
+    assert "error" in board.export_tabs(tmp_path, db_settings=None)["settings"]

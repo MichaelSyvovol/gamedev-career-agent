@@ -12,6 +12,8 @@ Builds `<data>/market/salaries.json`: a matrix role x level x market in USD per 
 - Roles: every role group in the profile (`target_roles`) and the adjacent roles in `presets/gamedev/roles.json`. Levels: junior, middle, senior, lead, head. Markets: `ua` (Ukraine), `remote-eu`, `remote-us`.
 - Research every fitting role and level the sources can answer. A cell without data stays empty; never fill it by guessing or by scaling another cell.
 
+The `morning` routine runs the refresh headless when `market/salaries.json` is older than 30 days (see the `routines` skill): morning uses only the Djinni `get_salary_stats` tool; web sources are read in `nightly` on consented hosts. No offer, no questions; a page that needs sign-in is skipped and logged.
+
 ## Rules
 
 1. Never invent or extrapolate a number. Every point keeps `source`, `url` (https or null when the source has none), `date` (when the source published or you read it) and `n` (sample size the source reports; `1` for a single posting or an unknown sample, and say so in the report).

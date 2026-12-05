@@ -111,6 +111,17 @@ def test_approve_refuses_without_tty(tmp_path):
         assert not (tmp_path / "data" / "approvals").exists()
 
 
+def test_approve_refuses_null_device_stdin(tmp_path):
+    path = tmp_path / "in.json"
+    path.write_text(json.dumps({"content": "Hello"}), encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k != "CAREER_HUNTER_TEST"}
+    env["CAREER_HUNTER_DATA"] = str(tmp_path / "data")
+    proc = subprocess.run([sys.executable, str(REPO / "scripts" / "approve.py"), "--tool", "t", "--input-file", str(path)],
+                          stdin=subprocess.DEVNULL, capture_output=True, env=env)
+    assert proc.returncode == 2 and proc.stderr.decode().strip() == CONSOLE_REFUSAL
+    assert not (tmp_path / "data" / "approvals").exists()
+
+
 def test_approve_test_mode_writes_record(tmp_path):
     proc = _run_approve(tmp_path, {"CAREER_HUNTER_TEST": "1"}, "--assume-tty-for-tests")
     assert proc.returncode == 0, proc.stderr
@@ -266,3 +277,27 @@ def test_addrs_strict(to):
     from hunter.approval import _addrs
     assert _addrs("hire@example.com") == _addrs(["Hire <Hire@Example.com>"]) == ["hire@example.com"]
     assert _addrs(to) != ["hire@example.com"]
+
+
+def test_board_approved_follows_alias(tmp_path):
+    from hunter import board
+    from hunter.approval import board_approved
+    j = _board_job(tmp_path, state="drafted", id="djinni-1")
+    j.rename(tmp_path / "jobs" / "acme-qa")
+    (tmp_path / "backfill-links.json").write_text(json.dumps({"djinni-1": {"run": "r", "digest": None, "job": "acme-qa"}}), encoding="utf-8")
+    j = board.job_folder(tmp_path, "djinni-1")
+    assert j.name == "acme-qa"
+    assert board.apply_moves(tmp_path, [{"id": "djinni-1", "to": "approved", "draft_hash": board.draft_hash(j)}])[0]["ok"]
+    assert board_approved(tmp_path, "djinni-1")
+
+
+def test_deny_reason_skips_applied_and_intent_files(root):
+    (root / "approvals" / "applied-a1.json").write_text('{"via": "owner", "at": "x"}', encoding="utf-8")
+    (root / "approvals" / "submit-intent-a1.json").write_text('{"id": "a1", "at": 1}', encoding="utf-8")
+    (root / "approvals" / "junk.json").write_text("{bad", encoding="utf-8")
+    ok, reason = check_and_consume(root, "t", "r", [], "c")
+    assert not ok and "junk.json" in reason
+    assert "applied-" not in reason and "submit-intent-" not in reason
+
+
+CONSOLE_REFUSAL = "Refused: run this in your own terminal (a separate PowerShell or Terminal window, not ! in Claude Code); the script needs a real console."

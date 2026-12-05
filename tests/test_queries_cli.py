@@ -58,3 +58,20 @@ def test_record_rejects_bad_input(tmp_path):
     assert run("record", "--history-file", hist, "--query", "q", "--new-results", -1).returncode == 1
     assert run("record", "--history-file", hist, "--query", "q", "--new-results", "x").returncode != 0
     assert json.loads(hist.read_text(encoding="utf-8")) == {}
+
+
+def test_history_defaults_to_the_data_folder(tmp_path):
+    import os
+    env = {**os.environ, "CAREER_HUNTER_DATA": str(tmp_path / "data")}
+    q = '"Head of QA" Unity CI'
+    r = subprocess.run([sys.executable, str(SCRIPT), "record", "--query", q, "--new-results", "0"],
+                       capture_output=True, text=True, env=env)
+    assert r.returncode == 0, r.stderr
+    assert json.loads((tmp_path / "data" / "queries-history.json").read_text(encoding="utf-8"))[q] == 1
+    roles = write(tmp_path / "r.json", ["Head of QA"])
+    kw = write(tmp_path / "k.json", [["Unity", "CI"]])
+    for _ in range(2):
+        subprocess.run([sys.executable, str(SCRIPT), "record", "--query", q, "--new-results", "0"], env=env)
+    r = subprocess.run([sys.executable, str(SCRIPT), "--roles-file", roles, "--keywords-file", kw], capture_output=True,
+                       text=True, env=env)
+    assert r.returncode == 0 and q not in r.stdout  # retired by the default history file

@@ -69,7 +69,7 @@ nav button[aria-selected=true]{background:var(--gold);color:var(--text);border-c
 .act{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
 .grip{width:44px;height:44px;flex:none;display:grid;place-items:center;background:var(--paper3);border:2px solid var(--ink);border-radius:4px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
 .grip svg{width:20px;height:20px;fill:var(--ink)}
-select,input[type=text]{font:16px var(--body);min-height:44px;border:2px solid var(--ink);border-radius:4px;background:var(--paper2);color:var(--text);padding:0 8px}
+select,input[type=text],input[type=time]{font:16px var(--body);min-height:44px;border:2px solid var(--ink);border-radius:4px;background:var(--paper2);color:var(--text);padding:0 8px}
 select{flex:1}
 .btn{min-height:44px;padding:0 14px;background:var(--tealdk);color:var(--paper2);border:3px solid var(--ink);border-radius:4px;box-shadow:2px 2px 0 var(--ink);font:700 .85rem var(--mono);cursor:pointer}
 .btn:hover{background:var(--teal)}.btn:disabled{background:var(--paper3);color:var(--muted);cursor:not-allowed}
@@ -120,6 +120,18 @@ dt{font:.82rem/1.7 var(--mono);color:var(--muted)}dd{margin:0;overflow-wrap:anyw
 .mbar{height:12px;border:2px solid var(--ink);border-radius:0 4px 4px 0;min-width:4px}
 .m-ua{background:var(--tealdk)}.m-remote-eu{background:var(--rust2)}.m-remote-us{background:var(--gold)}
 .lowc{display:inline-block;border:2px dashed var(--ink);border-radius:999px;padding:0 6px;font:.75rem/1.5 var(--mono);background:var(--paper2)}
+.day-ctl{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center}
+.day-ctl label{font:.85rem var(--mono);color:var(--muted)}.day-ctl select{flex:0 1 260px}
+ul.items{list-style:none;margin:0;padding:0}
+ul.items>li{padding:8px 0;border-top:1px solid var(--paper3);overflow-wrap:anywhere}
+ul.items>li:first-child{border-top:0}
+.note .quote{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;padding-bottom:0;max-height:calc(6em + 6px)}
+.fu{border-top:2px dashed var(--wood2);margin-top:8px;padding-top:6px}.fu .tag{margin:0}
+.quote{margin:6px 0;padding:6px 10px;border-left:4px solid var(--teal);background:var(--paper2);white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9rem}
+.set-row{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;padding:10px 0;border-top:2px dashed var(--wood2)}
+.set-row:first-of-type{border-top:0}
+.set-row>.l{flex:1 1 150px;font-weight:700}
+.set-row .seg{margin-top:0}.set-row select{flex:none}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 @media(max-height:500px){.top{padding-block:6px}h1{font-size:1.3rem}nav button{min-height:40px}}
 </style>
@@ -138,8 +150,8 @@ const COLS=[...CHAIN,"rejected","closed","filtered-out"];
 const CMP={below:["\u25BC","Below market"],within:["\u25CF","Within market"],above:["\u25B2","Above market"],basis_differs:["\u2260","Basis differs"]};
 const LEVELS=["junior","middle","senior","lead","head"];
 const MKTS=[["ua","Ukraine"],["remote-eu","Remote EU"],["remote-us","Remote US"]];
-const READY=[["cv","CV"],["pdf","PDF"],["cover_letter","Letter"],["email","Email"],["factcheck","Fact-check"]];
-const S={db:null,mcp:null,fileArgs:false,uid:null,cards:{},moves:{},sources:{},consent:{},watch:{},accounts:{},salaries:{},meta:null,market:null,sal:{market:"ua",role:null},loaded:false,late:false};
+const READY=[["cv","CV"],["docx","DOCX"],["pdf","PDF"],["cover_letter","Letter"],["email","Email"],["factcheck","Fact-check"]];
+const S={db:null,mcp:null,fileArgs:false,uid:null,cards:{},moves:{},sources:{},consent:{},watch:{},accounts:{},salaries:{},today:{},followups:{},undo:{},settings:null,form:null,day:null,meta:null,market:null,sal:{market:"ua",role:null},loaded:false,late:false};
 const $=id=>document.getElementById(id);
 const svgNS="http://www.w3.org/2000/svg";
 // Every external value enters the DOM as a text node or a plain attribute, never as markup.
@@ -157,16 +169,18 @@ const next=s=>{const i=CHAIN.indexOf(s);let t=i>=0?[...CHAIN.slice(i+1),"rejecte
 const shown=c=>S.moves[c.id]?.to||c.state;
 const errText=e=>({invalid_argument:"This change is not allowed here.",quota_exceeded:"The board storage is full.",resource_exhausted:"Too many changes at once; wait a moment.",revoked:"Access to the board data ended for this view."}[e?.code]||"Could not save: "+str(e?.message||e));
 
-/* ---------- tabs: add a Settings tab by adding one entry here ---------- */
+/* ---------- tabs: add a tab by adding one entry here ---------- */
 const TABS=[
  {id:"board",label:"Board",render:renderBoard},
+ {id:"today",label:"Today",render:renderToday},
  {id:"salaries",label:"Salaries",render:renderSalaries},
  {id:"sources",label:"Sources & consents",render:renderSources},
  {id:"watchlist",label:"Watchlist",render:renderWatch},
  {id:"accounts",label:"Accounts",render:renderAccounts},
+ {id:"settings",label:"Settings",render:renderSettings},
 ];
 let tab=TABS.find(t=>"#"+t.id===location.hash)?.id||"board";
-function drawTabs(){const bar=$("tabs");bar.replaceChildren(...TABS.map(t=>h("button",{role:"tab",id:"tab-"+t.id,"aria-selected":t.id===tab?"true":"false","aria-controls":"view",tabindex:t.id===tab?"0":"-1",onclick:()=>go(t.id)},t.label)));$("view").setAttribute("aria-labelledby","tab-"+tab)}
+function drawTabs(){const bar=$("tabs");bar.replaceChildren(...TABS.map(t=>h("button",{role:"tab",id:"tab-"+t.id,"aria-selected":t.id===tab?"true":"false","aria-controls":"view",tabindex:t.id===tab?"0":"-1",onclick:()=>go(t.id)},t.label)));$("view").setAttribute("aria-labelledby","tab-"+tab);$("tab-"+tab).scrollIntoView({block:"nearest",inline:"nearest"})}
 function go(id,focus){tab=id;if(location.hash!=="#"+id)history.replaceState(null,"","#"+id);drawTabs();render();if(focus)$("tab-"+id).focus()}
 $("tabs").addEventListener("keydown",e=>{const i=TABS.findIndex(t=>t.id===tab);if(e.key==="ArrowRight"||e.key==="ArrowLeft"){e.preventDefault();go(TABS[(i+(e.key==="ArrowRight"?1:TABS.length-1))%TABS.length].id,true)}});
 addEventListener("hashchange",()=>{const t=TABS.find(t=>"#"+t.id===location.hash);if(t&&t.id!==tab)go(t.id)});
@@ -178,7 +192,7 @@ function status(){
  if(!S.db&&S.ready)n.append("Live data is unavailable in this view (signed out, or the board data is not enabled). The page is read-only and changes are not saved.");
  else if(S.late&&!S.loaded)n.append("The board data can't be reached yet. What you see may be out of date.");
  const bad=(m?.results||[]).filter(r=>r&&r.ok===false);
- if(bad.length)n.append(h("div",{},h("b",{},"Moves Claude refused at the last sync:"),h("ul",{},bad.map(r=>h("li",{},str(r.id)+": "+str(r.reason))))));
+ if(bad.length)n.append(h("div",{},h("b",{},"Changes Claude refused at the last sync:"),h("ul",{},bad.map(r=>h("li",{},str(r.id)+": "+str(r.reason))))));
 }
 const empty=(title,text)=>h("div",{class:"sheet"},h("h2",{},title),h("p",{},text));
 
@@ -212,6 +226,7 @@ function noteEl(c){
   c.summary?h("p",{class:"sum"},str(c.summary)):null,
   c.salary?h("p",{class:"small"},"Salary: "+str(c.salary)):null,
   c.local?h("p",{class:"small"},"Drafts: "+str(c.local)):null,
+  cardFollow(c),
   c.market?h("p",{class:"small"},"Market: "+(typeof c.market==="object"?str(c.market.summary??JSON.stringify(c.market)):str(c.market))):null,
   h("div",{class:"chips","aria-label":"Readiness"},READY.map(([k,l])=>h("span",{class:"chip "+(r[k]?"ok":"no")},l,h("span",{class:"vh"},r[k]?" ready":" missing")))),
   mv?h("p",{class:"tag"},mv.sent?"Sent from Gmail; Claude records it at the next sync":"Moving to "+str(mv.to)+" at the next sync"):null,
@@ -320,10 +335,10 @@ function renderSources(){
  const can=!!(S.db&&S.uid),groups={};
  for(const s of list)(groups[str(s.group)||"other"]??=[]).push(s);
  const out=h("div",{});
- out.append(h("div",{class:"sheet"},h("h2",{},"How consent works"),h("p",{},"Choose per site. Always and Once let Claude read that site's public pages slowly in your browser at your own risk; Once lasts 24 hours. Claude Code applies your choices only after you run the command below once in your terminal (prefix it with ! in Claude Code)."),can?null:h("p",{class:"tag"},"Your choices can't be saved in this view; the command below still works.")));
+ out.append(h("div",{class:"sheet"},h("h2",{},"How consent works"),h("p",{},"Choose per site. Always and Once let Claude read that site's public pages slowly in your browser at your own risk; Once lasts 24 hours. Claude Code applies your choices only after you run the command below once in your own terminal (a separate PowerShell or Terminal window, not ! in Claude Code: the script refuses without a real console)."),can?null:h("p",{class:"tag"},"Your choices can't be saved in this view; the command below still works.")));
  Object.keys(groups).sort().forEach((g,gi)=>out.append(h("section",{class:"sheet","aria-label":g},h("h2",{},g.replace(/_/g," ")),groups[g].sort((a,b)=>str(a.name).localeCompare(str(b.name))).map((s,i)=>siteEl(s,gi+"-"+i,can)))));
  const cmd=h("pre",{id:"cmd"},optinCommand()||"Choose Always or Once for at least one site.");
- out.append(h("div",{class:"sheet"},h("h2",{},"Command for Claude Code"),cmd,h("button",{class:"btn",onclick:e=>copy(cmd.textContent,e.currentTarget)},"Copy command")));
+ out.append(h("div",{class:"sheet"},h("h2",{},"Command for your terminal"),cmd,h("button",{class:"btn",onclick:e=>copy(cmd.textContent,e.currentTarget)},"Copy command")));
  return out;
 }
 function siteEl(s,key,can){
@@ -408,6 +423,86 @@ function renderSalaries(){
   h("details",{class:"sheet"},h("summary",{},"Table view and sources"),tbl));
 }
 
+/* ---------- today ---------- */
+const DAY=/^\d{4}-\d{2}-\d{2}$/;
+const PENDING="A schedule change waits for your Allow: open Claude Code and say \u201capply schedule\u201d.";
+function entryEl(e){
+ return h("li",{},e.star?icon("i-star","star"):null," ",h("b",{},str(e.title)||str(e.id)),str(e.company)?" · "+str(e.company):"",
+  e.score!=null&&e.score!==""?h("span",{class:"chip",style:"margin-left:6px"},str(e.score)+(e.band?" "+str(e.band):"")):null);
+}
+function followBody(e,suggestion){
+ const n=e.event_id,ok=Number.isInteger(n)&&n>0,rec=ok?S.followups[String(n)]:null,asked=ok&&S.undo[String(n)];
+ const undo=async()=>{if(!S.db){say("Not saved: live data is unavailable.");return}
+  try{await S.db.doc("undo/"+n).set({event_id:n,at:new Date().toISOString()});say("Undo saved: Claude moves "+str(e.title)+" back at the next sync.")}catch(err){say(errText(err))}};
+ const cancel=async()=>{try{await S.db.doc("undo/"+n).delete();say("Undo cancelled.")}catch(err){say(errText(err))}};
+ const act=suggestion?h("p",{class:"small"},"Offer? If so, move the card to offer on the Board tab."):rec?.undone?h("p",{class:"tag"},"Undone."):asked?h("div",{class:"act"},h("span",{class:"tag"},"Undo waits for the next sync."),h("button",{class:"btn ghostb",disabled:!S.db,onclick:cancel},"Cancel undo")):ok?h("div",{class:"act"},h("button",{class:"btn ghostb",disabled:!S.db,"aria-label":"Undo: move "+str(e.title)+" back",onclick:undo},"Undo")):null;
+ return [e.quote?h("blockquote",{class:"quote"},str(e.quote)):null,act];
+}
+const followEl=(e,suggestion)=>h("li",{},h("b",{},str(e.title)||str(e.id)),str(e.company)?" · "+str(e.company):""," → ",h("b",{},str(e.to)),followBody(e,suggestion));
+// the card's latest follow-up move that is not undone, as a Today entry
+function cardFollow(c){
+ const r=Object.values(S.followups).filter(r=>r&&r.job_id===c.id&&r.kind==="move"&&!r.undone&&Number.isInteger(r.event_id)).sort((a,b)=>b.event_id-a.event_id)[0];
+ return r?h("div",{class:"fu"},h("p",{class:"tag"},"Follow-up moved it to "+str(r.to)),followBody({event_id:r.event_id,to:r.to,quote:r.evidence?.quote,title:c.title},false)):null;
+}
+function renderToday(){
+ const dates=Object.keys(S.today).filter(d=>DAY.test(d)).sort().reverse();
+ if(!dates.length)return empty(S.loaded?"No daily summary yet":"Loading…",S.loaded?"The morning routine writes one each day; Claude puts it here at the next sync.":"Waiting for the board data.");
+ if(!dates.includes(S.day))S.day=dates[0];
+ const d=S.today[S.day]||{},list=k=>Array.isArray(d[k])?d[k].filter(x=>x&&typeof x==="object"):[];
+ const inDoc=new Set([...list("followups"),...list("suggestions")].map(x=>x.event_id));
+ const later=S.day===dates[0]?Object.values(S.followups).filter(r=>r&&Number.isInteger(r.event_id)&&!inDoc.has(r.event_id)&&str(r.ts).slice(0,10)>=S.day&&!r.undone)
+  .sort((a,b)=>a.event_id-b.event_id).map(r=>({event_id:r.event_id,to:r.to,kind:r.kind,quote:r.evidence?.quote,id:r.job_id,title:S.cards[r.job_id]?.title,company:S.cards[r.job_id]?.company})):[];
+ const sel=h("select",{id:"today-date",onchange:e=>{S.day=e.target.value;render();$("today-date")?.focus()}},dates.map(x=>h("option",{value:x,selected:x===S.day},x+(x===dates[0]?" (latest)":""))));
+ const part=(title,items,el)=>items.length?h("section",{class:"sheet","aria-label":title},h("h2",{},title+" ("+items.length+")"),h("ul",{class:"items"},items.map(el))):null;
+ const errs=Array.isArray(d.errors)?d.errors:[];
+ const parts=[part("New postings",list("new"),entryEl),part("Drafts made",list("drafted"),entryEl),part("Follow-up moves",list("followups"),e=>followEl(e,false)),
+  part("Offer suggestions",list("suggestions"),e=>followEl(e,true)),part("Applied",list("applied"),entryEl),
+  part("Follow-ups after this summary",later,e=>followEl(e,e.kind==="suggestion")),
+  errs.length?h("section",{class:"sheet","aria-label":"Errors"},h("h2",{},"Errors and gaps ("+errs.length+")"),h("ul",{class:"items"},errs.map(x=>h("li",{},str(x))))):null].filter(Boolean);
+ return h("div",{},
+  h("div",{class:"sheet"},h("h2",{},"Daily summary"),h("div",{class:"day-ctl"},h("label",{for:"today-date"},"Day"),sel),
+   d.scheduler_pending?h("p",{class:"tag"},PENDING):null,
+   h("p",{class:"small"},"Quotes are mail text as received. Undo moves a card back at the next sync, while nobody has moved it since.")),
+  parts.length?parts:h("div",{class:"sheet"},h("p",{},"Nothing new.")));
+}
+
+/* ---------- settings ---------- */
+const HHMM=/^([01]\d|2[0-3]):[0-5]\d$/,EVERY=[3,4,6,8,12];
+const ROUT=[["morning","Morning run","time"],["gmail","Gmail alerts","every_hours"],["nightly","Nightly browser run","time"]];
+function formFrom(v){const r=v?.routines||{};return{routines:Object.fromEntries(ROUT.map(([k,,f])=>[k,{enabled:r[k]?.enabled===true,[f]:r[k]?.[f]}])),auto_drafts:v?.auto_drafts==="off"?"off":"priority",summary:{telegram:v?.summary?.telegram===true,language:v?.summary?.language==="en"?"en":"uk"}}}
+function seg(name,label,opts,cur,set,can){
+ return h("div",{class:"seg",role:"radiogroup","aria-label":label},opts.map(([v,l])=>[h("input",{type:"radio",name,id:name+"-"+v,value:v,checked:cur===v,disabled:!can,onchange:()=>set(v)}),h("label",{for:name+"-"+v},l)]));
+}
+function renderSettings(){
+ const v=S.settings;
+ if(!v)return empty(S.loaded?"Settings not synced yet":"Loading…",S.loaded?"Ask Claude to sync the board: it puts your current settings here.":"Waiting for the board data.");
+ if(typeof v.error==="string")return empty("Settings file needs attention","Claude could not read settings.json: "+str(v.error));
+ const refused=v.by==="page"&&!(new Date(v.at)>new Date(S.meta?.at))&&(S.meta?.results||[]).find(r=>r&&r.id==="settings/current"&&r.ok===false); // a save after the last sync has not been tried yet
+ const f=S.form||formFrom(v),can=!!S.db,ON=[["on","On"],["off","Off"]];
+ const edit=fn=>{const n=structuredClone(f),a=document.activeElement?.id;fn(n);S.form=n;render();if(a)$(a)?.focus()};
+ const msg=h("p",{class:"small",role:"status"});
+ const rows=ROUT.map(([k,l,field])=>{const r=f.routines[k],id="set-"+k+"-"+field;
+  const ctl=field==="time"?h("input",{type:"time",id,value:HHMM.test(str(r.time))?r.time:"",disabled:!can,onchange:e=>edit(n=>{n.routines[k].time=e.target.value})})
+   :h("select",{id,disabled:!can,onchange:e=>edit(n=>{n.routines[k].every_hours=Number(e.target.value)})},EVERY.includes(r.every_hours)?null:h("option",{value:"",selected:true},"Choose an interval"),EVERY.map(x=>h("option",{value:x,selected:r.every_hours===x},"every "+x+" h")));
+  return h("div",{class:"set-row"},h("span",{class:"l"},l),seg("set-"+k,l+" on or off",ON,r.enabled?"on":"off",x=>edit(n=>{n.routines[k].enabled=x==="on"}),can),h("label",{for:id,class:"vh"},l+(field==="time"?" time":" interval")),ctl)});
+ const save=async e=>{e.preventDefault();
+  const bad=ROUT.filter(([k,,fd])=>fd==="time"?!HHMM.test(str(f.routines[k].time)):!EVERY.includes(f.routines[k].every_hours)).map(([,l])=>l);
+  if(bad.length){msg.textContent="Set a time (HH:MM) or an interval for: "+bad.join(", ")+".";return}
+  if(!S.db){msg.textContent="Not saved: live data is unavailable.";return}
+  msg.textContent="Saving…";
+  try{await S.db.doc("settings/current").set({...f,by:"page",at:new Date().toISOString()});S.form=null;say("Settings saved. Claude applies them at the next sync.")}catch(err){msg.textContent=errText(err)}};
+ return h("form",{onsubmit:save},
+  h("div",{class:"notice"},h("b",{},"Schedule changes need your Allow. "),"Routine switches, times and the Gmail interval reach settings.json at the next sync, but the computer's schedule changes only after you allow it in Claude Code (say \u201capply schedule\u201d).",v.scheduler_pending?h("p",{class:"tag"},PENDING):null),
+  h("section",{class:"sheet","aria-label":"Routines"},h("h2",{},"Routines"),rows),
+  h("section",{class:"sheet","aria-label":"Drafts and summary"},h("h2",{},"Drafts and summary"),
+   h("div",{class:"set-row"},h("span",{class:"l"},"Automatic drafts"),seg("set-drafts","Automatic drafts",[["priority","Priority only"],["off","Off"]],f.auto_drafts,x=>edit(n=>{n.auto_drafts=x}),can)),
+   h("div",{class:"set-row"},h("span",{class:"l"},"Telegram summary"),seg("set-tg","Telegram summary",ON,f.summary.telegram?"on":"off",x=>edit(n=>{n.summary.telegram=x==="on"}),can)),
+   h("div",{class:"set-row"},h("span",{class:"l"},"Summary language"),seg("set-lang","Summary language",[["uk","Українська"],["en","English"]],f.summary.language,x=>edit(n=>{n.summary.language=x}),can)),
+   h("p",{class:"small"},"Drafts are never sent. The Telegram chat is set only in Claude Code setup.")),
+  h("div",{class:"sheet"},v.by!=="page"?h("p",{class:"small"},"Shown: settings.json at the last sync."):refused?h("p",{class:"tag",role:"alert"},"Claude refused these settings at the last sync: "+str(refused.reason)+" Fix them and save again."):h("p",{class:"tag"},"Saved here; Claude applies it at the next sync."),
+   h("div",{class:"act"},h("button",{class:"btn",type:"submit",disabled:!can||!S.form},"Save settings"),S.form?h("button",{class:"btn ghostb",type:"button",onclick:()=>{S.form=null;render()}},"Discard changes"):null),msg));
+}
+
 /* ---------- data ---------- */
 function watchCol(path,key){
  return S.db.collection(path).onSnapshot(q=>{const o={};for(const d of q.docs)o[d.id]={...d.data(),id:d.id};S[key]=o;if(!q.metadata.fromCache)loaded();render()},e=>{loaded();say("Board data stopped updating: "+str(e?.code));render()});
@@ -421,7 +516,8 @@ async function start(){
  if(mcp)mcp.listTools().then(r=>{S.fileArgs=!!r?.fileArgs}).catch(()=>{});
  if(!db){clearTimeout(timer);S.loaded=true;render();return}
  S.uid=user?await user.id().catch(()=>null):null;
- watchCol("cards","cards");watchCol("moves","moves");watchCol("sources","sources");watchCol("watchlist","watch");watchCol("accounts","accounts");watchCol("salaries","salaries");
+ watchCol("cards","cards");watchCol("moves","moves");watchCol("sources","sources");watchCol("watchlist","watch");watchCol("accounts","accounts");watchCol("salaries","salaries");watchCol("today","today");watchCol("followups","followups");watchCol("undo","undo");
+ db.doc("settings/current").onSnapshot(d=>{S.settings=d.exists?d.data():null;render()},()=>{});
  db.doc("meta/market").onSnapshot(d=>{S.market=d.exists?d.data():null;if(tab==="salaries")render()},()=>{});
  db.doc("meta/sync").onSnapshot(d=>{S.meta=d.exists?d.data():null;render()},()=>{});
  if(S.uid)db.doc("consents/"+S.uid).onSnapshot(d=>{if(!d.metadata.hasPendingWrites){S.consent={...(d.data()?.sites||{})};if(tab==="sources")render()}},()=>{});

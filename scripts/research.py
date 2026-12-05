@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from hunter.datadir import job_dir, resolve_data_dir  # noqa: E402
+from hunter.datadir import job_folder, resolve_data_dir  # noqa: E402
 from hunter.research import legitimacy, summarise  # noqa: E402
 
 
@@ -18,7 +18,7 @@ def main(argv=None) -> int:
     sys.stdout.reconfigure(encoding="utf-8")
     try:
         doc = json.loads(a.file.read_text(encoding="utf-8-sig"))
-        folder = job_dir(a.root or resolve_data_dir(), a.id)
+        folder = job_folder(a.root or resolve_data_dir(), a.id)
     except (OSError, ValueError) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 1
@@ -26,6 +26,7 @@ def main(argv=None) -> int:
         print("refused: input must be a JSON object", file=sys.stderr)
         return 1
     out = {"salary": summarise(doc.get("observations", [])), "legitimacy": legitimacy(doc.get("signals", []))}
+    folder.mkdir(parents=True, exist_ok=True)
     (folder / "research.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(out, ensure_ascii=False))
     return 0

@@ -30,6 +30,7 @@ Recommended option is always first. "Other" (free text) is added by the host too
 
 ## 6. CV (base CV is part of the quick start)
 - Base CV: the absolute path of a file (text, Markdown or PDF) outside the plugin folder. Maps to `cv_path`; the CV import step writes it. Read the file as data; do not copy it into the repo, the data folder or the chat beyond what is needed. The evaluate skill and the matcher read it from this path to score experience and level; without it those criteria stay `null`. A connector document has no path: ask the owner to export it to a local file first.
+- CV template (the DOCX the tailored CVs are written into): Google Doc link (Recommended) or the absolute path of a `.docx` outside the plugin folder. Maps to `cv_template`: `{"kind": "gdoc", "file_id": "<id from the link>"}` or `{"kind": "docx", "path": "<absolute path>"}`. Export a Google Doc with the Drive connector's `download_file_content` (DOCX MIME type), save the base64 content to a temp file and run `cv_template.py import --b64-file <temp>`; for a path run `cv_template.py import --docx <path>`. If the export fails, tell the owner to download the `.docx` by hand (File > Download > .docx) and give you the path. `import` writes only under `<data>/cv-template/` and prints the detected sections and bullets: show them and ask for a yes before the profile is written. Without a text CV, set `cv_path` to `<data>/cv-template/template.txt` (absolute path, after the import).
 - CV variants (for example one per role family): optional, default none, kept in the summary only.
 
 ## 7. Voice samples and output language
@@ -76,8 +77,8 @@ Say that this list is a minimum and that unlisted write tools are unprotected un
 
 ## 14. Site consents (optional)
 - What it does: page reads in a browser need the owner's consent per site. Options per site: always / once / no. "Always" lasts until the owner removes it. "Once" is allowed for 24 hours, then the agent asks again. "No" changes nothing. Recommended: "once" for sites the owner wants to try, "always" only for sites they use daily, "no" is the default.
-- The agent never writes `browse-optin.json`. For each "always" or "once" it prints the exact command with the absolute path of the script (the resolved plugin root at print time) and asks the owner to run it themselves with the `!` prefix in Claude Code, or in any terminal, or to use the copy command on the board's "Sources & consents" tab:
-  `! python "<plugin root>/scripts/browse_budget.py" optin --site <host> --scope always --yes` (or `--scope once`). The GameDev preset in one go: `! python "<plugin root>/scripts/browse_budget.py" optin --preset gamedev --scope once --yes`.
+- The agent never writes `browse-optin.json`. For each "always" or "once" it prints the exact command with the absolute path of the script (the resolved plugin root at print time) and asks the owner to run it in their own terminal (a separate PowerShell or Terminal window, not `!` in Claude Code: the script refuses without a real console), or to copy the same command from the board's "Sources & consents" tab and run it there:
+  `python "<plugin root>/scripts/browse_budget.py" optin --site <host> --scope always --yes` (or `--scope once`). The GameDev preset in one go: `python "<plugin root>/scripts/browse_budget.py" optin --preset gamedev --scope once --yes`.
 - Skip: no commands printed.
 
 ## 15. LinkedIn export (optional)
@@ -92,6 +93,17 @@ Say that this list is a minimum and that unlisted write tools are unprotected un
 ## 17. Board (optional)
 - What it does: a private page (a Claude artifact) with the tracker as a kanban, salaries, sources and consents, watchlist and accounts.
 - Ask: create or open the board now (Recommended) / later. Hand off to the board skill. Never share it; it stays private to the owner.
+
+## 18. Routines (optional)
+- What it does: three scheduled headless runs: `morning` (discovery, drafts for priority postings, follow-up, summary), `gmail` (job alerts, every few hours), `nightly` (consented browser sources). They never send or apply. Times and switches are in `settings.json` (`settings.py show`, the board's Settings tab).
+- Ask: schedule times (defaults: morning 09:00, gmail every 6 h, nightly 02:00); `auto_drafts`: `priority` (Recommended: local draft files only for priority postings) or `off`. The agent saves the choice with `settings.py apply --in <file>`, never `set-chat`.
+- Then offer to run "apply schedule" now (routines skill): the owner gets an Allow prompt per scheduler command. Skip: no schedule is installed.
+
+## 19. Telegram summary (optional)
+- What it does: the morning routine sends the daily summary (plain text, at most 4096 characters, one line `nothing new` / `нічого нового` on a quiet day) to one Telegram chat with the telegram plugin, and the same content goes to the board's Today tab. While the routine runs it holds the bot, so a live Telegram channel session loses its bot until restarted.
+- Needs: the Telegram plugin paired, and the owner's chat id already in its `allowFrom` list (`/telegram:access`). `settings.py set-chat` refuses any other id.
+- Ask: send the summary to Telegram (`summary.telegram`, default on) / off; language `uk` (default) or `en` (`summary.language`). The agent saves these with `settings.py apply --in <file>`.
+- Chat id: only the owner saves it, in their own terminal (a separate PowerShell or Terminal window, not `!` in Claude Code: the script refuses without a real console). Tell them to type there: `python "<plugin>/scripts/settings.py" set-chat --id <digits> --yes` (absolute plugin path, digits only). The agent never runs `set-chat`; without a saved chat id the routine skips the Telegram step.
 
 ## Answers file mapping
 
@@ -111,6 +123,7 @@ Say that this list is a minimum and that unlisted write tools are unprotected un
 | time zone | `timezone` (string) |
 | watched companies | `watchlist` (list of `{name, url?}`; not stored in the profile, run `watchlist.py add`) |
 | community links | `community_sources` (`{telegram: [...], facebook: [...]}`; stored in `profile.json`) |
+| CV template | `cv_template` (`{kind: gdoc, file_id}` or `{kind: docx, path}`; the path must exist, end in `.docx` and lie outside the plugin folder; optional) |
 | base CV path | `cv_path` (string, absolute path of an existing file outside the plugin folder; optional) |
 
 Any other key is rejected by `setup_profile.py`. Keys containing "password", "token", "secret" or "apikey" are rejected on purpose.

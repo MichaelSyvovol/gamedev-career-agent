@@ -211,3 +211,22 @@ def test_cli_set_moves_state_and_refuses_owner_states(tmp_path):
     assert tracker.load(tmp_path)[0]["state"] == "drafted"
     missing = run_cli("--root", tmp_path, "set", "--id", "ghost", "--state", "closed")
     assert missing.returncode == 1 and missing.stderr.strip()
+
+
+def test_revert_bypasses_transitions_only_for_its_event(tmp_path):
+    tracker.upsert(tmp_path, full_opp(), "applied", score=70.0)
+    tracker.owner_move(tmp_path, "a1", "replied", "followup:1")
+    for args in (("replied", "applied", "followup:2"), ("interview", "applied", "followup:1"),
+                 ("replied", "scored", "followup:1")):
+        with pytest.raises(ValueError):
+            tracker.revert(tmp_path, "a1", *args)
+    with pytest.raises(ValueError):
+        tracker.revert(tmp_path, "ghost", "replied", "applied", "followup:1")
+    assert tracker.load(tmp_path)[0]["state"] == "replied"
+    tracker.revert(tmp_path, "a1", "replied", "applied", "followup:1")
+    row = tracker.load(tmp_path)[0]
+    assert row["state"] == "applied" and row["score"] == 70.0 and row["sources"] == "djinni;dou"
+    last = tracker.history(tmp_path, "a1")[-1]
+    assert (last["from"], last["to"], last["note"]) == ("replied", "applied", "undo followup:1")
+    with pytest.raises(ValueError):  # its event is no longer the latest history entry
+        tracker.revert(tmp_path, "a1", "applied", "applied", "followup:1")
