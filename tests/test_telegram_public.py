@@ -130,3 +130,59 @@ def test_job_link_skips_non_public_hosts():
     assert posts_to_opportunities("ch", [post])[0].source_url == "https://studio.example/jobs/1"
     post["links"] = ["https://127.0.0.1/jobs/1"]
     assert posts_to_opportunities("ch", [post])[0].source_url == "https://t.me/ch/1"
+
+
+PROMO = FIX.parent / "promo.html"
+PAGE = FIX.parent / "page.html"
+
+
+def _promo_opps():
+    return posts_to_opportunities("promojobs", parse_channel_html(PROMO.read_text(encoding="utf-8")))
+
+
+def test_promo_first_line_uses_slug():
+    from hunter.telegram_public import _title
+    assert _title("🔥 Hot job of the week 🔥\nWe hire.", "https://jobs.example.com/jobs/senior-unity-developer") == "Senior unity developer"
+    assert _promo_opps()[0].title == "Junior qa specialist requirements team"
+
+
+def test_role_first_line_kept():
+    from hunter.telegram_public import _title
+    assert _title("Unity Developer (remote)\nx", "https://jobs.example.com/jobs/some-other-slug") == "Unity Developer (remote)"
+
+
+def test_numeric_slug_ignored():
+    from hunter.telegram_public import slug_title
+    assert slug_title("https://x.example/vacancies/12345/") is None
+    assert _promo_opps()[2].title == "We are hiring a gameplay programmer."
+
+
+def test_og_title_extracted():
+    from hunter.telegram_public import og_title
+    assert og_title(PAGE.read_text(encoding="utf-8")) == "Senior Tools & Engine Engineer"
+    assert og_title("<html></html>") is None
+
+
+def test_double_escaped_link_unescaped():
+    assert _promo_opps()[1].source_url == "https://x.example/jobs?a=1&b=2"
+    assert parse_channel_html(PROMO.read_text(encoding="utf-8"))[1]["links"] == ["https://x.example/jobs?a=1&b=2"]
+
+
+def _run(*args):
+    return subprocess.run([sys.executable, str(SCRIPT), *args], capture_output=True, text=True, encoding="utf-8")
+
+
+def test_cli_og_title_of(tmp_path):
+    r = _run("--og-title-of", str(PAGE))
+    assert r.returncode == 0 and r.stdout.strip() == "Senior Tools & Engine Engineer"
+    empty = tmp_path / "e.html"
+    empty.write_text("<html></html>", encoding="utf-8")
+    assert _run("--og-title-of", str(empty)).returncode == 1
+    assert _run("--html", str(FIX), "--group", "examplejobs").returncode == 0
+
+
+def test_title_needs_page_flag():
+    out = json.loads(_run("--html", str(PROMO), "--group", "promojobs").stdout)
+    assert [o.get("title_needs_page", False) for o in out] == [False, True, True]
+    out = json.loads(_run("--html", str(FIX), "--group", "examplejobs").stdout)
+    assert not any(o.get("title_needs_page") for o in out)

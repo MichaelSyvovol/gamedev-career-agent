@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html as _html
 import re
 from html.parser import HTMLParser
 from urllib.parse import urlparse
@@ -50,11 +51,47 @@ def _language(text: str) -> str:
     return "ru" if _RU.search(text) else "en"
 
 
-def _title(text: str) -> str:
-    for line in text.split("\n"):
-        if any(c.isalnum() for c in re.sub(r"#\S+", "", line)):
-            return line.strip()[:120]
-    return text[:120]
+def _lines(text: str) -> list[str]:
+    return [l.strip() for l in text.split(chr(10)) if any(c.isalnum() for c in re.sub(r"#\S+", "", l))]
+
+
+def slug_title(url: str) -> str | None:
+    seg = [s for s in urlparse(url).path.split("/") if s][-1:]
+    words = seg[0].split("-") if seg else []
+    if len(words) < 2 or not all(words) or seg[0].isdigit():
+        return None
+    t = " ".join(words)
+    return t[0].upper() + t[1:]
+
+
+_OG = re.compile(r"<meta\b[^>]*>", re.I)
+
+
+def og_title(html: str) -> str | None:
+    for m in _OG.finditer(html):
+        a = {k.lower(): v for k, v in re.findall(r"""([\w:-]+)\s*=\s*["']([^"']*)["']""", m.group(0))}
+        if a.get("property", "").lower() == "og:title" and a.get("content", "").strip():
+            return _html.unescape(a["content"]).strip()[:120]
+    return None
+
+
+def _first_line_has_role(text: str) -> bool:
+    ls = _lines(text)
+    return bool(ls and _ROLE.search(ls[0]))
+
+
+def title_needs_page(text: str, link: str | None) -> bool:
+    return not _first_line_has_role(text) and not (link and slug_title(link))
+
+
+def _title(text: str, link: str | None = None) -> str:
+    ls = _lines(text)
+    if ls and _ROLE.search(ls[0]):
+        return ls[0][:120]
+    slug = slug_title(link) if link else None
+    if slug:
+        return slug[:120]
+    return next((l for l in ls if _ROLE.search(l)), ls[0] if ls else text)[:120]
 
 
 class _Links(HTMLParser):
@@ -64,6 +101,8 @@ class _Links(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         href = dict(attrs).get("href") or ""
+        if "&amp;" in href:
+            href = _html.unescape(href)
         if tag == "a" and href.startswith(("http://", "https://")) and href not in self.links:
             self.links.append(href)
 
@@ -103,7 +142,7 @@ def posts_to_opportunities(channel: str, posts: list[dict], kind: str = "channel
         placeholder = f"Unknown (telegram:{channel}/{p['post_id']})" if kind == "channel" else f"Unknown (group:{channel}/{p['post_id']})"
         out.append(Opportunity(
             id=f"telegram-{channel}-{p['post_id']}",
-            title=_title(text),
+            title=_title(text, job),
             company=placeholder,
             source_url=job or f"https://t.me/{channel}/{p['post_id']}",
             published=p["date"],
