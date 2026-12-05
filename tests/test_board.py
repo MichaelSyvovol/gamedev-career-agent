@@ -283,3 +283,39 @@ def test_approve_without_recipient_still_works_and_header_must_agree(tmp_path):
     assert not board.apply_moves(tmp_path, [dict(move, recipient="other@acme.test")])[0]["ok"]
     assert board.apply_moves(tmp_path, [move])[0]["ok"]
     assert "recipient" not in json.loads((j / "approved.json").read_text(encoding="utf-8"))
+
+
+def _alias(root, i, folder):
+    p = root / "backfill-links.json"
+    p.write_text(json.dumps({i: {"run": "r1", "digest": None, "job": folder}}), encoding="utf-8")
+
+
+def test_board_finds_drafts_via_alias(tmp_path):
+    seed(tmp_path, i="djinni-1")
+    fill(tmp_path, "acme-qa")
+    _alias(tmp_path, "djinni-1", "acme-qa")
+    c = board.build_cards(tmp_path)[0]
+    assert c["draft_hash"] and c["readiness"]["cv"] and c["readiness"]["email"]
+
+
+def test_board_no_alias_no_drafts(tmp_path):
+    seed(tmp_path, i="djinni-1")
+    fill(tmp_path, "acme-qa")
+    c = board.build_cards(tmp_path)[0]
+    assert not c["draft_hash"] and not any(c["readiness"].values())
+
+
+def test_job_folder_prefers_tracker_id_folder(tmp_path):
+    own, other = fill(tmp_path, "djinni-1"), fill(tmp_path, "acme-qa")
+    _alias(tmp_path, "djinni-1", "acme-qa")
+    assert board.job_folder(tmp_path, "djinni-1") == own != other
+
+
+def test_job_folder_alias_key_in_backfill_links(tmp_path):
+    fill(tmp_path, "acme-qa")
+    _alias(tmp_path, "djinni-1", "acme-qa")
+    assert board.job_folder(tmp_path, "djinni-1") == (tmp_path / "jobs" / "acme-qa").resolve()
+    links = json.loads((tmp_path / "backfill-links.json").read_text(encoding="utf-8"))
+    assert links["djinni-1"] == {"run": "r1", "digest": None, "job": "acme-qa"}
+    _alias(tmp_path, "djinni-2", "../x")
+    assert board.job_folder(tmp_path, "djinni-2") == (tmp_path / "jobs" / "djinni-2").resolve()

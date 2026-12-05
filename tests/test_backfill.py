@@ -3,6 +3,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from hunter import store, tracker
+from hunter.models import Opportunity
+
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "backfill.py"
 
 
@@ -40,3 +43,38 @@ def test_backfill_links_postings_already_stored(tmp_path):
     (tmp_path / "backfill-links.json").unlink()
     run(runs)
     assert json.loads((tmp_path / "backfill-links.json").read_text(encoding="utf-8"))["z1"]["run"] == "r1"
+
+
+def link(tmp_path, *args):
+    return subprocess.run([sys.executable, str(SCRIPT), "link-drafts", "--data-dir", str(tmp_path), *args],
+                          capture_output=True, text=True, encoding="utf-8")
+
+
+def seed_job(tmp_path, folder, company, title, id_="djinni-1"):
+    (tmp_path / "jobs" / folder).mkdir(parents=True)
+    (tmp_path / "jobs" / folder / "posting.json").write_text(
+        json.dumps({"id": folder, "company": company, "title": title}), encoding="utf-8")
+    o = Opportunity(id=id_, title="QA Lead", company="Acme", source_url="https://x.example/1", text="invented")
+    store.save(tmp_path, [o])
+    tracker.upsert(tmp_path, o, "discovered")
+    (tmp_path / "backfill-links.json").write_text(json.dumps({id_: {"run": "r1", "digest": None}}), encoding="utf-8")
+
+
+def links_of(tmp_path):
+    return json.loads((tmp_path / "backfill-links.json").read_text(encoding="utf-8"))
+
+
+def test_link_drafts_links_exact_match_only(tmp_path):
+    seed_job(tmp_path, "acme-qa", "Acme", "QA Lead")
+    seed_job(tmp_path, "acme-qa2", "Acme", "QA Lead Senior")
+    cp = link(tmp_path)
+    assert links_of(tmp_path)["djinni-1"] == {"run": "r1", "digest": None, "job": "acme-qa"}
+    assert "unmatched folder: acme-qa2" in cp.stdout
+    assert (tmp_path / "jobs" / "acme-qa").is_dir()
+
+
+def test_link_drafts_map_flag(tmp_path):
+    seed_job(tmp_path, "weird", "Other", "Thing")
+    link(tmp_path, "--map", "djinni-1=weird")
+    assert links_of(tmp_path)["djinni-1"]["job"] == "weird" and links_of(tmp_path)["djinni-1"]["run"] == "r1"
+    assert link(tmp_path, "--map", "djinni-1=missing").returncode == 1

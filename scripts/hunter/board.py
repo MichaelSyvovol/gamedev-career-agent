@@ -139,6 +139,18 @@ def card(row: dict, posting: Opportunity | None, job: Path | None, market: dict 
     }
 
 
+def job_folder(root: Path, id: str) -> Path:
+    """The one resolver for a job's drafts folder: jobs/<tracker id>, else the `job` alias recorded in backfill-links.json."""
+    own = job_dir(root, id, create=False)
+    if own.is_dir():
+        return own
+    try:
+        alias = json.loads((Path(root) / "backfill-links.json").read_text(encoding="utf-8"))[id]["job"]
+        return job_dir(root, alias, create=False)
+    except (OSError, ValueError, KeyError, TypeError):
+        return own
+
+
 def build_cards(root: Path) -> list[dict]:
     out, known = [], _known(root)
     try:
@@ -151,7 +163,7 @@ def build_cards(root: Path) -> list[dict]:
     except (OSError, ValueError):
         fx = None
     for r in tracker.load(root):
-        job = job_dir(root, r["id"], create=False)
+        job = job_folder(root, r["id"])
         posting = store.load_posting(root, r["id"])
         out.append(card(r, posting, job if job.is_dir() else None, None,
                         known.get(r["id"]), cv_link, salary_compare(posting, matrix, fx)))
@@ -173,7 +185,7 @@ def _recipient(job: Path, value) -> str | None:
 
 
 def _approve(root: Path, id: str, want: str | None, recipient=None) -> None:
-    job = job_dir(root, id, create=False)
+    job = job_folder(root, id)
     try:
         current = draft_hash(job)
     except OSError:
