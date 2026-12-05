@@ -177,7 +177,7 @@ const TABS=[
  {id:"sources",label:"Sources & consents",render:renderSources},
  {id:"watchlist",label:"Watchlist",render:renderWatch},
  {id:"accounts",label:"Accounts",render:renderAccounts},
- {id:"settings",label:"Settings",render:renderSettings},
+ {id:"routine-settings",label:"Settings",render:renderSettings},
 ];
 let tab=TABS.find(t=>"#"+t.id===location.hash)?.id||"board";
 function drawTabs(){const bar=$("tabs");bar.replaceChildren(...TABS.map(t=>h("button",{role:"tab",id:"tab-"+t.id,"aria-selected":t.id===tab?"true":"false","aria-controls":"view",tabindex:t.id===tab?"0":"-1",onclick:()=>go(t.id)},t.label)));$("view").setAttribute("aria-labelledby","tab-"+tab);$("tab-"+tab).scrollIntoView({block:"nearest",inline:"nearest"})}
