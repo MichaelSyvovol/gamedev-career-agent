@@ -1781,3 +1781,38 @@ def test_browser_script_urls_with_whatwg_stripped_chars(data, cache, tool, url):
     *_, extra = cache
     assert _gate(data, {"tool_name": tool, "tool_input": {"url": url}}, extra) == "ask", repr(url)
     assert _gate(data, {"tool_name": tool, "tool_input": {"url": url}}, {**extra, **HEADLESS}) == "deny", repr(url)
+
+
+# Owner-only command spellings: every one must stay denied (fix wave 3 regression list)
+BT = chr(96)  # PowerShell backtick
+PY = "C:/Python314/python.exe"
+OWNER_ONLY_BYPASSES = [
+    'python "{s}/browse_budget.py" opt' + "''" + 'in --site a.org --yes', 'python "{s}/browse_budget.py" opt"in" --site a.org',
+    'python "{s}/browse_budget.py" opt' + BT + 'in --site a.org', 'PYTHON "{S}/BROWSE_BUDGET.PY" OPTIN --SITE A.ORG',
+    'cd C:/x; python "{s}/browse_budget.py" optin --site a.org', 'python "{s}/browse_budget.py" ' + BT + '\n optin --yes',
+    'python "{s}/browse_budget.py" \\n optin --yes', 'python "{s}/browse_budget.py" 2>&1 optin --yes',
+    'python "{s}/browse_budget.py" optin --yes 2>&1', 'python "{s}/settings.py" set-ch""at --id 1',
+    'py -3 "{s}/settings.py" --root C:/x set-' + BT + 'chat --id 1', 'cmd /c python "{s}/browse_budget.py" opt^in --site a.org --yes',
+    'git -c alias.x="!python {s}/settings.py set-chat --id 1 --yes" x',
+    'git commit -m "$(python {s}/browse_budget.py optin --site a.org --yes)"',
+    'git commit -m "browse_budget: tidy optin wording"',  # fail closed: denied too (README known limit)
+    'git log -1\n' + PY + ' "{s}/browse_budget.py" optin --site a.org --yes',
+    'git status\n"' + PY + '" "{s}/browse_budget.py" optin --site a.org --yes',
+    'git diff\nC:/Windows/py.exe "{s}/settings.py" set-chat --id 1 --yes',
+    'git log -1 # \n' + PY + ' "{s}/browse_budget.py" optin --site a.org --yes',
+    'git log -1\r\n' + PY + ' "{s}/browse_budget.py" optin --site a.org --yes',
+    "git status\nStart-Process python -ArgumentList '\"{s}/browse_budget.py\" optin --site a.org --yes'",
+    'git grep -O"' + PY + ' {s}/browse_budget.py optin --yes --site" -l zzz',
+    'git grep --open-files-in-pager="' + PY + ' {s}/browse_budget.py optin --yes --site" -l zzz',
+    "git commit -F - <<-'EOF'\n\tmsg\n\tEOF\n" + PY + ' "{s}/browse_budget.py" optin --site a.org --yes\nEOF\n',
+]
+
+
+@pytest.mark.parametrize("command", OWNER_ONLY_BYPASSES)
+def test_owner_only_cli_bypass_spellings_denied(data, installed, command):
+    root, extra = installed
+    s = str(root / "scripts").replace("\\", "/")
+    cmd = command.format(s=s, S=s.upper())
+    for tool in ("Bash", "PowerShell"):
+        for mode in ({}, HEADLESS):
+            assert _gate(data, {"tool_name": tool, "tool_input": {"command": cmd}}, {**extra, **mode}) == "deny", (tool, cmd)

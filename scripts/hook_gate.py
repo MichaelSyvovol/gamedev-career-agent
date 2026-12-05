@@ -537,7 +537,7 @@ def _touches_protected(tool: str, tool_input: dict, cwd: str, env, datadir) -> b
         if not isinstance(command, str):
             return True
         text = _shell_text(command)
-        if OWNER_ONLY_CLI.search(text) or OWNER_ONLY_CLI.search(_flatten(text)):
+        if any(OWNER_ONLY_CLI.search(t) for t in (text, _flatten(text), _flatten(text.replace("^", "")))):  # cmd's ^
             return True
         own = _own_script(command, env, cwd)
         if own is not None:

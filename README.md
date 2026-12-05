@@ -268,6 +268,7 @@ Not run or not covered by an automated test, as of 2026-12-05:
 - `--chrome` for the nightly run.
 - Known limit: the agent can run `board.py submit-intent` without a prompt. The next owner-allowed browser click or Enter within 10 minutes then moves the card to `applied`, even if it was not the real Submit; undo it on the board.
 - Whether PreToolUse hooks fire for `!` commands in Claude Code. The owner-only scripts refuse there anyway (`!` gives them no console; checked by the owner on 2026-12-05).
+- Known limit: the gate denies any shell command in which `browse_budget` is later followed by `optin`, or `settings` by `set-chat`, with no `;`, `&`, `|` or newline between them. That includes git commands while you work on this repo (`git commit -m "browse_budget: optin wording"`, `git log -- scripts/browse_budget.py --grep optin`): reword them or run them yourself.
 - External review by Codex and Antigravity: not done yet.
 
 ## Tests
