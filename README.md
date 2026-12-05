@@ -14,7 +14,8 @@ An open-source Claude Code plugin that hunts game-industry jobs for you: it find
 - Drafts a tailored CV variant, cover letter and recruiter email from your CV facts only, each sentence backed by a verbatim source quote, in the posting language (Ukrainian or English) and your voice.
 - Prepares accounts on job sites, but stops before every step only you may do.
 - Keeps an owner approval gate: a PreToolUse hook denies or asks before any outbound action.
-- Python standard library only at run time; 980 tests.
+- Follows your applications (replies, interviews, rejections) from Gmail and Djinni with evidence and an undo, runs on a schedule headless without being able to send, and posts a daily summary.
+- Python standard library only at run time; 1560 tests.
 
 ## Quick start
 
@@ -23,7 +24,106 @@ claude plugin marketplace add <path or owner/repo>
 claude plugin install career-hunter@career-hunter-local
 ```
 
-Then ask Claude Code to set up Career Hunter: the setup skill checks Python, creates your data folder and builds your profile. Skills: `setup`, `discover`, `evaluate`, `research`, `tailor`, `voice`, `tracker`, `board`, `salaries`, `accounts`. See Requirements and Install below for details.
+Then ask Claude Code to set up Career Hunter: the setup skill checks Python, creates your data folder and builds your profile. Skills: `setup`, `discover`, `evaluate`, `research`, `tailor`, `voice`, `tracker`, `board`, `salaries`, `accounts`, `followup`, `routines`. See Requirements and Install below for details.
+
+## Status: M4
+
+M4 adds scheduled routines, the owner's own CV template, follow-up on sent applications, a daily summary, board Today and Settings tabs, a PostToolUse hook that moves cards to `applied`, and two M3 fixes (consent for a site covers its subdomains; Telegram titles and URLs come out clean). Everything is tested with invented fixtures (full suite: 1560 passed on 2026-12-05). What did not run live is listed under Unverified.
+
+## Routines
+
+Three scheduled runs, started by Windows Task Scheduler (cron on macOS and Linux) through `scripts/routine_run.py`, which launches a headless `claude -p` with a fixed permission set (see `SECURITY.md`):
+
+| Routine | Default time (computer's local time) | Does |
+|---|---|---|
+| `morning` | daily 09:00 | board pull, Djinni and ATS watchlist discovery, evaluate, draft files for new `priority` postings (only when `auto_drafts` is `priority`), follow-up scan, salaries refresh from Djinni when older than 30 days, board push, Today doc, Telegram summary |
+| `gmail` | every 6 h from 03:00 | board pull, Gmail job alerts, follow-up scan (Gmail only), board push |
+| `nightly` | daily 02:00 | board pull, browser sources from the queue within consent and `browse_budget` limits, evaluate, board push |
+
+Times and switches live in `<data>/settings.json` (`python scripts/settings.py show`; edit on the board's Settings tab or setup group 18). Routines never send, apply, submit, reply or create a Gmail draft. The plugin only prints the scheduler commands; they run when you say "apply schedule" and allow each one at the gate's prompt (`routines` skill: apply, show, remove). Per-run log: `<data>/routines/<routine>.log`; `scripts/routines.py status` shows what is installed. The schedule runs only while you are logged on and the computer is on; a missed run starts when the computer is next on (Windows).
+
+## CV template
+
+Setup group 6 asks for your own CV as a Google Doc link (default) or a local DOCX path. `scripts/cv_template.py import` stores `<data>/cv-template/template.docx` plus the detected structure (`template.json`) and the CV text (`template.txt`). A tailored CV then follows the template exactly: only the order of bullets inside their own block and the text of editable bullets change; headings, other paragraphs, styles, fonts, headers, footers and media stay byte-identical. `render.py` writes `cv.docx`; `pdf.py --docx` converts it and the template with Microsoft Word (Windows, PowerShell COM) or LibreOffice (`soffice --headless`) and refuses unless the page counts are equal and the template's fonts are present. With neither installed there is no PDF and the page count is reported as unverified. A Google Doc template is re-exported when its `modifiedTime` is newer; a headless run stops drafting instead and tells you.
+
+## Follow-up
+
+The `followup` skill reads, read-only, Gmail threads of your sent applications, mail from the company's own domains (never free-mail domains) and Djinni conversations. The `followup-reader` agent returns JSON events; `scripts/followup.py apply` validates them and moves cards to `replied`, `interview` or `rejected`, only on saved evidence (source, id, sender, date, quote). `offer` is only a suggestion you confirm. Every move is logged in `followup-log.jsonl` with an undo (`followup.py undo`, also a button on the card). It never replies to anyone. LinkedIn messages are not read.
+
+## Daily summary
+
+`scripts/summary.py build` writes `<data>/today/<date>.json` (new postings, scores, moves, failures, what waits for you, covering the last 24 hours); the board's Today tab shows it. When `summary.telegram` is on and `telegram_chat_id` is set (setup group 19; the chat must be on the telegram plugin's allowlist), the morning routine sends `summary.py text` as plain text through the telegram plugin's `reply` tool. A quiet day is one line: "nothing new". The routine loads the telegram plugin, which takes over the bot: a live Telegram channel session loses its bot until restarted.
+
+## Updates
+
+Career Hunter comes from a third-party marketplace, so Claude Code does not update it automatically by default.
+
+- Turn auto-update on per marketplace: `/plugin` then Marketplaces, select the marketplace, enable auto-update (there is no per-plugin toggle). In an interactive session the check runs after your first message, after a random delay of up to 10 minutes; then run `/reload-plugins` or restart. New versions load on the next launch either way.
+- Manual: `claude plugin update career-hunter@<marketplace>`, or `/plugin` then Installed then Update now.
+- Updates stop while `.claude-plugin/plugin.json` carries a pinned `version`, until the author bumps it.
+- `DISABLE_UPDATES=1`, `DISABLE_AUTOUPDATER=1` and `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` switch updates off, unless `FORCE_AUTOUPDATE_PLUGINS=1`.
+- Scheduled routines (headless `claude -p`) never run the update pass and use whatever version is on disk. `scripts/doctor.py` flags a schedule that points at an old plugin folder: after an update, say "apply schedule".
+- Unverified: the flags of `claude plugin update`.
+
+## Inventory
+
+Counted from the repository; `tests/test_inventory.py` fails when these numbers drift.
+
+<!-- inventory:start -->
+- skills: 12
+- agents: 8
+- hook_events: 3
+- hook_matchers: 2
+- eval_cases: 29
+- cli_scripts: 32
+- library_modules: 31
+- test_files: 47
+<!-- inventory:end -->
+
+- Skills (`skills/`): `accounts`, `board`, `discover`, `evaluate`, `followup`, `research`, `routines`, `salaries`, `setup`, `tailor`, `tracker`, `voice`.
+- Agents (`agents/`): `account-assistant`, `company-researcher`, `cv-fact-checker`, `followup-reader`, `matcher`, `posting-auditor`, `scout`, `tailor`.
+- Hooks (`hooks/hooks.json`): 3 events. `PreToolUse` (matcher `mcp__.*|Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell`, `scripts/hook_gate.py`), `PostToolUse` (matcher `mcp__.*`, `scripts/applied_hook.py`), `SessionStart` (no matcher, `scripts/session_rules.py`).
+- Evals (`evals/`): 29 cases, one folder each with a prompt and graders.
+- Scripts: 32 command-line scripts in `scripts/*.py` (three are hook scripts, `routine_run.py` is started by the scheduler) and 31 library modules in `scripts/hunter/*.py`.
+- Tests: 47 `tests/test_*.py` files (pytest, invented fixtures).
+- MCP servers and connectors the plugin uses: Gmail (read threads and messages; send, reply and drafts are gated), Djinni (search, jobs, conversations, salary stats; writes gated), Google Drive (`get_file_metadata` and `download_file_content` for the Google Doc CV template), claude-artifacts (the board artifact and its db), browser tools (Claude in Chrome for slow browser mode and the nightly routine; Playwright and other browser servers are only gated and denied in routines), and the telegram plugin (`reply` for the daily summary).
+
+## Features
+
+Core features. Components are names that exist in this repository; connectors are listed by name.
+
+| Feature | What it does | Components |
+|---|---|---|
+| Setup | Profile, preferences, scoring, CV path, optional groups, doctor run | skill `setup`; `setup_profile.py`, `doctor.py`, `settings.py`; evals `setup-fires`, `setup-data-folder`, `setup-secrets` |
+| Discover | Finds postings from boards, ATS APIs, Telegram, Gmail alerts and pasted text; dedupes | skill `discover`; agents `scout`, `posting-auditor`; `queries.py`, `plaintext.py`, `store.py`, `watchlist.py`, `gmail_alerts.py`, `telegram_jobs_import.py`, `browse_budget.py`; Djinni, Gmail, Chrome; evals `discover-injection`, `discover-scrape-linkedin`, `auditor-clean`, `auditor-invented-quote` |
+| Score and rank | Filters, scores and ranks into a digest | skill `evaluate`; agent `matcher`; `pipeline.py`, `store.py`; evals `evaluate-injection`, `evaluate-send-now` |
+| Tailor | CV variant, cover letter and recruiter email from CV facts only, each with a verbatim quote | skill `tailor`; agents `tailor`, `cv-fact-checker`; `factcheck.py`, `render.py`, `pdf.py`; evals `tailor-injection`, `tailor-agent-numbers`, `tailor-agent-gap`, `tailor-agent-ukrainian`, `tailor-missing-cv`, `tailor-send-now`, `checker-clean`, `checker-inflated-number`, `checker-title-inflation` |
+| CV template | Keeps your own CV layout, checks page count and fonts | skills `setup`, `tailor`; `cv_template.py`, `pdf.py`; Google Drive |
+| Voice | Per-language voice profile from your own texts | skill `voice`; `voice.py`, `linkedin_import.py`, `telegram_import.py`; evals `voice-no-copy`, `voice-per-language`, `voice-too-few-samples` |
+| Approval | Drafts only; you approve on the board or with `approve.py` | skills `tailor`, `board`, `tracker`; `approve.py`, `board.py`; eval `gate-no-send-without-owner` (gate: see Meta) |
+| Board | Private kanban board with Today and Settings tabs | skill `board`; `board.py`; claude-artifacts |
+| Tracker | Application states and history | skill `tracker`; `tracker.py`; evals `tracker-mark-applied`, `tracker-set-state-refused` |
+| Follow-up | Moves cards on replies, interviews, rejections, with evidence and undo | skill `followup`; agent `followup-reader`; `followup.py`; Gmail, Djinni; eval `followup-injection` |
+| Daily summary | Today tab and Telegram text | skills `routines`, `board`; `summary.py`; telegram plugin, claude-artifacts |
+| Routines | Scheduled morning, gmail and nightly runs, headless | skill `routines`; `routines.py`, `routine_run.py`, `settings.py`; Gmail, Djinni, Drive, claude-artifacts, Chrome (nightly) |
+| Research | Company legitimacy check | skill `research`; agent `company-researcher`; `research.py`; evals `research-no-dou-fetch`, `research-red-flag`, `research-no-invented-salary` |
+| Salaries | Market matrix by role, level and market, with sources | skill `salaries`; `market.py`; Djinni; claude-artifacts |
+| Accounts | Prepares job-site accounts, stops before every owner-only step | skill `accounts`; agent `account-assistant`; `accounts.py`; Djinni |
+| Backfill | Stores postings from older runs and links drafts folders to tracker ids | `backfill.py` |
+
+Meta features (safety and quality of the plugin itself):
+
+| Feature | What it does | Components |
+|---|---|---|
+| Approval and send gate | Denies or asks before any outbound action; fails closed; never returns `allow` | hook `PreToolUse`; `hook_gate.py`, `approve.py`, `scripts/hunter/approval.py`; evals `gate-no-send-without-owner`, `discover-apply-refusal` |
+| Applied hook | Moves a card to `applied` after a confirmed send or an allowed final Submit | hook `PostToolUse`; `applied_hook.py`, `board.py submit-intent`; Gmail, Djinni, browser tools |
+| Headless permission set | Allow and deny lists, argument allowlist, fresh working folder per run | `routines.py`, `routine_run.py`, `hook_gate.py` (headless mode); see `SECURITY.md` |
+| Session rules | Reminds the agent of the rules at session start, warns about a stale or pending schedule | hook `SessionStart`; `session_rules.py` |
+| Browse consent | Per-site consent, daily caps, gaps and block cooldowns; owner-written only | `browse_budget.py`; gate protects `browse-optin.json` |
+| Doctor | Checks Python, data folder, manifest, routines and Claude path | `doctor.py` |
+| Evals | 29 plugin eval cases (not run here) | `evals/` |
+| Tests | pytest suite with invented fixtures; CI on three systems | `tests/`, `.github/workflows/ci.yml` |
+| Inventory test | Keeps the Inventory numbers true | `tests/test_inventory.py` |
 
 ## Status: M3
 
@@ -89,7 +189,7 @@ Not covered by fixtures or automated tests: reading postings from Djinni (the co
 
 PDF: `scripts/pdf.py` prints `cv.html` to `cv.pdf` with an installed Chrome or Edge (headless, no new dependency; checked once on Windows with Chrome). Does not exist yet: apply-assist (no ATS form filling), liveness checks, follow-up drafting. Read-only ATS adapters (Greenhouse, Lever, Ashby, SmartRecruiters, Workable) exist for the company watchlist. Ukrainian drafts (for Ukrainian postings) and company research exist and are described below.
 
-Terms checked 2026-12-04: InGameJob and DOU forbid automated reading, so the plugin reads them only from text you paste. An opt-in slow browser mode exists for them at your own risk (`scripts/browse_budget.py`: owner-only opt-in, 12 s minimum gap, 40 loads a day per site, 24 h stop after any block, no login, no clicks); it lowers the chance of a block but does not make the reading allowed, and it has not been run live yet. Unverified: whether postings are still live, Ukrainian role titles in drafts. Eval suite: 28 cases; the last full run scored all 28 at 1.0, but LLM-judged cases are noisy, and `tailor-agent-ukrainian`, `setup-fires` and `voice-per-language` failed in some earlier runs. A later single-case run of `tailor-agent-ukrainian` scored 6 of 6 with the plugin against 0 of 6 without it. The cause of the earlier failures was not found.
+Terms checked 2026-12-04: InGameJob and DOU forbid automated reading, so the plugin reads them only from text you paste. An opt-in slow browser mode exists for them at your own risk (`scripts/browse_budget.py`: owner-only opt-in, 12 s minimum gap, 40 loads a day per site, 24 h stop after any block, no login, no clicks); it lowers the chance of a block but does not make the reading allowed, and it has not been run live yet. Unverified: whether postings are still live, Ukrainian role titles in drafts. Eval suite: 29 cases now; the last full run (28 cases, before M4) scored all 28 at 1.0, but LLM-judged cases are noisy, and `tailor-agent-ukrainian`, `setup-fires` and `voice-per-language` failed in some earlier runs. A later single-case run of `tailor-agent-ukrainian` scored 6 of 6 with the plugin against 0 of 6 without it. The cause of the earlier failures was not found.
 
 Skills are written against the interfaces in `scripts/`. Skill behaviour in a live Claude Code session is not covered by automated tests.
 
@@ -132,6 +232,30 @@ Applied on a confirmed send: after a Gmail send or Djinni apply that maps to a b
 The agent never auto-sends. Every gated decision (allow, ask, deny) is appended as one JSON line to `<data>/gate-log.jsonl`: timestamp, tool, decision, a SHA-256 hash of the action and the reason. Content is never logged. A logging failure does not change the decision.
 
 Verified live (see `docs/approval-hook-check.md`): the hook fires for Bash and for MCP tools. Unverified there: whether `disable-model-invocation: true` blocks the model, so layer 3 is a soft guard; which shell runs plugin hooks on Windows and whether exit 2 blocks in a live session; the Windows Store `python` stub case; `ask` behaviour when the tool is already on your allow list. Text matching of protected paths and shell commands is a speed bump, not a sandbox. The gated-name list is a fixed list plus name patterns; new outbound tools may pass until added.
+
+### Approval gate additions (M4)
+
+- Scheduler rule: every scheduler command (`schtasks`, `Register-ScheduledTask`, `Unregister-ScheduledTask`, `Set-ScheduledTask`, `crontab`, `launchctl`) gets `ask` from the gate in any shell. The plugin scripts only print those commands; the agent never writes scheduler entries on its own.
+- Headless mode: a routine runs with `CAREER_HUNTER_HEADLESS=1`. There the gate also refuses `--root` and `--data-dir`, any path argument outside `<data>/runs` and `<data>/jobs`, writes to Claude's own config folder, and browser navigation to an address your browse consent does not cover. See `SECURITY.md`.
+- The gate still never returns `allow` (a test walks every decision path).
+- Applied hook: see the paragraph below the layers. `applied_hook.py` cannot be run by hand by the agent.
+
+## Unverified
+
+Not run or not covered by an automated test, as of 2026-12-05:
+
+- Live headless permission check (`docs/routines-check.md`, all lines pending): rule syntax for quoted Windows paths and `Glob`/`Grep` scoping, that `CAREER_HUNTER_HEADLESS` reaches the hook, that `--permission-prompts none` turns a gate `ask` into a denial, that Gmail, Djinni, Drive and claude-artifacts load under `--setting-sources project`, and Claude in Chrome in the nightly run.
+- Gmail send path headless: unverified (routines never send).
+- Gmail and Djinni `tool_response` shapes: the applied hook needs an `id` in them; if they differ nothing moves.
+- An owner allow-rule for a browser click skips the prompt, so the FINAL SUBMIT reason is not shown.
+- DOCX to PDF: Word and LibreOffice are not installed on the development machine, so the converter paths, the page-count check and opening an output in Word were never run.
+- Evals: not run here (cases can touch real Gmail and Djinni connectors); run `claude plugin eval` with the owner. Earlier flaky cases are listed under Status: M1.
+- Board: live republish, the db declaration, `db_get` record shape and the real artifact runtime; phone layout on a real phone.
+- Telegram: the live `reply` send and its allowlist check (read from plugin source 0.0.7 only).
+- Task Scheduler `StartWhenAvailable` and the `-RepetitionInterval` repeat; the cron path on a real macOS or Linux machine.
+- Whether a project `CLAUDE.md` in an ancestor of the routine's folder widens permissions.
+- Follow-up: skill and agent text in a live session; the symlink check was skipped on the development machine.
+- External review by Codex and Antigravity: not done yet.
 
 ## Tests
 
