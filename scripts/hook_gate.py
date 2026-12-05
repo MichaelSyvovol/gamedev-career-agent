@@ -88,7 +88,9 @@ PS_NET = re.compile(r"invoke-webrequest|invoke-restmethod|\biwr\b|\birm\b|webcli
 BROWSER_PREFIXES = ("mcp__claude-in-chrome__", "mcp__plugin_browser-use", "mcp__plugin_chrome-devtools", "mcp__puppeteer__",
                     "mcp__chrome-devtools__", "mcp__browser-use__", "mcp__playwright__")
 BROWSER_ACTION = re.compile(
-    r"computer|exec|run_code|evaluate|type|fill|select|click|press_key|form_input|javascript|drag|drop", re.IGNORECASE)
+    r"computer|exec|run_code|evaluate|type|fill|select|click|press_key|form_input|javascript|drag|drop|batch|dialog"
+    r"|close_page|browser_close|browser_tabs|switch_browser", re.IGNORECASE)
+SCRIPT_URL = re.compile(r"\s*(?:javascript|data):", re.IGNORECASE)
 FILE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 SHELL_TOOLS = frozenset({"Bash", "PowerShell"})
 PATH_KEYS = ("file_path", "notebook_path", "path")
@@ -585,8 +587,13 @@ def _evaluate(raw: bytes, env, now):
         return (_deny("headless run: this browser address is not covered by the owner's browse consent"),
                 tool, tool_input, None)
     if _is_browser_submit(tool):
+        if _headless(env):
+            return _deny("headless run: browser clicks, typing, scripts and dialogs need the owner"), tool, tool_input, None
         return (_decision("ask", _final_submit_call(tool, tool_input) and _final_submit(approval, datadir, env, now)
                           or "browser click, typing, script and form tools can submit; the owner must confirm each call"),
+                tool, tool_input, None)
+    if _is_browser(tool) and any(SCRIPT_URL.match(u) for u in _urls(tool_input)):
+        return (_decision("ask", "a javascript: or data: address runs script or loads a page the owner has not seen"),
                 tool, tool_input, None)
     if DRAFT_TOOL.fullmatch(tool):
         return (_decision("ask", "creating an email draft puts text in the owner's mailbox; the owner must confirm"),

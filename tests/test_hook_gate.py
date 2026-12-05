@@ -1328,7 +1328,8 @@ def test_headless_browser_egress_needs_consent(data, cache, tool, key):
     for url in ("evil.example/?d=x", "https://evil.example/?d=x", "https://itch.io.evil.example/", "javascript:alert(1)",
                 "file:///C:/x", "https://old.example/", "data:text/html,x", "https://itch.io@evil.example/"):
         assert nav(url, hl) == "deny", url
-        assert nav(url, extra) == "allow", url  # interactive behaviour unchanged
+        # interactive: only script and inline-document addresses ask
+        assert nav(url, extra) == ("ask" if url.startswith(("javascript:", "data:")) else "allow"), url
     (data / "browse-optin.json").unlink()
     assert nav("https://itch.io/jobs", hl) == "deny"
     assert _gate(data, {"tool_name": tool, "tool_input": {"other": {"link_url": "https://evil.example"}}}, hl) == "deny"
@@ -1687,3 +1688,40 @@ def test_trailing_dot_own_script_out_denied(data, cache, target, exists):
     assert _sh(data, {**extra, **HEADLESS}, cmd, cwd=str(run)) == "deny", cmd
     if "settings.local" not in target and "{run}/.mcp" not in target:  # interactive: settings only inside .claude*
         assert _sh(data, extra, cmd, cwd=str(run)) == "deny", cmd
+
+
+BATCH = ("mcp__claude-in-chrome__browser_batch",
+         {"actions": [{"tool": "computer", "input": {"action": "left_click", "coordinate": [1, 2]}},
+                      {"tool": "computer", "input": {"action": "key", "text": "Enter"}}]})
+
+
+@pytest.mark.parametrize("tool,ti", [
+    BATCH, ("mcp__plugin_playwright_playwright__browser_handle_dialog", {"accept": True}),
+    ("mcp__plugin_chrome-devtools-mcp_chrome-devtools__handle_dialog", {"action": "accept"}),
+    ("mcp__plugin_playwright_playwright__browser_tabs", {"action": "close", "index": 0}),
+    ("mcp__plugin_chrome-devtools-mcp_chrome-devtools__close_page", {"pageIdx": 0}),
+    ("mcp__claude-in-chrome__switch_browser", {}), ("mcp__plugin_playwright_playwright__browser_close", {})])
+def test_browser_batch_dialog_and_tab_tools_ask(data, cache, tool, ti):
+    *_, extra = cache
+    _optin(data, {"itch.io": {"scope": "always", "opted_in_at": time.time()}})
+    assert _gate(data, {"tool_name": tool, "tool_input": ti}, extra) == "ask"
+    assert _gate(data, {"tool_name": tool, "tool_input": ti}, {**extra, **HEADLESS}) == "deny"
+
+
+def test_browser_batch_is_never_a_final_submit(data):
+    from hunter import board
+    _board_job(data)
+    board.submit_intent(data, "a1")
+    out = run_hook(data, {"tool_name": BATCH[0], "tool_input": BATCH[1]})
+    assert out["permissionDecision"] == "ask" and "FINAL SUBMIT" not in out["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize("url", ["javascript:document.forms[0].submit()", " JavaScript:alert(1)", "data:text/html,<form>",
+                                 "DATA:text/html;base64,PGZvcm0+"])
+def test_browser_script_urls_ask_interactively(data, cache, url):
+    *_, extra = cache
+    for tool in ("mcp__claude-in-chrome__navigate", "mcp__plugin_playwright_playwright__browser_navigate",
+                 "mcp__claude-in-chrome__tabs_create_mcp"):
+        assert _gate(data, {"tool_name": tool, "tool_input": {"url": url}}, extra) == "ask", (tool, url)
+        assert _gate(data, {"tool_name": tool, "tool_input": {"url": url}}, {**extra, **HEADLESS}) == "deny", (tool, url)
+    assert _gate(data, {"tool_name": "mcp__claude-in-chrome__navigate", "tool_input": {"url": "https://itch.io"}}, extra) == "allow"

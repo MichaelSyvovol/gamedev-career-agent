@@ -221,7 +221,9 @@ def test_computer_click_or_enter_moves_card(data, ti):
 
 @pytest.mark.parametrize("tool", ["mcp__plugin_chrome-devtools-mcp_chrome-devtools__select_page",
                                   "mcp__claude-in-chrome__select_browser", "mcp__plugin_playwright_playwright__browser_tabs",
-                                  "mcp__my_playwright_notes__type_note", "mcp__x_playwright__browser_click"])
+                                  "mcp__my_playwright_notes__type_note", "mcp__x_playwright__browser_click",
+                                  "mcp__claude-in-chrome__browser_batch", "mcp__plugin_playwright_playwright__browser_handle_dialog",
+                                  "mcp__plugin_chrome-devtools-mcp_chrome-devtools__handle_dialog"])
 def test_tab_switching_and_unknown_servers_never_move_card(data, tool):
     _board_job(data)
     path = board.submit_intent(data, "a1")
