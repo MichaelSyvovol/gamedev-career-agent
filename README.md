@@ -4,16 +4,17 @@
 
 [Interactive user guide](https://claude.ai/artifact/VH5WrrHQgT9bLyjMAS56QU)
 
-An open-source Claude Code plugin that hunts game-industry jobs for you: it finds and scores postings, researches the companies, and drafts tailored application documents. It never applies, sends or submits anything: nothing leaves your machine until you run `scripts/approve.py` yourself.
+An open-source Claude Code plugin that hunts game-industry jobs for you: it finds and scores postings, researches the companies and salaries, shows everything on a kanban board, and drafts tailored application documents. It never applies, sends or submits on its own: every outbound action needs your approval, and a hook enforces that (see Approval gate).
 
 ## What it does
 
-- Discovers postings from sources you supply (pasted text, or your own Djinni connector), filters and dedupes them, and ranks them with a scored digest.
-- Researches companies: legitimacy check and salary benchmarks per market.
-- Drafts a tailored CV variant, cover letter and recruiter email from your CV facts only, each sentence backed by a verbatim source quote. Drafts follow the posting language (Ukrainian or English) and your voice profile.
-- Tracks every vacancy from discovered to offer; you move the later stages yourself.
-- Keeps an owner approval gate: a PreToolUse hook blocks outbound actions until you approve them.
-- Python standard library only at run time; 381 tests.
+- Discovers postings from many sources (see Sources), skips anything seen in an earlier run, filters, dedupes and ranks with a scored digest.
+- Shows every vacancy on a private kanban board (Claude artifact) for PC and phone.
+- Researches companies (legitimacy) and salaries (market matrix with sources).
+- Drafts a tailored CV variant, cover letter and recruiter email from your CV facts only, each sentence backed by a verbatim source quote, in the posting language (Ukrainian or English) and your voice.
+- Prepares accounts on job sites, but stops before every step only you may do.
+- Keeps an owner approval gate: a PreToolUse hook denies or asks before any outbound action.
+- Python standard library only at run time; 980 tests.
 
 ## Quick start
 
@@ -22,7 +23,54 @@ claude plugin marketplace add <path or owner/repo>
 claude plugin install career-hunter@career-hunter-local
 ```
 
-Then ask Claude Code to set up Career Hunter: the setup skill checks Python, creates your data folder and builds your profile. Skills: `setup`, `discover`, `evaluate`, `research`, `tailor`, `voice`, `tracker`. See Requirements and Install below for details.
+Then ask Claude Code to set up Career Hunter: the setup skill checks Python, creates your data folder and builds your profile. Skills: `setup`, `discover`, `evaluate`, `research`, `tailor`, `voice`, `tracker`, `board`, `salaries`, `accounts`. See Requirements and Install below for details.
+
+## Status: M3
+
+M1 and M2 (discover, score, tracker, tailor, voice, company research) are described under Status: M1 below. M3 adds the board, more sources, consents, salaries, accounts, the watchlist and a stricter gate. All of it is tested with invented fixtures; skill behaviour in a live Claude Code session and the board page in real browsers are not covered by automated tests.
+
+## Board
+
+The `board` skill publishes one private Claude artifact (`skills/board/assets/board.html`) with tabs Board, Salaries, Sources & consents, Watchlist and Accounts. `tracker.tsv` stays the source of truth; the artifact's db is a UI copy synced at the start and end of a run.
+
+- Columns run left to right: discovered, scored, drafted, approved, applied, replied, interview, offer, then rejected, closed and filtered-out. Cards show title, company, source, link, score and band, salary against the market, and draft readiness (CV, PDF, letter, email, fact check).
+- Drag a card forward to Approved: a panel shows the exact payload (recipient, CV version, letter). Your click on Send is the trigger. An email goes from the page through your Gmail connector; form, ATS and Djinni applications record the approval, and the gate still asks at the final step. A row in the db alone never sends anything.
+- Phone layout: one column per screen, swipe sideways; built for a 390 px wide screen, not yet tested on a real phone.
+- If artifacts or the db are unavailable, `python scripts/board.py html --out <file>` writes a read-only `board.html`; moves made there are not saved.
+
+## Sources
+
+`presets/gamedev/sources.json` lists game-dev job boards, communities and industry reports, each with an access mode. Only entries marked public HTML can be opted in for browser reading; paste-only and login sites are never browsed.
+
+- Preset boards and APIs: read through APIs, the Djinni connector, pasted text, or consented slow browser mode.
+- Telegram public channels: `t.me/s/<channel>` pages, job-shaped posts only (`scripts/telegram_jobs_import.py`); private groups only from your own Desktop export. Needs consent for `t.me`.
+- Facebook groups: slow browser mode in your own account, off by default, LinkedIn-level limits (8 loads a day, 20 s gap). No posting, joining or login by the agent. Account-ban risk is yours.
+- Gmail job alerts: read-only (`search_threads`, `get_thread`). Only posting links are taken from letters (`scripts/gmail_alerts.py`); the posting itself is read from its source.
+- Studio watchlist: your companies first, then a block of 50 preset studios that you can turn off (`presets/gamedev/studios.json`). Greenhouse, Lever, Ashby, SmartRecruiters and Workable are read through their public job APIs; unresolved companies are reported, not guessed. Manage with `scripts/watchlist.py` (`add`, `remove`, `list`, `enable`, `disable`, `preset-on`, `preset-off`, `fetch`). Watchlist postings get a star and rank higher; the score does not change.
+- API sources page until a page holds only known postings. Browser sources keep per-site daily caps and a persistent read queue the next run continues; each report states the queue size.
+
+## Browser consent
+
+Reading a site in the browser needs your consent per site, in scope `always`, `once` (expires after 24 hours) or no consent. Defaults for every browsed site: at least 12 s between loads, 40 loads a day, 24 h stop after any block, no login, no captcha bypass; LinkedIn and Facebook are stricter. Consent lives in `browse-optin.json` in your data folder, which the agent cannot write (the gate denies it). You run the opt-in yourself, in a terminal or with `!` in Claude Code: `python scripts/browse_budget.py optin --site <site> --scope once --yes`, or `--preset` for the preset sites. The board's Sources & consents tab builds the command from your switches; a consent row in the page's db is not proof and is never copied by the agent. Consent does not make a site's terms allow automated reading: InGameJob and DOU forbid it, so they stay paste-first.
+
+## Salaries
+
+Salary research (skill `salaries`, `scripts/market.py`) builds `market/salaries.json`: role x level (junior to head) x market (Ukraine, remote EU, remote US) in USD per month. Sources, in order: Djinni salary stats, DOU reports, salaries in stored postings, reports from your guide, public levels.fyi and Glassdoor pages (consent needed, no login). Every point keeps source, link, date and sample size; a missing number stays empty and is never guessed. A cell counts distinct sources (the same source on several dates is one); with two or more the bar is P25 to P75 of the source medians, with one it shows that source's own range. Fewer than 2 sources or 3 samples is marked low confidence and never drives a card's below, within or above badge. Gross and net are kept apart and mixed cells are labeled. Refresh monthly. Exchange rates in `presets/fx.json` are approximate.
+
+## Account assistant
+
+The `accounts` skill and `account-assistant` agent prepare accounts only on allow-listed sites (Outscal, GameDev DOU, InGameJob, Hitmarker, Sorcery, Grackle HQ, Work With Indies), one explicit yes per site. The agent fills non-sensitive fields and stops. You type the password, the email code and the captcha, accept the terms and press Create. Never LinkedIn, Glassdoor, Indeed or Facebook. The profile fill shows the full change list and saves only after your yes; CV upload stays gated. `accounts.json` records site, status and profile URL, and refuses secret-like content.
+
+## Voice from a LinkedIn export
+
+Request your LinkedIn data archive, unzip it, and run `python scripts/linkedin_import.py --export <folder>` (add `--dry-run` first). It copies only texts you wrote, of 40 or more words, into voice samples in your data folder; received messages are never copied. Russian texts are used for structure only. Then `python scripts/voice.py status`.
+
+## Setup
+
+1. Install the plugin (Quick start) and ask Claude Code to set up Career Hunter. Quick start asks location, roles, level and salary, languages and your base CV path; Full also asks the optional groups below.
+2. Optional groups: watched companies, Telegram channels and Facebook groups, site consents (the setup prints the `optin` commands for you to run), LinkedIn export, accounts, board.
+3. Setup shows a summary and writes the profile only after your explicit yes, then runs `scripts/doctor.py`.
+4. Ask for the board to create it and to run discover.
 
 ## Status: M1
 
@@ -71,12 +119,17 @@ Private data lives in the data folder, outside the repo: the default `~/.career-
 Nothing outbound happens without the owner. Layers:
 
 1. Skills instruct the agent to stop at drafts and refuse send/apply/submit requests. This is a prompt rule only.
-2. A PreToolUse hook (`hooks/hooks.json`, `scripts/hook_gate.py`) runs for MCP tools, file-writing tools and Bash or PowerShell. It denies gated outbound tools (a fixed list, including Djinni profile and subscription writes and Drive writes, plus any MCP tool whose name says apply, send, submit or upload) without an approval record, and answers `ask` (never `allow`) when a record exists. Browser tools that click, type, fill, select, run scripts or evaluate code (Playwright, Claude in Chrome, browser-use, Chrome DevTools) always get `ask`. It denies writes to the approvals folder, the gate log, the plugin folder, Claude settings files and hook folders. Plain reads and `ls` of `~/.claude-personal` are not blocked. The plugin's own scripts (`pipeline`, `tracker`, `queries`, `plaintext`, `setup_profile`, `doctor`) run without a prompt only when the command is exactly `python "<plugin folder>/scripts/<name>.py" <args>` with no shell metacharacters in the arguments.
-3. `scripts/approve.py --tool <tool> --input-file <json>` creates a single-use record for exactly that tool input, needs a real terminal, and is run only by the owner. When you ask the agent to send something it writes the input to `<data>/pending/<n>.json` and tells you the command; it does not run it. The terminal check and the hook make it hard for the model to run it; no slash command with `disable-model-invocation` ships yet.
+2. A PreToolUse hook (`hooks/hooks.json`, `scripts/hook_gate.py`) runs for MCP tools, file-writing tools and Bash or PowerShell. It fails closed: a malformed event or an internal error is a deny.
+   - Denied without an approval record: gated outbound tools (a fixed list covering Djinni writes, Gmail send, reply and forward, Upwork, Calendar writes and Drive writes, plus any MCP tool whose action name starts with apply, send, submit, upload, share, forward or invite, and browser file uploads). With a matching record, or a draft approved on the board, the answer is `ask`, never `allow`.
+   - Always `ask`: browser tools that click, type, fill, select, run scripts or evaluate code; Gmail draft creation; MCP tools whose action starts with reply, post, publish, comment, respond, propose, accept or rsvp; shell commands that can send data off the machine (curl, wget, ssh, scp, git push, `gh` write commands, inline Python or Node with network words, web cmdlets in PowerShell).
+   - Denied writes: the approvals folder, the gate log, `browse-optin.json`, the plugin folder, hook folders, Claude settings files, and running `approve.py`.
+   - Read-only browser tools (navigate, read page text) pass, within the site consents above. Telegram replies to your own chat and artifacts (private to you) are exempt.
+   - The plugin's own scripts run without a prompt only when the command is exactly `python "<plugin folder>/scripts/<name>.py" <args>` with no shell metacharacters in the arguments.
+3. `scripts/approve.py --tool <tool> --input-file <json>` creates a single-use record for exactly that tool input, needs a real terminal, and is run only by the owner. The agent writes the input to `<data>/pending/<n>.json` and tells you the command; it does not run it. On the board, your Approve or Send click records the approval bound to a hash of the exact drafts, and the gate still asks at the final action.
 
-Every gated decision (allow, ask, deny) is appended as one JSON line to `<data>/gate-log.jsonl`: timestamp, tool, decision, a SHA-256 hash of the action and the reason. Content is never logged. A logging failure does not change the decision. Calls that pass silently (ungated tools, ordinary file and shell commands) are not logged.
+The agent never auto-sends. Every gated decision (allow, ask, deny) is appended as one JSON line to `<data>/gate-log.jsonl`: timestamp, tool, decision, a SHA-256 hash of the action and the reason. Content is never logged. A logging failure does not change the decision.
 
-Verified live (see `docs/approval-hook-check.md`): the hook fires for Bash and for MCP tools. Unverified there: whether `disable-model-invocation: true` blocks the model, so layer 3 is a soft guard; which shell runs plugin hooks on Windows and whether exit 2 blocks in a live session; the Windows Store `python` stub case; `ask` behaviour when the tool is already on the owner's allow list. Text matching of protected paths is a speed bump, not a sandbox. The gated-name list is a fixed list plus a name pattern; new outbound tools may pass until added.
+Verified live (see `docs/approval-hook-check.md`): the hook fires for Bash and for MCP tools. Unverified there: whether `disable-model-invocation: true` blocks the model, so layer 3 is a soft guard; which shell runs plugin hooks on Windows and whether exit 2 blocks in a live session; the Windows Store `python` stub case; `ask` behaviour when the tool is already on your allow list. Text matching of protected paths and shell commands is a speed bump, not a sandbox. The gated-name list is a fixed list plus name patterns; new outbound tools may pass until added.
 
 ## Tests
 
