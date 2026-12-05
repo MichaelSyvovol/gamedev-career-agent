@@ -1000,7 +1000,12 @@ SCHEDULER_COMMANDS = [
     "Register-Scheduled`Task -TaskName x", "schtasks/Create /TN x", r"ScheduledTasks\Register-ScheduledTask x",
     "Invoke-CimMethod -Namespace Root/Microsoft/Windows/TaskScheduler -ClassName PS_ScheduledTask -MethodName RegisterByXml",
     "New-CimInstance -ClassName MSFT_ScheduledTask -Namespace Root/Microsoft/Windows/TaskScheduler",
-    "(New-Object -ComObject Schedule.Service).Connect()"]
+    "(New-Object -ComObject Schedule.Service).Connect()",
+    "Register-ScheduledJob -Name x -ScriptBlock {calc} -Trigger (New-JobTrigger -Daily -At 9am)",
+    'powershell -Command "Register-ScheduledJob -Name x -FilePath x.ps1"', "Unregister-ScheduledJob -Name x",
+    "Set-ScheduledJob -Name x -ScriptBlock {calc}", "Enable-ScheduledJob x", "Disable-ScheduledJob x",
+    "Add-JobTrigger -Name x -Trigger $t", "Set-JobTrigger -Id 1 -Daily -At 9am", "Enable-JobTrigger -Name x",
+    "Disable-JobTrigger -Name x", "Remove-JobTrigger -Name x", r"sch\tasks /Create /TN x"]
 
 
 @pytest.mark.parametrize("command", SCHEDULER_COMMANDS)
@@ -1012,7 +1017,8 @@ def test_scheduler_commands_ask(data, cache, command):
 
 @pytest.mark.parametrize("command", [
     "Get-ScheduledTask -TaskName x", "systemctl status x", "systemctl --user status x", "cat schtasks_notes.md",
-    "grep -rn scheduler docs", 'git commit -m "gate: ask on schtasks and crontab"', "Get-Date -At 09:00"])
+    "grep -rn scheduler docs", 'git commit -m "gate: ask on schtasks and crontab"', "Get-Date -At 09:00",
+    "cat crontab.txt", "Get-ScheduledJob", "Get-JobTrigger -Name x"])
 def test_scheduler_reads_and_mentions_have_no_decision(data, cache, command):
     *_, extra = cache
     for tool in ("Bash", "PowerShell"):

@@ -76,7 +76,8 @@ NET_WORDS = re.compile(r"urllib|urlopen|http\.client|https?\.(?:get|request)|\bh
 # Every operating-system scheduler change. No left boundary on the names, so cmd's "/cschtasks" and module-qualified
 # "ScheduledTasks\Register-ScheduledTask" still match; CIM classes and the COM object cover the cmdlet-free routes.
 SCHEDULER_SHELL = re.compile(
-    r"(?:schtasks|(?:register|unregister|set|enable|disable)-scheduledtask|crontab|launchctl|systemd-run)(?:\.exe)?(?![\w-])"
+    r"(?:schtasks|(?:register|unregister|set|enable|disable)-scheduled(?:task|job)|(?:add|set|enable|disable|remove)-jobtrigger"
+    r"|crontab|launchctl|systemd-run)(?:\.exe)?(?![\w.-])"
     r"|(?<![\w.-])systemctl(?=[^\n;&|]*\s--user\b)[^\n;&|]*?\s(?:enable|disable|start|stop|daemon-reload)(?![\w-])"
     r"|(?:msft|ps)_scheduledtask\b|schedule\.service\b"
     rf"|{_CMD_POS}at(?:\.exe)?\s", re.IGNORECASE)
@@ -349,7 +350,8 @@ def _evaluate(raw: bytes, env, now):
 
 def _scheduler_shell(command: str) -> bool:
     text = _strip_data(command)
-    return any(SCHEDULER_SHELL.search(t) for t in (text, _flatten(text.replace("^", ""))))  # ^ is cmd's escape
+    # drop cmd's ^ and the POSIX shell's \ escapes (sch^tasks, sch\tasks)
+    return any(SCHEDULER_SHELL.search(t) for t in (text, _flatten(text.replace("^", "").replace("\\", ""))))
 
 
 def _outbound_shell(command: str, tool: str) -> bool:
