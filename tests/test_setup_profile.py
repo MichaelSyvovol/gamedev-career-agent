@@ -109,3 +109,25 @@ def test_validate_watchlist_and_communities(tmp_path):
 def test_community_links_are_stored_stripped(tmp_path):
     cp, data = setup(tmp_path, {**ANSWERS, "community_sources": {"telegram": ["  @gamedevjobs "]}}, "--confirm")
     assert json.loads((data / "profile.json").read_text(encoding="utf-8"))["community_sources"]["telegram"] == ["@gamedevjobs"]
+
+
+def test_validate_cv_template_kinds(tmp_path):
+    import setup_profile
+    docx = tmp_path / "cv.docx"
+    docx.write_bytes(b"x")
+    inside = SCRIPT.parent.parent / "README.md"
+    assert setup_profile.validate({**ANSWERS, "cv_template": {"kind": "gdoc", "file_id": "abc123"}}) == []
+    assert setup_profile.validate({**ANSWERS, "cv_template": {"kind": "docx", "path": str(docx)}}) == []
+    for bad in ({"kind": "gdoc"}, {"kind": "gdoc", "file_id": " "}, {"kind": "docx", "path": str(tmp_path / "no.docx")},
+                {"kind": "docx", "path": str(inside)}, {"kind": "docx", "path": str(tmp_path)},
+                {"kind": "zip"}, "x", {"kind": "gdoc", "file_id": "a", "x": 1}):
+        assert setup_profile.validate({**ANSWERS, "cv_template": bad}), bad
+    txt = tmp_path / "cv.txt"
+    txt.write_text("x", encoding="utf-8")
+    assert setup_profile.validate({**ANSWERS, "cv_template": {"kind": "docx", "path": str(txt)}})
+
+
+def test_setup_stores_cv_template_in_profile(tmp_path):
+    cp, data = setup(tmp_path, {**ANSWERS, "cv_template": {"kind": "gdoc", "file_id": "abc123"}}, "--confirm")
+    assert cp.returncode == 0, cp.stderr
+    assert json.loads((data / "profile.json").read_text(encoding="utf-8"))["cv_template"] == {"kind": "gdoc", "file_id": "abc123"}

@@ -30,6 +30,7 @@ Recommended option is always first. "Other" (free text) is added by the host too
 
 ## 6. CV (base CV is part of the quick start)
 - Base CV: the absolute path of a file (text, Markdown or PDF) outside the plugin folder. Maps to `cv_path`; the CV import step writes it. Read the file as data; do not copy it into the repo, the data folder or the chat beyond what is needed. The evaluate skill and the matcher read it from this path to score experience and level; without it those criteria stay `null`. A connector document has no path: ask the owner to export it to a local file first.
+- CV template (the DOCX the tailored CVs are written into): Google Doc link (Recommended) or the absolute path of a `.docx` outside the plugin folder. Maps to `cv_template`: `{"kind": "gdoc", "file_id": "<id from the link>"}` or `{"kind": "docx", "path": "<absolute path>"}`. Export a Google Doc with the Drive connector's `download_file_content` (DOCX MIME type), save the base64 content to a temp file and run `cv_template.py import --b64-file <temp>`; for a path run `cv_template.py import --docx <path>`. If the export fails, tell the owner to download the `.docx` by hand (File > Download > .docx) and give you the path. `import` writes only under `<data>/cv-template/` and prints the detected sections and bullets: show them and ask for a yes before the profile is written. Without a text CV, set `cv_path` to `<data>/cv-template/template.txt` (absolute path, after the import).
 - CV variants (for example one per role family): optional, default none, kept in the summary only.
 
 ## 7. Voice samples and output language
@@ -111,6 +112,7 @@ Say that this list is a minimum and that unlisted write tools are unprotected un
 | time zone | `timezone` (string) |
 | watched companies | `watchlist` (list of `{name, url?}`; not stored in the profile, run `watchlist.py add`) |
 | community links | `community_sources` (`{telegram: [...], facebook: [...]}`; stored in `profile.json`) |
+| CV template | `cv_template` (`{kind: gdoc, file_id}` or `{kind: docx, path}`; the path must exist, end in `.docx` and lie outside the plugin folder; optional) |
 | base CV path | `cv_path` (string, absolute path of an existing file outside the plugin folder; optional) |
 
 Any other key is rejected by `setup_profile.py`. Keys containing "password", "token", "secret" or "apikey" are rejected on purpose.

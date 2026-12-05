@@ -51,6 +51,18 @@ def check_hooks(root):
     return True, "hooks file valid JSON"
 
 
+def check_template(data_dir):
+    try:
+        configured = json.loads((data_dir / "profile.json").read_text(encoding="utf-8")).get("cv_template")
+    except (OSError, ValueError, AttributeError):
+        configured = None
+    if not configured:
+        return True, "no CV template configured (optional)"
+    ok = (data_dir / "cv-template" / "template.docx").is_file()
+    return ok, "CV template imported" if ok else (
+        f"CV template set in the profile but {data_dir / 'cv-template' / 'template.docx'} is missing: re-run setup group 6")
+
+
 def main(argv=None, plugin_root=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-dir", type=Path)
@@ -59,7 +71,7 @@ def main(argv=None, plugin_root=None):
     root = plugin_root or ROOT
     data_dir = args.data_dir or resolve_data_dir()
     results = [check_python(), check_interpreter(), check_data_dir(data_dir),
-               check_manifest(root), check_hooks(root)]
+               check_manifest(root), check_hooks(root), check_template(data_dir)]
     for ok, msg in results:
         print(f"{'OK' if ok else 'FAIL'} {msg}")
     return 0 if all(ok for ok, _ in results) else 1

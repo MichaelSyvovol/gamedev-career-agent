@@ -34,3 +34,16 @@ def test_doctor_prints_utf8_even_when_console_encoding_is_narrow(tmp_path):
     proc = subprocess.run([sys.executable, str(script), "--data-dir", str(tmp_path / "дані")],
                           capture_output=True, env=env)
     assert b"\xd0\xb4\xd0\xb0\xd0\xbd\xd1\x96" in proc.stdout, proc.stderr
+
+
+def test_doctor_reports_template_missing(tmp_path, capsys):
+    data = tmp_path / "d"
+    data.mkdir()
+    (data / "profile.json").write_text(json.dumps({"cv_template": {"kind": "gdoc", "file_id": "a"}}), encoding="utf-8")
+    plugin = make_plugin(tmp_path)
+    code = doctor.main(["--data-dir", str(data)], plugin_root=plugin)
+    out = capsys.readouterr().out
+    assert code == 1 and "FAIL" in out and "cv-template" in out
+    (data / "cv-template").mkdir(exist_ok=True)
+    (data / "cv-template" / "template.docx").write_bytes(b"x")
+    assert doctor.main(["--data-dir", str(data)], plugin_root=plugin) == 0

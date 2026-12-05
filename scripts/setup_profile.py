@@ -12,7 +12,7 @@ from hunter.models import Profile  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 PRESET_SCORING = ROOT / "presets" / "gamedev" / "scoring.json"
 LISTS = ("authorized_regions", "excluded_companies", "critical_requirements", "skills", "target_roles")
-PROFILE_KEYS = ("country", *LISTS, "relocation", "min_salary_usd_month", "cv_path", "community_sources")
+PROFILE_KEYS = ("country", *LISTS, "relocation", "min_salary_usd_month", "cv_path", "cv_template", "community_sources")
 PREF_LISTS = ("work_modes", "levels", "languages")
 PREF_KEYS = (*PREF_LISTS, "timezone")
 SUMMARY_ONLY = ("watchlist",)  # handed to watchlist.py add by the setup skill, not stored in the profile
@@ -40,6 +40,22 @@ def _cv_errors(v) -> list[str]:
     if path.is_relative_to(ROOT):
         return ["cv_path must be outside the plugin folder (the CV stays private)"]
     return [] if path.is_file() else [f"cv_path is not a file: {v}"]
+
+
+def _template_errors(v) -> list[str]:
+    if isinstance(v, dict) and v.get("kind") == "gdoc" and set(v) == {"kind", "file_id"}:
+        ok = isinstance(v["file_id"], str) and v["file_id"].strip()
+        return [] if ok else ["cv_template.file_id must be a non-empty string"]
+    if isinstance(v, dict) and v.get("kind") == "docx" and set(v) == {"kind", "path"}:
+        if not (isinstance(v["path"], str) and v["path"].strip()):
+            return ["cv_template.path must be a non-empty string"]
+        path = Path(v["path"]).expanduser().resolve()
+        if path.is_relative_to(ROOT):
+            return ["cv_template.path must be outside the plugin folder (the CV stays private)"]
+        if path.suffix.lower() != ".docx":
+            return ["cv_template.path must end in .docx"]
+        return [] if path.is_file() else [f"cv_template.path is not a file: {v['path']}"]
+    return ['cv_template must be {"kind": "gdoc", "file_id": str} or {"kind": "docx", "path": str}']
 
 
 def _watchlist_errors(v) -> list[str]:
@@ -87,6 +103,8 @@ def validate(a) -> list[str]:
         errs.append("timezone must be a string")
     if "cv_path" in a:
         errs += _cv_errors(a["cv_path"])
+    if "cv_template" in a:
+        errs += _template_errors(a["cv_template"])
     if "watchlist" in a:
         errs += _watchlist_errors(a["watchlist"])
     if "community_sources" in a:
