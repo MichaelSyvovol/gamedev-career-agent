@@ -32,6 +32,10 @@ def data(tmp_path):
     return d
 
 
+def seed_stale(data):
+    (data / "jobs" / "j1" / "cv.pdf").write_bytes(b"stale")
+
+
 def run(data, *args, converter=None):
     env = {**os.environ, "CAREER_HUNTER_BROWSER": str(data / "none.exe")}
     env.pop("CAREER_HUNTER_CONVERTER", None)
@@ -50,6 +54,7 @@ def test_matching_pdf_written_and_template_cached(data, tmp_path):
 
 
 def test_page_count_mismatch_refused(data, tmp_path):
+    seed_stale(data)
     conv = fake_converter(tmp_path, make_pdf(1), make_pdf(2))
     r = run(data, "--docx", converter=conv)
     assert r.returncode == 1 and "refused: pages 2 != 1" in r.stderr
@@ -57,6 +62,7 @@ def test_page_count_mismatch_refused(data, tmp_path):
 
 
 def test_font_missing_refused(data, tmp_path):
+    seed_stale(data)
     conv = fake_converter(tmp_path, make_pdf(1, ("Calibri", "Cambria")), make_pdf(1, ("Calibri", "Arial")))
     r = run(data, "--docx", converter=conv)
     assert r.returncode == 1 and "refused: fonts missing: cambria" in r.stderr
@@ -64,6 +70,7 @@ def test_font_missing_refused(data, tmp_path):
 
 
 def test_pdf_html_refused_in_template_mode(data):
+    seed_stale(data)
     (data / "jobs" / "j1" / "cv.html").write_text("<p>x</p>", encoding="utf-8")
     r = run(data)
     assert r.returncode == 1 and "template mode: use --docx" in r.stderr
@@ -77,6 +84,45 @@ def test_html_path_unchanged_without_template(data):
 
 
 def test_no_converter_reports_unverified(data, tmp_path):
+    seed_stale(data)
     r = run(data, "--docx", converter=tmp_path / "missing.py")
     assert r.returncode == 1 and "page count unverified" in r.stderr
     assert not (data / "jobs" / "j1" / "cv.pdf").exists()
+
+
+def test_zero_pages_refused(data, tmp_path):
+    seed_stale(data)
+    conv = fake_converter(tmp_path, b"%PDF-1.7 encrypted junk", b"%PDF-1.7 encrypted junk")
+    r = run(data, "--docx", converter=conv)
+    assert r.returncode == 1 and "refused" in r.stderr and "page count" in r.stderr
+    assert not (data / "jobs" / "j1" / "cv.pdf").exists()
+
+
+def test_empty_template_fonts_refused(data, tmp_path):
+    seed_stale(data)
+    conv = fake_converter(tmp_path, make_pdf(1, ()), make_pdf(1, ("Calibri",)))
+    r = run(data, "--docx", converter=conv)
+    assert r.returncode == 1 and "refused" in r.stderr and "fonts" in r.stderr
+    assert not (data / "jobs" / "j1" / "cv.pdf").exists()
+
+
+def test_zlib_bomb_and_garbage_refused_without_traceback(data, tmp_path):
+    import zlib
+    bomb = b"%PDF-1.5\n1 0 obj\n<< /Filter /FlateDecode >>\nstream\n" + zlib.compress(b"0" * 300_000_000) + b"\nendstream\nendobj\n"
+    for cv in (bomb, b"\x00\xff garbage stream\nendstream stream\n"):
+        seed_stale(data)
+        conv = fake_converter(tmp_path, make_pdf(1), cv)
+        r = run(data, "--docx", converter=conv)
+        assert r.returncode == 1 and "Traceback" not in r.stderr and "refused" in r.stderr
+        assert not (data / "jobs" / "j1" / "cv.pdf").exists()
+
+
+def test_template_cache_revalidated_and_keyed_by_converter(data, tmp_path):
+    conv = fake_converter(tmp_path, make_pdf(1), make_pdf(1))
+    assert run(data, "--docx", converter=conv).returncode == 0
+    (cached,) = (data / "cv-template").glob("template-*.pdf")
+    assert "override" in cached.name
+    cached.write_bytes(b"corrupt")
+    assert run(data, "--docx", converter=conv).returncode == 0
+    (cached,) = (data / "cv-template").glob("template-*.pdf")
+    assert cached.read_bytes().startswith(b"%PDF-1.4")

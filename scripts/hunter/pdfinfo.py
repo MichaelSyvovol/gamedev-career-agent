@@ -35,20 +35,32 @@ WORD_SCRIPT = (
     "try{$d.SaveAs2($env:CH_OUT,17)}finally{$d.Close(0)}"
     "}finally{$w.Quit()}"
 )
-_STREAM = re.compile(rb"stream\r?\n(.*?)endstream", re.S)
 _COUNT = re.compile(rb"/Count\s+(\d+)")
 _PAGES = re.compile(rb"/Type\s*/Pages(?![A-Za-z])")
 _BASEFONT = re.compile(rb"/BaseFont\s*/([^\s/\[\]<>()]+)")
-_STYLE = re.compile(r"[-,]?(regular|bold|italic|oblique)$")
+_STYLE = re.compile(r"[-,](?:regular|bold|italic|oblique)+$")
+STREAM_CAP = 16 * 1024 * 1024
+TOTAL_CAP = 64 * 1024 * 1024
 
 
 def _blobs(data: bytes) -> list[bytes]:
-    out = [data]
-    for m in _STREAM.finditer(data):
+    """The file plus its inflated streams, with bounded output (a zlib bomb is truncated, not expanded)."""
+    out, total, pos = [data], 0, 0
+    while total < TOTAL_CAP and (i := data.find(b"stream", pos)) >= 0:
+        pos = i + 6
+        if data[max(0, i - 3):i] == b"end":
+            continue
+        start = pos + (2 if data[pos:pos + 2] == b"\r\n" else 1 if data[pos:pos + 1] == b"\n" else 0)
+        end = data.find(b"endstream", start)
+        if end < 0:
+            break
+        pos = end + 9
         try:
-            out.append(zlib.decompress(m.group(1)))
+            chunk = zlib.decompressobj().decompress(data[start:end], min(STREAM_CAP, TOTAL_CAP - total))
         except zlib.error:
-            pass
+            continue
+        total += len(chunk)
+        out.append(chunk)
     return out
 
 
@@ -108,15 +120,33 @@ def find_converter(env=None) -> tuple[str, str] | None:
     return ("soffice", soffice) if soffice else None
 
 
+def _kill_tree(proc) -> None:
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, check=False)
+    else:
+        try:
+            os.killpg(proc.pid, 9)
+        except OSError:
+            pass
+    proc.kill()
+
+
 def _run(cmd, env=None) -> None:
+    # DEVNULL: orphaned converter children must not hold our pipes open after a timeout
     try:
-        r = subprocess.run(cmd, capture_output=True, timeout=TIMEOUT, env=env, check=False)
-    except subprocess.TimeoutExpired:
-        raise RuntimeError(f"converter timed out after {TIMEOUT} s") from None
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                env=env, start_new_session=os.name != "nt")
     except OSError as e:
         raise RuntimeError(f"converter failed to start: {e}") from None
-    if r.returncode != 0:
-        raise RuntimeError(f"converter exited {r.returncode}")
+    try:
+        code = proc.wait(timeout=TIMEOUT)
+    except subprocess.TimeoutExpired:
+        _kill_tree(proc)
+        proc.wait()
+        raise RuntimeError(f"converter timed out after {TIMEOUT} s") from None
+    if code != 0:
+        raise RuntimeError(f"converter exited {code}")
 
 
 def convert(docx: Path, out_pdf: Path, conv: tuple[str, str]) -> None:
