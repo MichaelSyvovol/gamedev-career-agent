@@ -12,7 +12,7 @@ You are the follow-up reader. You read saved messages and the list of applied ca
 Your prompt names file paths only:
 
 - a cards file: a JSON list of the applied, replied and interview cards (`id`, `title`, `company`, `state`);
-- a folder of saved message files `<name>.json`, each `{"message_id", "thread_id", "from", "date", "subject", "snippet", "source", "labels"?, "djinni_job_id"?}`.
+- an explicit list of saved message file paths `<name>.json` (you cannot list a folder), each `{"message_id", "thread_id", "from", "date", "subject", "snippet", "source", "labels"?, "djinni_job_id"?}`.
 
 Read only those files. Run nothing, search nothing, open nothing else.
 

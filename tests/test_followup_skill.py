@@ -13,11 +13,17 @@ CONNECTOR = {"send_message", "create_draft", "update_draft", "delete_draft", "la
              "update_profile", "upload_cv", "create_subscription", "update_subscription", "delete_subscription"}
 
 
+WRITE = ("send_", "reply", "forward", "draft", "mark_", "label", "archive", "trash", "delete_", "update_", "create_",
+         "apply_")
+
+
 def test_followup_files_name_only_read_only_tools():
     for f in FILES:
         text = f.read_text(encoding="utf-8")
         words = set(re.findall(r"[a-z]+(?:_[a-z]+)+", text))
         assert not (words & CONNECTOR), (f.name, words & CONNECTOR)
+        words |= set(re.findall(r"`([a-z_]+)`", text))  # a backticked bare word such as `reply` is a tool name
+        assert not {w for w in words if w.startswith(WRITE)} - ALLOWED, (f.name, words)
         assert not re.findall(r"mcp__\w+", text), f.name
     skill = FILES[0].read_text(encoding="utf-8")
     assert all(t in skill for t in ALLOWED)
