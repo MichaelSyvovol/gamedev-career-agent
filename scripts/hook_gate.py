@@ -3,12 +3,10 @@ import hashlib
 import json
 import os
 import re
-import shlex
 import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlparse
 
 GATED_TOOLS = frozenset({
     "mcp__claude_ai_djinni__apply_to_job",
@@ -120,9 +118,15 @@ HOME_CLAUDE_NAMES = ("claude.md", "agents", "skills", "commands", "channels", "h
 # Files in the data folder that would configure a session started there, and the routine runner's own folder.
 DATA_PROTECTED = (".claude", ".mcp.json", "claude.md", "routines")
 DATA_FLAGS = ("--root", "--data-dir")  # headless: the data folder is fixed by the runner
-OUTPUT_FLAGS = ("--out", "--status-out")
 URL_ARG = re.compile(r"[a-z][a-z0-9+.-]*://", re.IGNORECASE)
+WEB_URL_ARG = re.compile(r"https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:[/?#][A-Za-z0-9._~:/?#=&+@,%-]*)?")
 HEADLESS_ENV = "CAREER_HUNTER_HEADLESS"
+# Own-script arguments are an allowlist: a plain token, or one fully quoted token that may also hold spaces.
+PLAIN_ARG = re.compile(r"[A-Za-z0-9._:/=+@,-]+")
+PLAIN_QUOTED_ARG = re.compile(r"[A-Za-z0-9._:/=+@, -]+")
+ARG_TOKEN = re.compile(r"""(?:"[^"]*"|'[^']*'|[^\s"'])+""")
+DEVICE_PREFIX = re.compile(r"[\\/]{2}[?.][\\/](unc[\\/])?", re.IGNORECASE)
+CONSENT_URL = re.compile(r"https?://([A-Za-z0-9.-]+)(?::[0-9]{1,5})?(?:[/?#]|$)", re.IGNORECASE)
 
 
 def _hunter():
@@ -175,8 +179,16 @@ def _homes(env) -> list[Path]:
     return homes
 
 
+def _undevice(text: str) -> str:
+    """Drop a Windows device prefix (\\\\?\\, \\\\.\\, //?/, //./; \\\\?\\UNC\\x -> //x) so prefix compares see the path."""
+    m = DEVICE_PREFIX.match(text)
+    if not m:
+        return text
+    return ("//" if m.group(1) else "") + text[m.end():]
+
+
 def _norm(path: Path) -> str:
-    return os.path.normcase(str(path.resolve()))
+    return os.path.normcase(_undevice(str(Path(_undevice(str(path))).resolve())))
 
 
 def _under(path: Path, base: Path) -> bool:
@@ -189,7 +201,8 @@ def _bare(part: str) -> str:
 
 
 def _protected_path(path: Path, env) -> bool:
-    return _protected_one(path, env) or _protected_one(path.resolve(), env)
+    path = Path(_undevice(str(path)))
+    return _protected_one(path, env) or _protected_one(Path(_undevice(str(path.resolve()))), env)
 
 
 def _lnorm(path) -> str:
@@ -202,14 +215,15 @@ def _under_ci(path, base) -> bool:
 
 
 def _claude_home(path: Path, env) -> bool:
-    """~/.claude.json, and CLAUDE.md, agents, skills, commands, channels, hooks, settings*.json under ~/.claude*/."""
+    """~/.claude.json, ~/CLAUDE*.md, and CLAUDE.md, agents, skills, commands, channels, hooks, settings*.json under
+    ~/.claude*/."""
     p = _lnorm(path)
     for home in _homes(env):
         h = _lnorm(home).rstrip(os.sep) + os.sep
         if not p.startswith(h):
             continue
         parts = [_bare(x) for x in p[len(h):].split(os.sep)]
-        if parts[0].startswith(".claude.json"):
+        if parts[0].startswith(".claude.json") or len(parts) == 1 and fnmatch.fnmatch(parts[0], "claude*.md"):
             return True
         if parts[0].startswith(".claude") and len(parts) > 1 and (
                 parts[1] in HOME_CLAUDE_NAMES or fnmatch.fnmatch(parts[1], "settings*.json")):
@@ -219,7 +233,9 @@ def _claude_home(path: Path, env) -> bool:
 
 def _data_config(path: Path, env) -> bool:
     data = _hunter()[1].resolve_data_dir(env)
-    return any(_under_ci(path, data / name) for name in DATA_PROTECTED)
+    if any(_under_ci(path, data / name) for name in DATA_PROTECTED):
+        return True
+    return _under_ci(path, data) and fnmatch.fnmatch(_bare(Path(_lnorm(path)).name), "claude*.md")
 
 
 def _protected_one(path: Path, env) -> bool:
@@ -259,18 +275,20 @@ def _shell_text(command: str, env=None) -> str:
 
 
 def _own_script(command, env, cwd=None):
-    """None: not a plugin-script call; True: an allowed call; False: a plugin-script call with unsafe arguments."""
+    """None: not a plugin-script call; True: an allowed call; False: a plugin-script call with unsafe arguments
+    (headless: also any argument outside the allowlist)."""
     if not isinstance(command, str):
         return None
-    text = _shell_text(command)
     root = _shell_text(str(_plugin_root(env))).rstrip("/")
     names = "|".join(OWN_SCRIPTS)
-    pattern = (rf"[ \t]*(?:python(?:3(?:\.\d+)?)?|py -3(?:\.\d+)?)[ \t]+([\"']?){re.escape(root)}/scripts/({names})\.py\1"
-               r"(?:[ \t]+(.*))?")
-    m = re.fullmatch(pattern, text, re.DOTALL)
+    # separators may be either slash in the script path only; the arguments are taken verbatim
+    script = r"[\\/]".join(re.escape(p) for p in root.split("/"))
+    m = re.fullmatch(rf"[ \t]*(?:python(?:3(?:\.\d+)?)?|py -3(?:\.\d+)?)[ \t]+([\"']?){script}[\\/]scripts[\\/]({names})\.py\1"
+                     r"(?:[ \t]+(.*))?", command, re.DOTALL | re.IGNORECASE)
     if not m or (not m.group(1) and re.search(r"\s", root)):
         return None
-    args = m.group(3) or ""
+    raw = m.group(3) or ""
+    args = _shell_text(raw)
     flat = _flatten(args)
     if (UNSAFE_ARG_CHARS.search(args) or root in args or root in flat
             or re.search(r"(?:^|[\s/\"'=])\.\.(?:[/\s\"']|$)", args)):
@@ -278,9 +296,32 @@ def _own_script(command, env, cwd=None):
     if (any(t in args or t in flat for t in EXEC_TOKENS + WRITE_TOKENS) or PROTECTED_SHELL_WRITE.search(args)
             or PROTECTED_SHELL_WRITE.search(flat)):
         return False
-    # the same match on the original text keeps the arguments' case for path checks
-    orig = re.fullmatch(pattern, command.replace("\\", "/"), re.DOTALL | re.IGNORECASE)
-    return bool(orig) and _args_ok(orig.group(3) or "", env, cwd)
+    tokens = _arg_tokens(raw)
+    if tokens is None or not _args_ok(tokens, env, cwd):
+        return False
+    if not all(plain for _, plain in tokens):
+        return False if _headless(env) else None  # interactive: an ordinary command, so Claude Code prompts
+    return True
+
+
+def _arg_tokens(raw: str):
+    """[(token without one level of outer quotes, plain?)], or None when the quoting does not parse."""
+    out, pos = [], 0
+    for m in ARG_TOKEN.finditer(raw):
+        if raw[pos:m.start()].strip():
+            return None  # an unbalanced quote was skipped
+        pos = m.end()
+        tok = m.group(0)
+        if len(tok) >= 2 and tok[0] == tok[-1] and tok[0] in "\"'" and tok[0] not in tok[1:-1]:
+            tok, plain = tok[1:-1], bool(PLAIN_QUOTED_ARG.fullmatch(tok[1:-1]))
+        else:
+            plain = bool(PLAIN_ARG.fullmatch(tok))
+        value = tok.partition("=")[2] if tok.startswith("--") else tok
+        plain = plain and not (tok.startswith("//") or value.startswith("//"))  # UNC and device paths
+        out.append((tok, plain))
+    if raw[pos:].strip():
+        return None
+    return out
 
 
 def _headless(env) -> bool:
@@ -289,6 +330,13 @@ def _headless(env) -> bool:
 
 def _home(env) -> Path:
     return Path(env.get("USERPROFILE") or env.get("HOME") or Path.home())
+
+
+def _path_token(value: str) -> bool:
+    """A path in the strict sense: contains /, starts with ., or starts with a drive letter. Web URLs are not."""
+    if WEB_URL_ARG.fullmatch(value):
+        return False
+    return bool(value) and ("/" in value or value.startswith(".") or bool(re.match(r"[A-Za-z]:", value)))
 
 
 def _pathlike(value: str) -> bool:
@@ -320,40 +368,32 @@ def _flag_in(name: str, flags) -> bool:
     return len(name) > 2 and any(f.startswith(name) for f in flags)  # argparse accepts any unique prefix
 
 
-def _args_ok(args: str, env, cwd) -> bool:
-    """Every path argument, normalised, avoids protected files; headless, it stays in the data folder and writes
-    (--out, --status-out) go only to runs/ or jobs/."""
-    try:
-        tokens = shlex.split(args)
-    except ValueError:
-        return False
+def _args_ok(tokens, env, cwd) -> bool:
+    """No argument names a protected file (Claude's home config included: own scripts run without a prompt).
+    Headless: no --root/--data-dir, and every path stays in <data>/runs or <data>/jobs."""
     headless = _headless(env)
     data = _hunter()[1].resolve_data_dir(env)
     home = _home(env)
-    pending = None
-    for tok in tokens:
+    for tok, _ in tokens:
         if tok.startswith("--"):
             name, eq, value = tok.partition("=")
-            name = name.lower()
-            if headless and _flag_in(name, DATA_FLAGS):
+            if headless and _flag_in(name.lower(), DATA_FLAGS):
                 return False
             if not eq:
-                pending = name
                 continue
-            flag = name
         else:
-            flag, value = pending, tok
-        pending = None
-        output = bool(flag) and _flag_in(flag, OUTPUT_FLAGS)
-        if not (output or _pathlike(value)):
+            value = tok
+        strict = _path_token(value)
+        if not (strict or not headless and _pathlike(value)):  # headless: dotted IDs and hosts are not paths
             continue
-        path = _arg_path(value, home, cwd)
-        # own-script runs pass without a prompt, so Claude's home config is off limits here in every mode
-        if path is None or _protected_path(path, env) or _claude_home(path, env):
+        path = _arg_path(value.replace("\\", "/"), home, cwd)
+        if path is None:
+            if headless or strict:
+                return False
+            continue
+        if _protected_path(path, env) or _claude_home(path, env):
             return False
-        if headless and not _under_ci(path, data):
-            return False
-        if headless and output and not (_under_ci(path, data / "runs") or _under_ci(path, data / "jobs")):
+        if headless and strict and not (_under_ci(path, data / "runs") or _under_ci(path, data / "jobs")):
             return False
     return True
 
@@ -407,14 +447,14 @@ def _names_protected_shell(command: str, cwd: str, env) -> bool:
     root = _shell_text(str(_plugin_root(env))).rstrip("/")
     return (root in both or any(t in both for t in WRITE_TOKENS) or bool(PROTECTED_SHELL_WRITE.search(_flatten(text)))
             or _glob_hits_protected(_flatten(text)) or _under(Path(cwd), _plugin_root(env))
-            or _shell_paths_protected(_flatten(text), cwd, env))
+            or _shell_paths_protected(both, cwd, env))
 
 
 def _shell_paths_protected(text: str, cwd: str, env) -> bool:
     """A mutating command that names the data folder's session config or routines folder (headless: also Claude's
     home config)."""
     home = _home(env)
-    for tok in re.split(r"[\s;&|<>()=,]+", text):
+    for tok in re.split(r"[\s;&|<>()=,'\"`]+", text):  # text holds the raw and the flattened spelling
         if _pathlike(tok):
             path = _arg_path(tok, home, cwd)
             if path is not None and (_data_config(path, env) or _headless(env) and _claude_home(path, env)):
@@ -513,18 +553,16 @@ def _browse_consented(tool_input, env, now) -> bool:
     sites = sites if isinstance(sites, dict) else {}
     now = time.time() if now is None else now
     for url in _urls(tool_input):
-        u = url.strip()
-        if u.lower() in ("back", "forward"):
+        if url in ("back", "forward"):
             continue
-        if not re.match(r"[a-z][a-z0-9+.-]*:", u, re.IGNORECASE):
-            u = "https://" + u
-        try:
-            parsed = urlparse(u)
-            host = parsed.hostname
-        except ValueError:
+        # checked on the raw text: browsers read "\\" as "/" and drop some characters that urlparse keeps
+        if not url.isascii() or re.search(r"[\\\s\x00-\x1f\x7f]", url):
             return False
-        if parsed.scheme.lower() not in ("http", "https") or not host:
+        u = url if re.match(r"[a-z][a-z0-9+.-]*:", url, re.IGNORECASE) else "https://" + url
+        m = CONSENT_URL.match(u)
+        if not m:
             return False
+        host = m.group(1)
         key = browse_budget.consent_key(sites, host.lower())
         entry = sites.get(key) if key else None
         if not isinstance(entry, dict):

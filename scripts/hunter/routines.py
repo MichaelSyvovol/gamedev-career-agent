@@ -173,12 +173,15 @@ def windows_commands(settings: dict, plugin_root: Path) -> list[str]:
 _START_RE = r"^# [^<]\{3\} career-hunter [^<]\{3\}$"
 _END_RE = r"^# <<< career-hunter <<<$"
 _START = r"printf '# \076\076\076 career-hunter \076\076\076\n'"
-# Read the crontab once and refuse unless the markers pair up (none, or one of each), so sed never deletes
-# everything after a lone start marker.
+# Read the crontab once and refuse unless the markers pair up (none, or one start before one end), so sed never
+# deletes everything after a lone or misplaced start marker.
 _READ = ("t=$(crontab -l 2>/dev/null); "
          rf"""s=$(printf '%s\n' "$t" | grep -c '{_START_RE}'); e=$(printf '%s\n' "$t" | grep -c '{_END_RE}'); """
-         'if [ "$s" != "$e" ] || [ "$s" -gt 1 ]; then echo "career-hunter: unmatched or repeated career-hunter '
-         'markers in the crontab; fix them with crontab -e, then apply again" >&2; exit 1; fi; ')
+         rf"""a=$(printf '%s\n' "$t" | grep -n '{_START_RE}' | cut -d: -f1); """
+         rf"""b=$(printf '%s\n' "$t" | grep -n '{_END_RE}' | cut -d: -f1); """
+         'if [ "$s" != "$e" ] || [ "$s" -gt 1 ] || { [ "$s" = 1 ] && [ "$a" -gt "$b" ]; }; then '
+         'echo "career-hunter: unmatched, repeated or out-of-order career-hunter markers in the crontab; '
+         'fix them with crontab -e, then apply again" >&2; exit 1; fi; ')
 _OLD = rf"""[ -n "$t" ] && printf '%s\n' "$t" | sed '/{_START_RE}/,/{_END_RE}/d'"""
 
 

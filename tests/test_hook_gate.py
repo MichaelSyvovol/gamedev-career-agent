@@ -1132,7 +1132,9 @@ def test_own_script_relative_arg_resolves_against_cwd(data, cache):
 @pytest.mark.parametrize("args", [
     "export --out {d}/notes.json", "export --out {d}/settings.json", "--data-dir {d} show", "--root {d} show",
     "--data {d} show", "--da={d} show", "--ro {d} show", "export --ou {d}/x.json", "import --file C:/elsewhere/x.json",
-    "import --file /etc/passwd", "import --file ~/notes.txt", "export --out {d}/runs/../x.json"])
+    "import --file /etc/passwd", "import --file ~/notes.txt", "export --out {d}/runs/../x.json",
+    "--postings {d}/runs/r1/p.json --profile {d}/profile.json", "import --file {d}/settings.json",
+    "import --file=./x.json", "import --file C:x.json", "--id ../x"])
 def test_headless_own_script_paths_confined(data, cache, args):
     root, _, extra = cache
     cmd = _cmd(root, "market", args.format(d=str(data).replace("\\", "/")))
@@ -1141,7 +1143,9 @@ def test_headless_own_script_paths_confined(data, cache, args):
 
 @pytest.mark.parametrize("name,args", [
     ("market", "export --out {d}/runs/r1/salaries.json"), ("market", "import --file {d}/runs/r1/x.json"),
-    ("pipeline", "--postings {d}/runs/r1/postings.json --profile {d}/profile.json --source-status {d}/runs/r1/s.json"),
+    ("pipeline", "--postings {d}/runs/r1/postings.json --profile {d}/runs/r1/profile.json --source-status {d}/runs/r1/s.json"),
+    ("board", 'pull --in "{d}/runs/r1/board moves.json"'), ("pdf", "--id acme.dev-1"),
+    ("watchlist", "add boards.example.test"), ("browse_budget", "queue done --site itch.io --url https://itch.io/jobs/1"),
     ("watchlist", "fetch --out {d}/runs/r1/p.json --status-out {d}/jobs/j1/s.json"), ("settings", "show"),
     ("board", "pull --in {d}/runs/r1/board-moves.json"), ("tracker", "list"),
     ("watchlist", "add https://boards.example.test/acme")])
@@ -1222,3 +1226,114 @@ def test_headless_browser_egress_needs_consent(data, cache, tool, key):
     (data / "browse-optin.json").unlink()
     assert nav("https://itch.io/jobs", hl) == "deny"
     assert _gate(data, {"tool_name": tool, "tool_input": {"other": {"link_url": "https://evil.example"}}}, hl) == "deny"
+
+
+
+# Round 2: allowlisted own-script arguments, device prefixes, CLAUDE*.md, strict headless URLs
+
+
+def _both(data, extra, command, tool="Bash", cwd=None):
+    return _sh(data, extra, command, tool=tool, cwd=cwd), _sh(data, {**extra, **HEADLESS}, command, tool=tool, cwd=cwd)
+
+
+@pytest.mark.parametrize("arg", [
+    "--out //?/{d}/.mcp.json", "--out //./{d}/.mcp.json", "--out //?/{h}/.claude-personal/agents/x.md",
+    "--out //./{h}/.claude-personal/settings.json", r"--out \\?\{dw}\.mcp.json", r"--out \\.\{hw}\.claude.json",
+    r"--out \\?\UNC\server\share\x.json"])
+def test_device_prefixed_args(data, cache, arg):
+    root, home, extra = cache
+    d, h = (str(p).replace("\\", "/") for p in (data, home))
+    cmd = _cmd(root, "market", "export " + arg.format(d=d, h=h, dw=str(data), hw=str(home)))
+    interactive, headless = _both(data, extra, cmd)
+    assert headless == "deny", cmd
+    assert interactive in ("deny", "allow"), cmd
+    if "UNC" not in arg:  # the target is protected, so the old checks deny it in both modes
+        assert interactive == "deny", cmd
+
+
+@pytest.mark.parametrize("arg", [
+    r"--out {d}/.mc\p.json", r"--out {h}/.cl\aude-personal/agents/x.md", "--out {h}/.c?aude-personal/agents/x.md",
+    "--out {h}/.[c]laude-personal/agents/x.md", "--out={{{d}/runs/a.json,{h}/.claude-personal/agents/x.md}}",
+    "--out {d}/runs/*.json", "--note it!", "--out '{d}/runs/a'b.json'", '--out "{d}/runs/a.json', "--id `x`"])
+def test_non_plain_args_are_not_own_script_calls(data, cache, arg):
+    import hook_gate
+    root, home, extra = cache
+    d, h = (str(p).replace("\\", "/") for p in (data, home))
+    cmd = _cmd(root, "market", "export " + arg.format(d=d, h=h))
+    interactive, headless = _both(data, extra, cmd)
+    assert headless == "deny", cmd
+    assert interactive in ("allow", "deny"), cmd  # interactive: no passthrough note; Claude Code prompts
+    assert not hook_gate._is_own_script(cmd, extra), cmd
+
+
+def test_non_plain_args_interactive_are_plain_shell(data, cache):
+    import hook_gate
+    root, home, extra = cache
+    env = _env(data, extra)
+    d = str(data).replace("\\", "/")
+    for arg in (r"--out {d}/runs/a\b.json", "--out {d}/runs/a?.json"):
+        cmd = _cmd(root, "market", "export " + arg.format(d=d))
+        assert hook_gate._own_script(cmd, env, str(data)) is None, cmd
+
+
+@pytest.mark.parametrize("target,interactive", [
+    ("{d}/settings.json", "allow"), ("{d}/profile.json", "allow"), ("{d}/CLAUDE.local.md", "deny"),
+    ("{d}/notes/CLAUDE.md", "deny"), ("{h}/CLAUDE.md", "deny"), ("{h}/CLAUDE.local.md", "deny"),
+    ("{d}/runs/r1/history.json", "allow")])
+def test_queries_history_file_targets(data, cache, target, interactive):
+    root, home, extra = cache
+    d, h = (str(p).replace("\\", "/") for p in (data, home))
+    cmd = _cmd(root, "queries", "record --history-file " + target.format(d=d, h=h))
+    got_i, got_h = _both(data, extra, cmd)
+    assert got_i == interactive, cmd
+    assert got_h == ("allow" if "/runs/" in target else "deny"), cmd
+
+
+def test_backslash_root_form_still_matches(data, cache):
+    import hook_gate
+    root, _, extra = cache
+    d = str(data).replace("\\", "/")
+    for sep in ("/", "\\"):
+        cmd = _cmd(root, "board", f'pull --in "{d}/runs/r1/m.json"', sep=sep)
+        assert hook_gate._is_own_script(cmd, extra), cmd
+        assert _both(data, extra, cmd, tool="PowerShell") == ("allow", "allow"), cmd
+    assert not hook_gate._is_own_script(_cmd(root, "board", "pull --in C:\\x\\runs\\m.json", sep="\\"), extra)
+
+
+def test_device_prefixed_write_targets_denied(data, cache):
+    root, home, extra = cache
+    r, h, d = (str(p).replace("\\", "/") for p in (root, home, data))
+    for p in (f"//?/{r}/scripts/hook_gate.py", f"//./{r}/scripts/hook_gate.py", "\\\\?\\" + str(root / "hooks" / "x.json"),
+              f"//?/{d}/.mcp.json", "\\\\.\\" + str(data / "CLAUDE.local.md"), f"//?/{d}/approvals/x.json",
+              f"//?/{h}/.claude-personal/settings.json"):
+        for tool in ("Write", "Edit"):
+            assert _gate(data, {"tool_name": tool, "tool_input": {"file_path": p}}, extra) == "deny", (tool, p)
+    for p in (f"//?/{h}/.claude-personal/agents/x.md", f"//./{h}/CLAUDE.md", f"//?/{h}/.claude.json"):
+        assert _gate(data, {"tool_name": "Write", "tool_input": {"file_path": p}}, {**extra, **HEADLESS}) == "deny", p
+    for cmd in (f"echo x > //?/{d}/.mcp.json", f"cp x //./{d}/routines/lock"):
+        assert _sh(data, extra, cmd) == "deny", cmd
+
+
+def test_claude_md_files_protected(data, cache):
+    _, home, extra = cache
+    for p in (data / "CLAUDE.local.md", data / "runs" / "CLAUDE.md", data / "jobs" / "j1" / "claude.local.md"):
+        assert _gate(data, {"tool_name": "Write", "tool_input": {"file_path": str(p)}}, extra) == "deny", p
+    for p in (home / "CLAUDE.md", home / "CLAUDE.local.md"):
+        assert _gate(data, {"tool_name": "Write", "tool_input": {"file_path": str(p)}}, {**extra, **HEADLESS}) == "deny"
+        assert _gate(data, {"tool_name": "Write", "tool_input": {"file_path": str(p)}}, extra) == "allow"
+
+
+def test_headless_navigate_strict_urls(data, cache):
+    *_, extra = cache
+    _optin(data, {"itch.io": {"scope": "always", "opted_in_at": time.time()}})
+    hl = {**extra, **HEADLESS}
+
+    def nav(url):
+        return _gate(data, {"tool_name": "mcp__claude-in-chrome__navigate", "tool_input": {"url": url}}, hl)
+    for url in ("https://evil.example\\@itch.io/", "http://evil.example\\.itch.io/", "https://evil.example@itch.io/",
+                "https://itch.io /x", "https://itch.io\t/x", "https://itch.io\n", "https://itch.io/ü", "https://ítch.io/",
+                "https://itch.io:99999999/", "https://user:pw@itch.io/", "//itch.io/x", "https:/itch.io/x"):
+        assert nav(url) == "deny", repr(url)
+    for url in ("https://itch.io", "https://itch.io/", "https://itch.io:443/jobs?x=1#y", "https://jobs.itch.io/x",
+                "itch.io/jobs"):
+        assert nav(url) == "allow", url

@@ -244,6 +244,7 @@ def test_cron_keeps_other_lines(cache):
         assert (R.CRON_START in new and "--routine morning" in new) == keeps_block
         assert new.count(R.CRON_START) == int(keeps_block)
     for broken in ("# >>> career-hunter >>>\n0 1 * * * old\n", "# <<< career-hunter <<<\n",
+                   "# <<< career-hunter <<<\n0 1 * * * old\n# >>> career-hunter >>>\n",
                    "# >>> career-hunter >>>\n# <<< career-hunter <<<\n# >>> career-hunter >>>\n# <<< career-hunter <<<\n"):
         tab.write_text("5 5 * * * other-job\n" + broken, encoding="utf-8")
         (root.parent / "tab.txt.new").unlink(missing_ok=True)
