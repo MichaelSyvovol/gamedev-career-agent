@@ -13,7 +13,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Board data, owner moves and the static HTML fallback.")
     ap.add_argument("--root", "--data-dir", dest="root", type=Path, default=None)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name, flag in (("export", "--out"), ("pull", "--in"), ("html", "--out")):
+    for name, flag in (("export", "--out"), ("pull", "--in"), ("html", "--out"), ("export-tabs", "--out")):
         sub.add_parser(name).add_argument(flag, dest="path", type=Path, required=True)
     sub.add_parser("submit-intent", help="run right before the final Submit click of a board-approved job").add_argument(
         "--id", required=True)
@@ -31,13 +31,17 @@ def main(argv=None) -> int:
     if a.cmd == "pull":
         try:
             moves = json.loads(a.path.read_text(encoding="utf-8"))
-            results = board.apply_moves(root, moves)
+            results = board.apply_moves(root, moves, run_dir=a.path.parent)
         except (OSError, ValueError, AttributeError) as e:
             print(f"refused: {e}", file=sys.stderr)
             return 1
         for r in results:
             print(json.dumps(r, ensure_ascii=False))
         return 0 if all(r["ok"] for r in results) else 1
+    if a.cmd == "export-tabs":
+        a.path.write_text(json.dumps(board.export_tabs(root), ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"wrote {a.path}")
+        return 0
     cards = board.build_cards(root)
     a.path.write_text(json.dumps(cards, ensure_ascii=False, indent=2) if a.cmd == "export"
                       else board.render_html(cards), encoding="utf-8")

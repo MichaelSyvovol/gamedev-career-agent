@@ -14,6 +14,10 @@ Pass this whole object to `declare_capabilities` after the first publish (and ag
     {"path": "accounts", "read": "view", "write": "admin"},
     {"path": "salaries", "read": "view", "write": "admin"},
     {"path": "meta", "read": "view", "write": "admin"},
+    {"path": "settings", "read": "view", "write": "admin"},
+    {"path": "today", "read": "view", "write": "admin"},
+    {"path": "followups", "read": "view", "write": "admin"},
+    {"path": "undo", "read": "admin", "write": "admin"},
     {"path": "moves", "read": "admin", "write": "admin"},
     {"path": "watchlist", "read": "admin", "write": "admin"},
     {"path": "consents", "read": "view", "write": "self"},
@@ -36,7 +40,11 @@ Pass this whole object to `declare_capabilities` after the first publish (and ag
 | `accounts/{site}` | agent | page | One row of `accounts.py list --json`: `site` (slug), `registered`, `profile_filled`, `date`, `profile_url`. Never a password. |
 | `salaries/{cell}` | agent | page | One cell of `market.py export` (`cells[*]`, USD per month, ids like `qa-lead~senior~ua`): `role`, `level` (`junior`..`head`), `market` (`ua`, `remote-eu`, `remote-us`), `median`, `p25`, `p75` (null with one source), `range_low`, `range_high`, `range_source` (the single source's own range, else null), `n_samples`, `low_confidence` (fewer than 2 distinct sources or n_samples < 3), `basis` (`gross`, `net`, `unknown`, `mixed`), `sources[{source, url, date, n}]` (distinct sources, latest point each). |
 | `meta/market` | agent | page | `fx_date`, `currency` (`USD`), `period` (`month`) from the same export; the page shows the rate date next to the matrix. |
-| `meta/sync` | agent | page | `at` (UTC ISO time of the sync), `plugin_root` (the plugin folder, used by the page's copy command), `cards` (count), `results` (the `board.py pull` result lines of the last pull: `{id, ok, reason}`), `watchlist` (ids of the `watchlist/{id}` docs pushed, to tell a page deletion from a never-pushed row). |
+| `today/{date}` | agent (sync push) | page (Today tab) | One `<data>/today/<date>.json` doc from `summary.py build`, unchanged (`date`, `new`, `drafted`, `followups`, `suggestions`, `applied`, `scheduler_pending`, `errors`; list entries carry `id`, `title`, `company`, `score`, `band`, `star`, and for follow-ups `event_id`, `to`, `quote`). The 14 newest dates from `board.py export-tabs`; older docs are deleted. |
+| `followups/{event}` | agent (sync push) | page (Today tab) | One `followup-log.jsonl` record of the last 14 days from `board.py export-tabs`: `event_id`, `ts`, `job_id`, `from`, `to`, `kind` (`move` or `suggestion`), `undone`, `evidence{source, from, date, subject, quote}` (message ids stay local). The page shows `undone` and offers Undo for moves made after the shown summary. |
+| `undo/{event}` | page (owner's Undo button) | agent (sync pull) | `event_id` (integer), `at`. The agent passes `{"undo": <event id>}` to `board.py pull`, which runs `followup.undo` (refused unless the card is still where the event put it), then deletes the doc; refusals go to `meta/sync.results` as `undo/<n>`. |
+| `settings/current` | agent (sync push, `by: "agent"`); page (Settings tab, `by: "page"`) | agent, page | `routines{morning{enabled,time}, gmail{enabled,every_hours}, nightly{enabled,time}}`, `auto_drafts`, `summary{telegram,language}`, `by`, `at`; the agent's copy adds `version` and `scheduler_pending`, or only `error` when `settings.json` is invalid. Never `telegram_chat_id`. A `by: "page"` record goes to `board.py pull` as `{"settings": <record>}`: only `routines`, `auto_drafts` and `summary` are kept, and `settings.apply` validates them (a bad value refuses the whole record, with the reason in `meta/sync.results`). Schedule changes set `scheduler_pending`; the OS schedule changes only through the `routines` skill and the owner's Allow. |
+| `meta/sync` | agent | page | `at` (UTC ISO time of the sync), `plugin_root` (the plugin folder, used by the page's copy command), `cards` (count), `results` (the `board.py pull` result lines of the last pull: `{id, ok, reason}`; `id` is `undo/<n>` or `settings/current` for those entries), `watchlist` (ids of the `watchlist/{id}` docs pushed, to tell a page deletion from a never-pushed row). |
 
 ### `payload`
 
@@ -53,7 +61,7 @@ Built by `board.py export` from the job folder: `{channel, to, subject, body, cv
 
 - Document ids must match `[A-Za-z0-9_.~:@+-]+`, at most 200 bytes. Tracker ids already do; skip and report any card whose id does not.
 - Every op on an existing document needs `ifVersion`: read versions with `db_list` first. At most 50 ops per `db_write`, one call at a time, 2 s between large calls.
-- The page treats every value as text and links only `https://` URLs.
+- The page treats every value as text (mail quotes, titles and company names included) and links only `https://` URLs.
 
 ## Consent rows
 

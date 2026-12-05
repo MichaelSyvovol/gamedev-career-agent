@@ -8,7 +8,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from . import market as mkt, store, tracker
+from . import followup, market as mkt, settings, store, tracker
 from .approval import _addrs, board_approved
 from .datadir import job_dir, job_folder, write_atomic  # noqa: F401
 from .models import Opportunity
@@ -205,9 +205,42 @@ def _approve(root: Path, id: str, want: str | None, recipient=None) -> None:
         raise
 
 
-def apply_moves(root: Path, moves: list[dict]) -> list[dict]:
+SETTINGS_KEYS = ("routines", "auto_drafts", "summary")  # all the page may set; never telegram_chat_id
+
+
+def _undo(root: Path, n) -> dict:
+    id = f"undo/{str(n)[:30]}"
+    if type(n) is not int or n < 1:
+        return {"id": id, "ok": False, "reason": "undo needs a positive integer event id"}
+    reason = followup.undo(root, n)
+    return {"id": id, "ok": reason is None, "reason": reason or ""}
+
+
+def _settings(root: Path, page, run_dir: Path | None) -> dict:
+    res = {"id": "settings/current", "ok": False, "reason": ""}
+    if not isinstance(page, dict):
+        return {**res, "reason": "settings must be an object"}
+    kept = {k: page[k] for k in SETTINGS_KEYS if k in page}
+    ignored = sorted(str(k) for k in page if k not in SETTINGS_KEYS and k not in ("at", "by"))
+    try:
+        if run_dir is not None:  # the same input `settings.py apply --in` takes, kept with the run
+            write_atomic(Path(run_dir) / "board-settings.json", json.dumps(kept, ensure_ascii=False, indent=2))
+        out = settings.apply(root, kept)
+    except (ValueError, OSError, TypeError, RecursionError) as e:
+        return {**res, "reason": str(e)}
+    return {**res, "ok": True, "reason": "ignored: " + ", ".join(ignored) if ignored else "", **out}
+
+
+def apply_moves(root: Path, moves: list[dict], run_dir: Path | None = None) -> list[dict]:
+    """Board moves, plus `{"undo": n}` (follow-up undo) and `{"settings": {...}}` (the page's settings/current)."""
     results = []
     for m in moves:
+        if isinstance(m, dict) and "undo" in m:
+            results.append(_undo(root, m["undo"]))
+            continue
+        if isinstance(m, dict) and "settings" in m:
+            results.append(_settings(root, m["settings"], run_dir))
+            continue
         id = m.get("id") if isinstance(m, dict) else None
         try:
             if not isinstance(m, dict):
@@ -220,6 +253,41 @@ def apply_moves(root: Path, moves: list[dict]) -> list[dict]:
         except (ValueError, TimeoutError, OSError, TypeError) as e:
             results.append({"id": id, "ok": False, "reason": str(e)})
     return results
+
+
+TODAY_KEEP = 14
+_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+_EVIDENCE = ("source", "from", "date", "subject", "quote")  # shown on the page; message ids stay local
+
+
+def export_tabs(root: Path, now: datetime | None = None) -> dict:
+    """Data for the Today and Settings tabs: {today: {date: doc}, followups: {event id: record}, settings}."""
+    root, now = Path(root), now or datetime.now(timezone.utc)
+    today: dict = {}
+    for path in sorted((root / "today").glob("*.json"), reverse=True):
+        if len(today) == TODAY_KEEP:
+            break
+        if _DAY.fullmatch(path.stem):
+            try:
+                doc = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(doc, dict):
+                today[path.stem] = doc
+    fu = {}
+    for r in followup.read_log(root)[0]:
+        try:
+            ts = datetime.fromisoformat(str(r.get("ts")))
+            recent = (now - (ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc))).days < TODAY_KEEP
+        except ValueError:
+            recent = False
+        if recent:
+            fu[str(r["event_id"])] = {**r, "evidence": {k: r["evidence"].get(k) for k in _EVIDENCE}}
+    try:
+        cur = {k: v for k, v in settings.load(root).items() if k != "telegram_chat_id"}
+    except ValueError as e:
+        cur = {"error": str(e)}
+    return {"today": today, "followups": fu, "settings": cur}
 
 
 INTENT_TTL = 600  # seconds a final-submit intent stays fresh

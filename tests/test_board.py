@@ -449,3 +449,134 @@ def test_cli_submit_intent(tmp_path):
     assert [i["id"] for i in board.fresh_intents(tmp_path)] == ["a1"]
     r = run("submit-intent", "--id", "zz")
     assert r.returncode == 1 and r.stderr.startswith("refused:")
+
+
+# ---------- Today and Settings tabs (Task 32) ----------
+
+def _followup_event(root, i="a1"):
+    seed(root, i=i, state="drafted")
+    tracker.owner_move(root, i, "applied", "moved on the board")
+    (root / "approvals").mkdir(exist_ok=True)
+    (root / "approvals" / f"applied-{i}.json").write_text(json.dumps(
+        {"via": "gmail", "at": "2026-12-01T10:00:00+00:00", "message_id": "sent1", "thread_id": "t1",
+         "recipient_domain": "acme.com"}), encoding="utf-8")
+    run = root / "runs" / "r1"
+    (run / "followup").mkdir(parents=True)
+    (run / "followup" / "m1.json").write_text(json.dumps(
+        {"message_id": "m1", "thread_id": "t1", "from": "Hiring <hr@acme.com>", "date": "2026-12-04",
+         "subject": "Re: role", "snippet": "<img src=x onerror=alert(1)> let's talk", "source": "gmail"}),
+        encoding="utf-8")
+    from hunter import followup
+    [res] = followup.apply(root, [{"job_id": i, "kind": "replied", "file": "m1.json", "message_id": "m1"}], run)
+    assert res["ok"], res
+    return res["event_id"]
+
+
+def _state(root, i="a1"):
+    return next(r["state"] for r in tracker.load(root) if r["id"] == i)
+
+
+def test_pull_runs_undo(tmp_path):
+    n = _followup_event(tmp_path)
+    assert _state(tmp_path) == "replied"
+    [res] = board.apply_moves(tmp_path, [{"undo": n}])
+    assert res == {"id": f"undo/{n}", "ok": True, "reason": ""}
+    assert _state(tmp_path) == "applied"
+    [again] = board.apply_moves(tmp_path, [{"undo": n}])
+    assert not again["ok"] and "already undone" in again["reason"]
+
+
+@pytest.mark.parametrize("bad", ["1", 1.0, True, None, -1, 0, [1], {"x": 1}, "1; rm -rf /"])
+def test_pull_refuses_bad_undo_id(tmp_path, bad):
+    _followup_event(tmp_path)
+    [res] = board.apply_moves(tmp_path, [{"undo": bad}])
+    assert not res["ok"] and "event id" in res["reason"]
+    assert len(res["id"]) <= 40
+    assert _state(tmp_path) == "replied"
+
+
+def _today(root, d, **kw):
+    (root / "today").mkdir(exist_ok=True)
+    doc = {"date": d, "new": [], "drafted": [], "followups": [], "suggestions": [], "applied": [],
+           "scheduler_pending": False, "errors": [], **kw}
+    (root / "today" / f"{d}.json").write_text(json.dumps(doc), encoding="utf-8")
+    return doc
+
+
+def test_export_today_docs_limited_14(tmp_path):
+    days = [f"2026-11-{d:02d}" for d in range(1, 21)]
+    for d in days:
+        _today(tmp_path, d)
+    (tmp_path / "today" / "notes.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "today" / "2026-11-30.json").write_text("{broken", encoding="utf-8")
+    out = board.export_tabs(tmp_path)
+    assert sorted(out["today"]) == days[-14:]
+
+
+def test_push_writes_today_doc(tmp_path):
+    from datetime import datetime, timezone
+    from hunter import summary
+    n = _followup_event(tmp_path)
+    d = datetime.now(timezone.utc).astimezone().date()
+    doc = summary.build(tmp_path, d)
+    out = board.export_tabs(tmp_path)
+    assert out["today"][d.isoformat()] == doc
+    rec = out["followups"][str(n)]
+    assert (rec["event_id"], rec["job_id"], rec["to"], rec["kind"], rec["undone"]) == (n, "a1", "replied", "move", False)
+    assert rec["evidence"]["quote"].startswith("<img") and "message_id" not in rec["evidence"]
+    assert "telegram_chat_id" not in out["settings"] and out["settings"]["auto_drafts"] == "priority"
+
+
+def test_cli_export_tabs(tmp_path):
+    _today(tmp_path, "2026-12-05")
+    out = tmp_path / "tabs.json"
+    r = subprocess.run([sys.executable, str(SCRIPTS / "board.py"), "--root", str(tmp_path), "export-tabs",
+                        "--out", str(out)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert list(json.loads(out.read_text(encoding="utf-8"))["today"]) == ["2026-12-05"]
+
+
+def test_pull_applies_settings_file(tmp_path):
+    from hunter import settings
+    run = tmp_path / "runs" / "r1"
+    run.mkdir(parents=True)
+    page = {"routines": {"morning": {"enabled": True, "time": "08:30"}}, "summary": {"language": "en"},
+            "telegram_chat_id": "666", "by": "page", "at": "2026-12-05T10:00:00Z", "send_to": "x@y.z"}
+    [res] = board.apply_moves(tmp_path, [{"settings": page}], run_dir=run)
+    assert res["id"] == "settings/current" and res["ok"], res
+    assert res["changed"] == ["routines", "summary"] and res["scheduler_change"] is True
+    stored = settings.load(tmp_path)
+    assert stored["routines"]["morning"]["time"] == "08:30" and stored["summary"]["language"] == "en"
+    assert stored["telegram_chat_id"] is None and stored["scheduler_pending"] is True
+    assert "send_to" not in json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
+    assert json.loads((run / "board-settings.json").read_text(encoding="utf-8")) == {
+        "routines": {"morning": {"enabled": True, "time": "08:30"}}, "summary": {"language": "en"}}
+    assert "send_to" in res["reason"] and "telegram_chat_id" in res["reason"]
+    before = (tmp_path / "settings.json").read_bytes()
+    for bad in ({"auto_drafts": "all"}, {"routines": {"gmail": {"every_hours": 5}}},
+                {"routines": {"nightly": {"time": "25:00", "cmd": "x"}}}, "not an object"):
+        [r] = board.apply_moves(tmp_path, [{"settings": bad}], run_dir=run)
+        assert not r["ok"] and r["reason"], bad
+    assert (tmp_path / "settings.json").read_bytes() == before
+
+
+def test_cli_pull_writes_board_settings_next_to_input(tmp_path):
+    run = tmp_path / "runs" / "r1"
+    run.mkdir(parents=True)
+    src = run / "board-moves.json"
+    src.write_text(json.dumps([{"settings": {"auto_drafts": "off"}}]), encoding="utf-8")
+    r = subprocess.run([sys.executable, str(SCRIPTS / "board.py"), "--root", str(tmp_path), "pull", "--in", str(src)],
+                       capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert json.loads(r.stdout.splitlines()[0])["changed"] == ["auto_drafts"]
+    assert json.loads((run / "board-settings.json").read_text(encoding="utf-8")) == {"auto_drafts": "off"}
+
+
+def test_page_never_builds_markup_from_strings():
+    page = (SCRIPTS.parent / "skills" / "board" / "assets" / "board.html").read_text(encoding="utf-8")
+    script = page[page.index("<script>"):]
+    for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser",
+                 "createContextualFragment", "srcdoc", "eval(", "new Function"):
+        assert sink not in script, sink
+    assert all(t in page for t in ('{id:"today"', '{id:"settings"'))
+    assert "telegram_chat_id" not in script  # the page never sets the chat id
