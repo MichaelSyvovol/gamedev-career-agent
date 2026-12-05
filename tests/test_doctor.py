@@ -46,4 +46,8 @@ def test_doctor_reports_template_missing(tmp_path, capsys):
     assert code == 1 and "FAIL" in out and "cv-template" in out
     (data / "cv-template").mkdir(exist_ok=True)
     (data / "cv-template" / "template.docx").write_bytes(b"x")
+    assert doctor.main(["--data-dir", str(data)], plugin_root=plugin) == 1
+    assert "template.txt" in capsys.readouterr().out
+    (data / "cv-template" / "template.txt").write_text("x", encoding="utf-8")
+    (data / "cv-template" / "template.json").write_text("{}", encoding="utf-8")
     assert doctor.main(["--data-dir", str(data)], plugin_root=plugin) == 0

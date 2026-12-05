@@ -47,3 +47,27 @@ def test_b64_import_roundtrip(tmp_path):
     assert (data / "cv-template" / "template.docx").read_bytes() == src.read_bytes()
     b64.write_text("!!!not base64", encoding="ascii")
     assert run("import", "--b64-file", str(b64), data=tmp_path / "d2").returncode == 1
+
+
+def test_failed_write_never_leaves_a_lone_docx(tmp_path, monkeypatch):
+    import cv_template
+    src = fx.build(tmp_path / "cv.docx")
+    real = cv_template.write_atomic
+
+    def flaky(path, data):
+        if Path(path).name == "template.json":
+            raise OSError("disk full")
+        real(path, data)
+
+    monkeypatch.setattr(cv_template, "write_atomic", flaky)
+    assert cv_template.main(["--data-dir", str(tmp_path / "data"), "import", "--docx", str(src)]) == 1
+    assert not (tmp_path / "data" / "cv-template" / "template.docx").exists()
+
+
+def test_b64_with_line_breaks(tmp_path):
+    src, data = fx.build(tmp_path / "cv.docx"), tmp_path / "data"
+    enc = base64.encodebytes(src.read_bytes()).decode()
+    assert enc.count(chr(10)) > 1
+    b64 = tmp_path / "x.b64"
+    b64.write_text(enc, encoding="ascii")
+    assert run("import", "--b64-file", str(b64), data=data).returncode == 0

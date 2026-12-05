@@ -132,6 +132,13 @@ def main(argv=None) -> int:
                "min_salary_usd_month": None, "excluded_companies": [], "critical_requirements": [],
                "skills": [], "target_roles": [], "cv_path": None,
                **{k: answers[k] for k in PROFILE_KEYS if k in answers}}
+    root = a.data_dir or resolve_data_dir()
+    if "cv_template" not in answers:  # a re-run without the answer keeps the imported template
+        try:
+            old = json.loads((root / "profile.json").read_text(encoding="utf-8")).get("cv_template")
+        except (OSError, ValueError, AttributeError):
+            old = None
+        profile["cv_template"] = old
     if "community_sources" in answers:
         profile["community_sources"] = {k: [x.strip() for x in v] for k, v in answers["community_sources"].items()}
     prefs = {k: answers[k] for k in PREF_KEYS if k in answers}
@@ -142,7 +149,6 @@ def main(argv=None) -> int:
     if not a.confirm:
         print("Nothing written. Re-run with --confirm after the owner has approved this summary.")
         return 2
-    root = a.data_dir or resolve_data_dir()
     ensure_layout(root)
     save_profile(root, Profile.from_dict(profile))
     (root / "preferences.json").write_text(json.dumps(prefs, ensure_ascii=False, indent=2), encoding="utf-8")

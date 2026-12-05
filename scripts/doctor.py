@@ -58,9 +58,11 @@ def check_template(data_dir):
         configured = None
     if not configured:
         return True, "no CV template configured (optional)"
-    ok = (data_dir / "cv-template" / "template.docx").is_file()
-    return ok, "CV template imported" if ok else (
-        f"CV template set in the profile but {data_dir / 'cv-template' / 'template.docx'} is missing: re-run setup group 6")
+    d = data_dir / "cv-template"
+    missing = [n for n in ("template.docx", "template.txt", "template.json") if not (d / n).is_file()]
+    if missing:
+        return False, f"CV template set in the profile but {d} lacks {', '.join(missing)}: re-run setup group 6"
+    return True, "CV template imported"
 
 
 def main(argv=None, plugin_root=None):

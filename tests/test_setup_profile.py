@@ -131,3 +131,11 @@ def test_setup_stores_cv_template_in_profile(tmp_path):
     cp, data = setup(tmp_path, {**ANSWERS, "cv_template": {"kind": "gdoc", "file_id": "abc123"}}, "--confirm")
     assert cp.returncode == 0, cp.stderr
     assert json.loads((data / "profile.json").read_text(encoding="utf-8"))["cv_template"] == {"kind": "gdoc", "file_id": "abc123"}
+
+
+def test_rerun_without_cv_template_keeps_the_existing_one(tmp_path):
+    tpl = {"kind": "gdoc", "file_id": "abc123"}
+    setup(tmp_path, {**ANSWERS, "cv_template": tpl}, "--confirm")
+    cp, data = setup(tmp_path, ANSWERS, "--confirm")
+    assert cp.returncode == 0, cp.stderr
+    assert json.loads((data / "profile.json").read_text(encoding="utf-8"))["cv_template"] == tpl

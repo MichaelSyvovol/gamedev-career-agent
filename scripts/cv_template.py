@@ -40,9 +40,10 @@ def do_import(root: Path, raw: bytes, source_modified) -> int:
     ensure_layout(root)
     d = root / "cv-template"
     d.mkdir(exist_ok=True)
-    write_atomic(d / "template.docx", raw)
+    # template.docx last: pdf.py enters template mode as soon as it exists
     write_atomic(d / "template.txt", text)
     write_atomic(d / "template.json", json.dumps(meta, ensure_ascii=False, indent=2))
+    write_atomic(d / "template.docx", raw)
     print(structure(sections))
     print(f"Imported to {d}. The profile is not changed.")
     return 0
@@ -71,7 +72,7 @@ def main(argv=None) -> int:
         else:
             if a.b64_file.stat().st_size > MAX_B64:
                 raise ValueError("base64 file too large")
-            raw = base64.b64decode(a.b64_file.read_bytes(), validate=True)
+            raw = base64.b64decode(b"".join(a.b64_file.read_bytes().split()), validate=True)
             mod = None
         return do_import(root, raw, mod)
     except (OSError, ValueError, binascii.Error, KeyError) as e:
