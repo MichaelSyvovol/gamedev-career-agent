@@ -46,6 +46,8 @@ def _normalise(raw, i: int) -> tuple[Opportunity | None, dict | None]:
     if bad:
         return None, _entry(id or f"posting-{i}", str(d.get("company") or ""), str(d.get("title") or ""),
                             "verify", _reasons(("malformed_posting", "invalid or missing: " + ", ".join(sorted(set(bad))))))
+    # star is trusted only as a real bool on a posting the watchlist fetch labelled itself
+    d["star"] = d.get("star") is True and any(isinstance(x, str) and x.startswith("watchlist:") for x in d.get("sources", []))
     if isinstance(d.get("html"), str):
         d["text"] = html_to_text(d["html"])
     d.setdefault("source_url", "")
@@ -92,7 +94,7 @@ def run(postings: list[dict], profile: Profile, subscores: Mapping[str, Mapping[
 
     shortlist, skipped, below, rows, warnings = [], [], [], [], []
     for o in unique:
-        base = dict(url=o.source_url, sources=o.sources)
+        base = dict(url=o.source_url, sources=o.sources, star=o.star)
         try:
             res = apply_filters(o, profile)
         except Exception as e:  # untrusted posting fields of the wrong type must not stop the run
@@ -130,10 +132,10 @@ def run(postings: list[dict], profile: Profile, subscores: Mapping[str, Mapping[
             else:
                 below.append(e)
             rows.append({"id": o.id, "company": o.company, "title": o.title, "score": sc.total,
-                         "sources": ";".join(o.sources), "published": o.published or "", "band": sc.band, "reason": e["reason"] or f"known share {sc.known_share:.0%}"})
+                         "sources": ";".join(o.sources), "published": o.published or "", "star": o.star, "band": sc.band, "reason": e["reason"] or f"known share {sc.known_share:.0%}"})
             _track(data_dir, o, "scored", warnings, ctx, score=sc.total, band=sc.band, note=sc.queue)
 
-    shortlist.sort(key=lambda e: e["score"], reverse=True)
+    shortlist.sort(key=report.rank_key, reverse=True)
     cov = report.coverage(sources_read, failed_sources or [], skipped_sources or [])
     text = report.digest(rows, sources_read=sources_read, failed=failed_sources or [],
                          skipped=skipped_sources or [])
@@ -144,5 +146,7 @@ def run(postings: list[dict], profile: Profile, subscores: Mapping[str, Mapping[
     run_dir = data_dir / "runs" / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     run_dir.mkdir(parents=True)
     (run_dir / "digest.md").write_text(text, encoding="utf-8", newline="\n")
-    return {"shortlist": shortlist, "needs_verification": verify, "skipped": skipped, "below_threshold": below,
-            "merged_ids": merged_ids, "warnings": warnings, "coverage": cov, "digest": str(run_dir / "digest.md")}
+    result = {"shortlist": shortlist, "needs_verification": verify, "skipped": skipped, "below_threshold": below,
+              "merged_ids": merged_ids, "warnings": warnings, "coverage": cov, "digest": str(run_dir / "digest.md")}
+    (run_dir / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+    return result

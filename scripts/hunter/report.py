@@ -26,11 +26,26 @@ def _score(r: dict) -> float:
     return float(r["score"]) if r.get("score") not in (None, "") else float("-inf")
 
 
+_BAND_ORDER = {"priority": 4, "prepare": 3, "check": 2, "reserve": 1, "reject": 0}
+
+
+def rank_key(r: dict) -> tuple[int, bool, float]:
+    """Band first; star only breaks ties inside a band; then score."""
+    return _BAND_ORDER.get(r.get("band"), -1), bool(r.get("star")), _score(r)
+
+
+_rank = rank_key
+
+
+def _company(r: dict) -> str:
+    return f"{r.get('company', '')} [star]" if r.get("star") else r.get("company", "")
+
+
 def _list(title: str, rows: list[dict]) -> list[str]:
     if not rows:
         return []
     return ["", f"## {title}", ""] + [
-        f"- {r.get('company', '')} - {r.get('title', '')} ({r.get('score', '')}): {r.get('reason') or 'no reason recorded'}"
+        f"- {_company(r)} - {r.get('title', '')} ({r.get('score', '')}): {r.get('reason') or 'no reason recorded'}"
         for r in rows]
 
 
@@ -38,11 +53,11 @@ def digest(rows: list[dict], top_n: int = 10, sources_read: list[dict] | None = 
            failed: list[dict] | None = None, skipped: list[dict] | None = None) -> str:
     unscored = [r for r in rows if r.get("score") in (None, "")]
     ranked = sorted((r for r in rows if r not in unscored and r.get("band") not in ("reserve", "reject")),
-                    key=_score, reverse=True)
+                    key=_rank, reverse=True)
     out = ["# Digest", ""]
     if ranked:
         out += ["| # | Score | Band | Company | Title | Sources | Published |", "|---|---|---|---|---|---|---|"]
-        out += [f"| {i} | {r.get('score', '')} | {_cell(r.get('band', ''))} | {_cell(r.get('company', ''))} | {_cell(r.get('title', ''))} | "
+        out += [f"| {i} | {r.get('score', '')} | {_cell(r.get('band', ''))} | {_cell(_company(r))} | {_cell(r.get('title', ''))} | "
                 f"{_cell(r.get('sources', ''))} | {_cell(r.get('published') or 'date not stated')} |"
                 for i, r in enumerate(ranked[:top_n], 1)]
     elif sources_read:
@@ -52,8 +67,8 @@ def digest(rows: list[dict], top_n: int = 10, sources_read: list[dict] | None = 
     if unscored:
         out += ["", "## Needs verification", ""] + [
             f"- {r.get('company', '')} - {r.get('title', '')}: no score" for r in unscored]
-    out += _list("Reserve", sorted((r for r in rows if r.get("band") == "reserve" and r not in unscored), key=_score, reverse=True))
-    out += _list("Rejected", sorted((r for r in rows if r.get("band") == "reject" and r not in unscored), key=_score, reverse=True))
+    out += _list("Reserve", sorted((r for r in rows if r.get("band") == "reserve" and r not in unscored), key=_rank, reverse=True))
+    out += _list("Rejected", sorted((r for r in rows if r.get("band") == "reject" and r not in unscored), key=_rank, reverse=True))
     if sources_read is not None:
         out += ["", coverage(sources_read, failed or [], skipped or []).rstrip()]
     return "\n".join(out) + "\n"

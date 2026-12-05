@@ -61,6 +61,38 @@ Say that this list is a minimum and that unlisted write tools are unprotected un
 - Data folder: the default `~/.career-hunter` (Recommended), or the folder named by the environment variable `CAREER_HUNTER_DATA`. No other choice is offered and no skill passes a custom path. To use another folder the owner sets the variable themselves before starting Claude Code: Windows PowerShell `setx CAREER_HUNTER_DATA "D:/path/to/folder"` (then restart the terminal and Claude Code), macOS or Linux `export CAREER_HUNTER_DATA=/path/to/folder` in the shell profile. The folder must be outside the plugin folder so updates never touch it.
 - Privacy summary to show: profile, preferences, scoring, tracker and drafts are stored locally in that folder; nothing is uploaded; do not commit it; no secrets are stored.
 
+## 12. Watched companies (optional)
+- What it does: the discover skill reads the public job APIs of these companies every run, and their postings rank higher (never a higher score).
+- Ask: company names or careers URLs (free text list, https URLs only). Maps to `watchlist` (list of `{name, url?}`). After confirm, run `python "${CLAUDE_PLUGIN_ROOT}/scripts/watchlist.py" add --name <name> [--url <url>]` once per entry, with `--name` as plain text: drop `& ( ) % $` and quotes from the name first (they break the gate's own-script match; "Ubisoft Montreal (Canada)" becomes "Ubisoft Montreal Canada"), and put the real identity in `--url`; a company with no supported ATS is kept unresolved and needs a browser consent (group 14).
+
+- Preset: the 50 GameDev studios block, on (Recommended) or off: `python "${CLAUDE_PLUGIN_ROOT}/scripts/watchlist.py" preset-on` or `preset-off`; `list` shows the result.
+- Example: "Frogwares, https://www.example-studio.com/careers". Skip: no owner entries; the preset block stays on.
+
+## 13. Telegram channels and Facebook groups (optional)
+- What it does: discover reads public Telegram channel pages and, only if the owner turns it on, the Facebook groups the owner is a member of.
+- Telegram: `https://t.me/<channel>`, `t.me/<channel>` or `@handle` (Recommended: a few job channels the owner already follows). Maps to `community_sources.telegram`.
+- Facebook: group URLs `https://www.facebook.com/groups/<name>`. Off by default (Recommended); ask only if the owner wants it. Maps to `community_sources.facebook`.
+- Invalid links are rejected by `setup_profile.py`; show its message and ask again. Skip: both lists empty.
+
+## 14. Site consents (optional)
+- What it does: page reads in a browser need the owner's consent per site. Options per site: always / once / no. "Always" lasts until the owner removes it. "Once" is allowed for 24 hours, then the agent asks again. "No" changes nothing. Recommended: "once" for sites the owner wants to try, "always" only for sites they use daily, "no" is the default.
+- The agent never writes `browse-optin.json`. For each "always" or "once" it prints the exact command with the absolute path of the script (the resolved plugin root at print time) and asks the owner to run it themselves with the `!` prefix in Claude Code, or in any terminal, or to use the copy command on the board's "Sources & consents" tab:
+  `! python "<plugin root>/scripts/browse_budget.py" optin --site <host> --scope always --yes` (or `--scope once`). The GameDev preset in one go: `! python "<plugin root>/scripts/browse_budget.py" optin --preset gamedev --scope once --yes`.
+- Skip: no commands printed.
+
+## 15. LinkedIn export (optional)
+- What it does: turns the owner's own LinkedIn texts into voice samples. Only texts the owner wrote are read (posts, articles, comments, profile text); messages, contacts and connection data are not.
+- How: LinkedIn, Settings, Data privacy, Get a copy of your data; choose the archive, wait for the email, download the zip. Unzip it into the data folder as `private/linkedin-export/`.
+- Then run `python "${CLAUDE_PLUGIN_ROOT}/scripts/linkedin_import.py" --export "<data>/private/linkedin-export" --dry-run` to count, and without `--dry-run` after the owner agrees. Next the voice skill builds the profile. Skip: voice from other samples (group 7).
+
+## 16. Accounts (optional)
+- What it does: prepares accounts on allow-listed job sites (see the accounts skill for the list).
+- Ask which sites, multi-select, none by default (Recommended: none until the owner has the CV and profile ready). Hand off to the accounts skill: one yes per site, and the owner does the sensitive steps (password, e-mail codes, captcha, terms). Not LinkedIn, Glassdoor, Indeed or Facebook.
+
+## 17. Board (optional)
+- What it does: a private page (a Claude artifact) with the tracker as a kanban, salaries, sources and consents, watchlist and accounts.
+- Ask: create or open the board now (Recommended) / later. Hand off to the board skill. Never share it; it stays private to the owner.
+
 ## Answers file mapping
 
 | Answer | Key in setup-answers.json |
@@ -77,6 +109,8 @@ Say that this list is a minimum and that unlisted write tools are unprotected un
 | levels | `levels` (list) |
 | languages | `languages` (list) |
 | time zone | `timezone` (string) |
+| watched companies | `watchlist` (list of `{name, url?}`; not stored in the profile, run `watchlist.py add`) |
+| community links | `community_sources` (`{telegram: [...], facebook: [...]}`; stored in `profile.json`) |
 | base CV path | `cv_path` (string, absolute path of an existing file outside the plugin folder; optional) |
 
 Any other key is rejected by `setup_profile.py`. Keys containing "password", "token", "secret" or "apikey" are rejected on purpose.

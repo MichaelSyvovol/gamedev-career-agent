@@ -148,14 +148,27 @@ def upsert(root: Path, o: Opportunity, state: str, score: float | None = None,
                                ensure_ascii=False) + "\n")
 
 
-def set_state(root: Path, id: str, state: str, note: str = "") -> None:
-    if state in OWNER_STATES:
-        raise ValueError(f"{state} is moved by the owner, not by the agent")
-    if state not in SETTABLE_STATES:
-        raise ValueError(f"state must be one of: {', '.join(SETTABLE_STATES)}")
+def _move(root: Path, id: str, state: str, note: str) -> None:
     row = next((r for r in load(root) if r["id"] == id), None)
     if row is None:
         raise ValueError(f"no tracker row with id {id}")
     o = Opportunity(id=id, title=row["title"], company=row["company"], source_url=row["url"],
                     sources=[x for x in row["sources"].split(";") if x], published=row["published"] or None)
     upsert(root, o, state, note=note)
+
+
+def set_state(root: Path, id: str, state: str, note: str = "") -> None:
+    if state in OWNER_STATES:
+        raise ValueError(f"{state} is moved by the owner, not by the agent")
+    if state not in SETTABLE_STATES:
+        raise ValueError(f"state must be one of: {', '.join(SETTABLE_STATES)}")
+    _move(root, id, state, note)
+
+
+def owner_move(root: Path, id: str, state: str, note: str = "") -> None:
+    # approved needs a matching draft hash, so it goes only through board.apply_moves
+    if state == "approved":
+        raise ValueError("approved is set only by apply_moves with a matching draft_hash")
+    if state not in STATES:
+        raise ValueError(f"unknown state: {state}")
+    _move(root, id, state, note)

@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Career Hunter Board</title>
+<style>
+/* VOICE everyday tool, the guide's wasteland signboard
+   IDEA a wooden job board in a rust frame, each posting a pinned paper note
+   PICTURE the kanban itself: columns of notes, sideways on a phone
+   COLOUR sunset sky ground, wood board, cream notes, teal actions, gold stars
+   TYPE Cascadia Mono / Consolas headings + Segoe UI / system text
+   LAYOUT title and sync line, sticky tab bar, board full width; phone: one column per screen, swipe sideways */
+:root{--sky1:#f6b27a;--sky2:#e8833a;--sky3:#d9715b;--wood:#6b4a2f;--wood2:#8a5e3b;--ink:#3a2616;--text:#2b1a0e;--rust:#b4532a;--rust2:#c96a35;--rustdk:#8a2f10;--paper:#f4e6c4;--paper2:#fbf1d6;--paper3:#e9d6a8;--teal:#2f8f8a;--tealdk:#1f6b67;--gold:#f2b42b;--pin:#c0281c;--muted:#5a3d24;--body:"Segoe UI",system-ui,-apple-system,"Helvetica Neue",Arial,sans-serif;--mono:"Cascadia Mono",Consolas,"SF Mono","Courier New",ui-monospace,monospace;color-scheme:light}
+:root[data-theme=dark],:root[data-theme=light]{color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+html{height:100%}
+body{margin:0;min-height:100%;color:var(--text);font:16px/1.5 var(--body);background:linear-gradient(180deg,var(--sky1),var(--sky2) 55%,var(--sky3)) fixed var(--sky2);overflow-x:clip}
+h1,h2,h3{font-family:var(--mono);margin:0;line-height:1.15}
+a{color:var(--tealdk)}
+:focus-visible{outline:3px solid var(--text);outline-offset:2px;box-shadow:0 0 0 6px var(--gold)}
+.top{padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 10px max(16px,env(safe-area-inset-left));display:flex;flex-wrap:wrap;gap:4px 16px;align-items:baseline;justify-content:space-between}
+h1{font-size:clamp(1.5rem,5vw,2.2rem);text-transform:uppercase;color:var(--paper2);text-shadow:3px 3px 0 var(--ink)}
+.sync{font:.85rem var(--mono);color:var(--text)}
+nav{position:sticky;top:0;z-index:5;background:var(--ink);border-bottom:4px solid var(--rust)}
+nav [role=tablist]{display:flex;gap:6px;overflow-x:auto;padding:6px max(12px,env(safe-area-inset-left));max-width:1240px;margin:0 auto}
+nav button{flex:none;min-height:44px;padding:0 14px;background:none;color:var(--paper2);border:2px solid transparent;border-radius:4px;font:.9rem var(--mono);cursor:pointer;white-space:nowrap}
+nav button:hover{border-color:var(--rust2);background:var(--wood)}
+nav button[aria-selected=true]{background:var(--gold);color:var(--text);border-color:var(--ink)}
+.wrap{max-width:1240px;margin:14px auto 32px;margin-inline:max(8px,env(safe-area-inset-left)) max(8px,env(safe-area-inset-right));padding:6px 14px 22px;border:6px solid var(--rust);border-radius:12px;box-shadow:inset 0 0 0 3px var(--ink),6px 6px 0 var(--ink);color:var(--paper2);background:repeating-linear-gradient(90deg,rgba(0,0,0,.07) 0 2px,transparent 2px 11px),var(--wood)}
+@media(min-width:1260px){.wrap{margin-inline:auto}}
+.notice{background:var(--paper2);color:var(--text);border:3px solid var(--pin);border-radius:6px;padding:10px 12px;margin:12px 0;box-shadow:3px 3px 0 var(--ink)}
+.notice:empty{display:none}
+.board{display:flex;align-items:flex-start;gap:14px;overflow-x:auto;scroll-snap-type:x proximity;padding:8px 2px 16px;overscroll-behavior-x:contain}
+.col{flex:0 0 min(84vw,292px);scroll-snap-align:start;scroll-margin-top:150px;background:rgba(43,26,14,.38);border:2px solid var(--ink);border-radius:8px;padding:10px 10px 14px}
+.col.over{outline:4px dashed var(--gold);outline-offset:-4px}
+.col.no{opacity:.55}
+.col h2{font-size:.95rem;text-transform:uppercase;color:var(--paper2);text-shadow:2px 2px 0 var(--ink);display:flex;justify-content:space-between;gap:8px}
+.col .empty{color:var(--paper3);font-size:.9rem;margin:8px 2px 0}
+.chipbar{position:sticky;top:60px;z-index:4;display:flex;gap:6px;overflow-x:auto;padding:8px 2px;margin:0 -2px;background:var(--wood)}
+.jump{flex:none;min-height:44px;padding:0 12px;border:2px solid var(--ink);border-radius:999px;background:var(--paper2);color:var(--text);font:.82rem var(--mono);cursor:pointer;white-space:nowrap}
+.jump b{margin-left:6px}.jump.zero{background:var(--paper3);color:var(--muted)}
+@media(min-width:900px){.chipbar{flex-wrap:wrap}}
+.col.zero{flex-basis:52px;padding:10px 4px;overflow:hidden;text-align:center}
+.col.zero h2{flex-direction:column;align-items:center;font-size:.85rem}.col.zero h2 span:first-child{writing-mode:vertical-rl;white-space:nowrap}
+.col.zero .empty{display:none}
+.col.zero.over{flex-basis:min(84vw,292px);padding:10px 10px 14px;text-align:left}.col.zero.over h2{flex-direction:row}.col.zero.over h2 span:first-child{writing-mode:horizontal-tb}.col.zero.over .empty{display:block}
+.col{transition:flex-basis .15s}
+.col h2:focus{outline:none}
+.col.flash{outline:4px solid var(--gold);outline-offset:3px;animation:flash .5s ease-in-out 3}
+@keyframes flash{50%{outline-offset:7px;outline-style:dashed}}
+.note{position:relative;background:var(--paper);color:var(--text);border:3px solid var(--ink);border-radius:5px;box-shadow:3px 3px 0 var(--ink);padding:14px 10px 10px;margin-top:16px}
+.note::before{content:"";position:absolute;top:-9px;left:50%;width:13px;height:13px;margin-left:-6px;border-radius:50%;background:var(--pin);border:2px solid var(--ink)}
+.note:nth-child(odd){transform:rotate(-.5deg)}.note:nth-child(even){transform:rotate(.5deg)}
+.note.lifting{opacity:.35}
+.note.pending{border-style:dashed}
+.ghost{position:fixed;left:0;top:0;z-index:20;pointer-events:none;margin:0;box-shadow:8px 10px 0 rgba(58,38,22,.55)}
+.note h3{font:700 1rem/1.3 var(--body);display:flex;gap:6px;align-items:flex-start;overflow-wrap:anywhere}
+.note h3 a,.note h3 span{flex:1}
+.star{width:20px;height:20px;flex:none;fill:var(--gold);stroke:var(--ink);stroke-width:1.5}
+.meta{font-size:.9rem;color:var(--muted);margin:2px 0 6px;overflow-wrap:anywhere}
+.sum{font-size:.88rem;margin:6px 0;white-space:pre-line;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0}
+.chip{border:2px solid var(--ink);border-radius:999px;padding:0 8px;font:.78rem/1.6 var(--mono);background:var(--paper2);white-space:nowrap}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.chip.ok{background:#cfe6d0}.chip.no{background:#f1c3b8;text-decoration:line-through}
+.b-priority{background:var(--gold)}.b-prepare{background:var(--sky2)}.b-check{background:var(--sky1)}.b-reserve{background:var(--sky3)}.b-reject{background:var(--rustdk);color:var(--paper2)}
+.tag{font:.8rem var(--mono);color:var(--rustdk);margin:4px 0}
+.act{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.grip{width:44px;height:44px;flex:none;display:grid;place-items:center;background:var(--paper3);border:2px solid var(--ink);border-radius:4px;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.grip svg{width:20px;height:20px;fill:var(--ink)}
+select,input[type=text]{font:16px var(--body);min-height:44px;border:2px solid var(--ink);border-radius:4px;background:var(--paper2);color:var(--text);padding:0 8px}
+select{flex:1}
+.btn{min-height:44px;padding:0 14px;background:var(--tealdk);color:var(--paper2);border:3px solid var(--ink);border-radius:4px;box-shadow:2px 2px 0 var(--ink);font:700 .85rem var(--mono);cursor:pointer}
+.btn:hover{background:var(--teal)}.btn:disabled{background:var(--paper3);color:var(--muted);cursor:not-allowed}
+.btn.ghostb{background:var(--paper2);color:var(--text)}
+.sheet{background:var(--paper);color:var(--text);border:3px solid var(--ink);border-radius:6px;box-shadow:4px 4px 0 var(--ink);padding:14px;margin:14px 0}
+.sheet h2{font-size:1.05rem;color:var(--rustdk);margin-bottom:6px}
+.site{border-top:2px dashed var(--wood2);padding:10px 0}
+.site:first-of-type{border-top:0}
+.site b{font-family:var(--mono)}
+.small{font-size:.88rem;color:var(--muted);margin:2px 0;overflow-wrap:anywhere}
+.seg{display:inline-flex;border:2px solid var(--ink);border-radius:6px;overflow:hidden;margin-top:6px}
+.seg input{position:absolute;opacity:0;pointer-events:none}
+.seg label{min-height:44px;min-width:72px;display:grid;place-items:center;padding:0 10px;font:.85rem var(--mono);background:var(--paper2);cursor:pointer;border-left:2px solid var(--ink)}
+.seg label:first-of-type{border-left:0}
+.seg input:checked+label{background:var(--tealdk);color:var(--paper2)}
+.seg input[value=no]:checked+label{background:var(--rustdk)}
+.seg input:focus-visible+label{outline:3px solid var(--gold);outline-offset:-3px}
+pre{background:var(--ink);color:var(--paper2);border-radius:6px;padding:12px;overflow-x:auto;font:.82rem/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--paper3);vertical-align:top}
+td.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row input{flex:1 1 200px}
+ul.plain{list-style:none;margin:0;padding:0}
+ul.plain li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--paper3)}
+dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px);background:var(--paper);color:var(--text);border:4px solid var(--ink);border-radius:8px;box-shadow:6px 6px 0 var(--ink);padding:16px}
+dialog::backdrop{background:rgba(43,26,14,.6)}
+dialog h2{font-size:1.1rem;color:var(--rustdk)}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 10px;margin:10px 0}
+dt{font:.82rem/1.7 var(--mono);color:var(--muted)}dd{margin:0;overflow-wrap:anywhere}
+.letter{background:var(--paper2);border:2px solid var(--wood2);border-radius:4px;padding:10px;white-space:pre-wrap;max-height:34vh;overflow:auto;font-size:.92rem}
+.live{position:fixed;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;max-width:calc(100vw - 32px);background:var(--ink);color:var(--paper2);padding:10px 14px;border-radius:6px;font-size:.92rem}
+.live:empty{display:none}
+.cmp{border-style:solid}.cmp-below{background:#f1c3b8}.cmp-within{background:#cfe6d0}.cmp-above{background:#f6dc9a}.cmp-basis_differs{background:var(--paper3)}
+.dot{position:absolute;top:6px;width:14px;height:14px;margin-left:-7px;border-radius:50%;background:var(--tealdk);border:2px solid var(--ink)}
+.sal-ctl{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:flex-end;margin:8px 0 4px}
+.sal-ctl label.l{display:block;font:.8rem var(--mono);color:var(--muted)}
+.rng{margin:10px 0 4px}.rng-row{display:grid;grid-template-columns:5.2rem 1fr;gap:2px 10px;align-items:center;padding:6px 0;border-top:1px dashed var(--wood2)}
+.rng-row:first-child{border-top:0}.rng-lv{font:700 .85rem var(--mono);text-transform:capitalize}
+.trk{position:relative;height:26px;background:repeating-linear-gradient(90deg,var(--paper3) 0 1px,transparent 1px 25%);border-bottom:2px solid var(--ink)}
+.bar{position:absolute;top:5px;height:16px;background:var(--tealdk);border:2px solid var(--ink);border-radius:4px;min-width:6px}
+.bar.low{background:repeating-linear-gradient(135deg,var(--paper2) 0 4px,var(--teal) 4px 8px);border-style:dashed}
+.med{position:absolute;top:0;height:26px;width:4px;margin-left:-2px;background:var(--rustdk);border:1px solid var(--paper2)}
+.rng-txt{grid-column:2;font-size:.85rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.axis{display:grid;grid-template-columns:5.2rem 1fr;gap:10px;font:.75rem var(--mono);color:var(--muted)}
+.axis div{display:flex;justify-content:space-between}
+.mk{display:grid;grid-template-columns:2.4rem 1fr;gap:6px;align-items:center;font:.8rem var(--mono)}
+.mbar{height:12px;border:2px solid var(--ink);border-radius:0 4px 4px 0;min-width:4px}
+.m-ua{background:var(--tealdk)}.m-remote-eu{background:var(--rust2)}.m-remote-us{background:var(--gold)}
+.lowc{display:inline-block;border:2px dashed var(--ink);border-radius:999px;padding:0 6px;font:.75rem/1.5 var(--mono);background:var(--paper2)}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+@media(max-height:500px){.top{padding-block:6px}h1{font-size:1.3rem}nav button{min-height:40px}}
+</style>
+</head>
+<body>
+<header class="top"><h1>Career Hunter Board</h1><p class="sync" id="sync">Connecting to the board data…</p></header>
+<nav aria-label="Board sections"><div role="tablist" id="tabs"></div></nav>
+<main class="wrap"><div class="notice" id="notice" role="status"></div><div id="view" role="tabpanel" tabindex="-1"></div></main>
+<dialog id="panel" aria-labelledby="p-title"></dialog>
+<div class="live" id="live" aria-live="polite"></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-star" viewBox="0 0 24 24"><path d="M12 2.5l2.9 6.2 6.6.7-5 4.5 1.4 6.6L12 17.2l-5.9 3.3 1.4-6.6-5-4.5 6.6-.7z"/></symbol><symbol id="i-grip" viewBox="0 0 24 24"><circle cx="8" cy="5" r="2"/><circle cx="16" cy="5" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="19" r="2"/><circle cx="16" cy="19" r="2"/></symbol></svg>
+<script>
+{
+const CHAIN=["discovered","scored","drafted","approved","applied","replied","interview","offer"];
+const COLS=[...CHAIN,"rejected","closed","filtered-out"];
+const CMP={below:["\u25BC","Below market"],within:["\u25CF","Within market"],above:["\u25B2","Above market"],basis_differs:["\u2260","Basis differs"]};
+const LEVELS=["junior","middle","senior","lead","head"];
+const MKTS=[["ua","Ukraine"],["remote-eu","Remote EU"],["remote-us","Remote US"]];
+const READY=[["cv","CV"],["pdf","PDF"],["cover_letter","Letter"],["email","Email"],["factcheck","Fact-check"]];
+const S={db:null,mcp:null,fileArgs:false,uid:null,cards:{},moves:{},sources:{},consent:{},watch:{},accounts:{},salaries:{},meta:null,market:null,sal:{market:"ua",role:null},loaded:false,late:false};
+const $=id=>document.getElementById(id);
+const svgNS="http://www.w3.org/2000/svg";
+// Every external value enters the DOM as a text node or a plain attribute, never as markup.
+const h=(tag,props,...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(props||{})){if(v==null||v===false)continue;if(k==="class")e.className=v;else if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else e.setAttribute(k,v===true?"":String(v))}for(const c of kids.flat(Infinity))if(c!=null&&c!==false)e.append(c instanceof Node?c:String(c));return e};
+const icon=(id,cls)=>{const s=document.createElementNS(svgNS,"svg");s.setAttribute("class",cls);s.setAttribute("aria-hidden","true");const u=document.createElementNS(svgNS,"use");u.setAttribute("href","#"+id);s.append(u);return s};
+const safeUrl=u=>{if(typeof u!=="string")return null;let x;try{x=new URL(u.trim())}catch{return null}
+ const host=x.hostname.toLowerCase().replace(/\.+$/,"");
+ if(x.protocol!=="https:"||x.username||x.password||!host.includes(".")||host.startsWith("[")||host.split(".").every(l=>/^(0x[\da-f]+|\d+)$/i.test(l))||/^https:\/\/[^\/?#]*@/i.test(u.trim())||host==="localhost"||/\.(localhost|local|internal)$/.test(host))return null;
+ return u.trim()};
+const link=(u,text)=>safeUrl(u)?h("a",{href:safeUrl(u),target:"_blank",rel:"noopener noreferrer"},text):h("span",{},text);
+const str=v=>v==null?"":String(v);
+const when=iso=>{const d=new Date(iso);return isNaN(d)?str(iso):d.toLocaleString([], {dateStyle:"medium",timeStyle:"short"})};
+const say=msg=>{$("live").textContent=msg;clearTimeout(say.t);say.t=setTimeout(()=>$("live").textContent="",6000)};
+const next=s=>{const i=CHAIN.indexOf(s);let t=i>=0?[...CHAIN.slice(i+1),"rejected","closed"]:s==="closed"?[]:["closed"];if(s==="discovered"||s==="scored")t.push("filtered-out");return t};
+const shown=c=>S.moves[c.id]?.to||c.state;
+const errText=e=>({invalid_argument:"This change is not allowed here.",quota_exceeded:"The board storage is full.",resource_exhausted:"Too many changes at once; wait a moment.",revoked:"Access to the board data ended for this view."}[e?.code]||"Could not save: "+str(e?.message||e));
+
+/* ---------- tabs: add a Settings tab by adding one entry here ---------- */
+const TABS=[
+ {id:"board",label:"Board",render:renderBoard},
+ {id:"salaries",label:"Salaries",render:renderSalaries},
+ {id:"sources",label:"Sources & consents",render:renderSources},
+ {id:"watchlist",label:"Watchlist",render:renderWatch},
+ {id:"accounts",label:"Accounts",render:renderAccounts},
+];
+let tab=TABS.find(t=>"#"+t.id===location.hash)?.id||"board";
+function drawTabs(){const bar=$("tabs");bar.replaceChildren(...TABS.map(t=>h("button",{role:"tab",id:"tab-"+t.id,"aria-selected":t.id===tab?"true":"false","aria-controls":"view",tabindex:t.id===tab?"0":"-1",onclick:()=>go(t.id)},t.label)));$("view").setAttribute("aria-labelledby","tab-"+tab)}
+function go(id,focus){tab=id;if(location.hash!=="#"+id)history.replaceState(null,"","#"+id);drawTabs();render();if(focus)$("tab-"+id).focus()}
+$("tabs").addEventListener("keydown",e=>{const i=TABS.findIndex(t=>t.id===tab);if(e.key==="ArrowRight"||e.key==="ArrowLeft"){e.preventDefault();go(TABS[(i+(e.key==="ArrowRight"?1:TABS.length-1))%TABS.length].id,true)}});
+addEventListener("hashchange",()=>{const t=TABS.find(t=>"#"+t.id===location.hash);if(t&&t.id!==tab)go(t.id)});
+let drag=null;
+function render(){if(drag)return;$("view").replaceChildren(TABS.find(t=>t.id===tab).render());status()}
+function status(){
+ const m=S.meta;$("sync").textContent=!S.db?"Read-only: live data unavailable":m?.at?"Last sync by Claude: "+when(m.at):S.loaded?"Not synced yet":"Connecting to the board data…";
+ const n=$("notice");n.replaceChildren();
+ if(!S.db&&S.ready)n.append("Live data is unavailable in this view (signed out, or the board data is not enabled). The page is read-only and changes are not saved.");
+ else if(S.late&&!S.loaded)n.append("The board data can't be reached yet. What you see may be out of date.");
+ const bad=(m?.results||[]).filter(r=>r&&r.ok===false);
+ if(bad.length)n.append(h("div",{},h("b",{},"Moves Claude refused at the last sync:"),h("ul",{},bad.map(r=>h("li",{},str(r.id)+": "+str(r.reason))))));
+}
+const empty=(title,text)=>h("div",{class:"sheet"},h("h2",{},title),h("p",{},text));
+
+/* ---------- board ---------- */
+function renderBoard(){
+ const cards=Object.values(S.cards);
+ if(!cards.length)return empty(S.loaded?"No cards yet":"Loading the board…",S.loaded?"Ask Claude to sync the board: it pulls your moves and pushes the tracker here.":"Waiting for the board data.");
+ const board=h("div",{class:"board",id:"board"}),chips=h("nav",{class:"chipbar","aria-label":"Jump to a status"});
+ for(const col of COLS){
+  const list=cards.filter(c=>shown(c)===col).sort((a,b)=>(b.star-a.star)||((b.score??-1)-(a.score??-1)));
+  chips.append(h("button",{class:"jump"+(list.length?"":" zero"),type:"button","aria-controls":"col-"+col,onclick:()=>jump(col)},col,h("b",{},String(list.length))));
+  board.append(h("section",{class:"col"+(list.length?"":" zero"),id:"col-"+col,"data-state":col,"aria-label":col+", "+list.length+" cards"},h("h2",{tabindex:"-1"},h("span",{},col),h("span",{},String(list.length))),list.length?list.map(noteEl):h("p",{class:"empty"},"Nothing here")));
+ }
+ return h("div",{},chips,board);
+}
+function jump(col){
+ const el=$("col-"+col),calm=matchMedia("(prefers-reduced-motion: reduce)").matches;
+ el.scrollIntoView({behavior:calm?"auto":"smooth",block:"nearest",inline:"start"});
+ el.querySelector("h2")?.focus({preventScroll:true});
+ el.classList.remove("flash");void el.offsetWidth;el.classList.add("flash");setTimeout(()=>el.classList.remove("flash"),1600);
+}
+function noteEl(c){
+ const mv=S.moves[c.id],r=c.readiness||{},pay=c.payload;
+ const sel=h("select",{"aria-label":"Move "+str(c.title)+" to",onchange:e=>{const v=e.target.value;e.target.value="";if(v)requestMove(c,v)}},h("option",{value:""},"Move to…"),next(c.state).map(s=>h("option",{value:s},s)));
+ const grip=h("span",{class:"grip","aria-hidden":"true",title:"Drag to another column"},icon("i-grip",""));
+ grip.addEventListener("pointerdown",e=>startDrag(e,c,grip));
+ return h("article",{class:"note"+(mv?" pending":""),"data-id":c.id},
+  h("h3",{},link(c.url,str(c.title)||"(untitled)"),c.star?icon("i-star","star"):null),
+  h("p",{class:"meta"},[str(c.company),str(c.source)].filter(Boolean).join(" · ")),
+  h("div",{class:"chips"},c.score!=null?h("span",{class:"chip"},"Score "+str(c.score)):null,c.band?h("span",{class:"chip b-"+str(c.band)},str(c.band)):null,typeof c.known==="number"?h("span",{class:"chip"},"Known "+Math.round(c.known*100)+"%"):null,c.applied?h("span",{class:"chip ok"},"Applied"):null,Object.hasOwn(CMP,c.salary_compare)?h("span",{class:"chip cmp cmp-"+c.salary_compare},CMP[c.salary_compare][0]+" "+CMP[c.salary_compare][1]):null),
+  c.summary?h("p",{class:"sum"},str(c.summary)):null,
+  c.salary?h("p",{class:"small"},"Salary: "+str(c.salary)):null,
+  c.local?h("p",{class:"small"},"Drafts: "+str(c.local)):null,
+  c.market?h("p",{class:"small"},"Market: "+(typeof c.market==="object"?str(c.market.summary??JSON.stringify(c.market)):str(c.market))):null,
+  h("div",{class:"chips","aria-label":"Readiness"},READY.map(([k,l])=>h("span",{class:"chip "+(r[k]?"ok":"no")},l,h("span",{class:"vh"},r[k]?" ready":" missing")))),
+  mv?h("p",{class:"tag"},mv.sent?"Sent from Gmail; Claude records it at the next sync":"Moving to "+str(mv.to)+" at the next sync"):null,
+  h("div",{class:"act"},grip,sel,(c.state==="drafted"||pay)&&!mv?h("button",{class:"btn ghostb",onclick:()=>openPanel(c)},"Review"):null));
+}
+function requestMove(c,to){if(!next(c.state).includes(to)){say("Not allowed: "+c.state+" can't move to "+to+".");return}if(to==="approved")openPanel(c);else writeMove(c,{to})}
+async function writeMove(c,data){
+ if(!S.db){say("Not saved: live data is unavailable in this view.");return false}
+ if(S.moves[c.id]?.sent&&!data.sent){say("Already sent from Gmail: Claude records it at the next sync. Move it after that.");return false}
+ try{await S.db.doc("moves/"+c.id).set({...data,from:c.state,at:new Date().toISOString()});say(str(c.title)+": moved to "+data.to+". Claude applies it at the next sync.");return true}
+ catch(e){say(e instanceof TypeError?"This card's id can't be stored.":errText(e));return false}
+}
+function startDrag(e,c,grip){
+ if(e.button>0)return;e.preventDefault();
+ const src=grip.closest(".note"),r=src.getBoundingClientRect(),ghost=src.cloneNode(true);
+ $("board").style.scrollSnapType="none";// snap would undo the edge auto-scroll; render() rebuilds the board after the drop
+ ghost.classList.add("ghost");ghost.style.width=r.width+"px";document.body.append(ghost);src.classList.add("lifting");
+ drag={c,ghost,src,dx:e.clientX-r.left,dy:e.clientY-r.top,over:null,vx:0,ok:next(c.state)};
+ for(const col of document.querySelectorAll(".col"))if(!drag.ok.includes(col.dataset.state)&&col.dataset.state!==c.state)col.classList.add("no");
+ try{grip.setPointerCapture(e.pointerId)}catch{}
+ const move=ev=>dragTo(ev.clientX,ev.clientY),end=ev=>{grip.removeEventListener("pointermove",move);grip.removeEventListener("pointerup",end);grip.removeEventListener("pointercancel",end);endDrag(ev.type==="pointerup")};
+ grip.addEventListener("pointermove",move);grip.addEventListener("pointerup",end);grip.addEventListener("pointercancel",end);
+ dragTo(e.clientX,e.clientY);requestAnimationFrame(scrollLoop);
+}
+function dragTo(x,y){
+ drag.ghost.style.transform=`translate(${x-drag.dx}px,${y-drag.dy}px) rotate(2deg)`;
+ const b=$("board").getBoundingClientRect(),edge=Math.min(56,b.width/6);
+ drag.vx=x<b.left+edge?-14:x>b.right-edge?14:0;drag.vy=y<90?-14:y>innerHeight-60?14:0;
+ const col=document.elementFromPoint(x,y)?.closest(".col");
+ if(drag.over&&drag.over!==col)drag.over.classList.remove("over");
+ drag.over=col&&drag.ok.includes(col.dataset.state)?col:null;drag.over?.classList.add("over");
+}
+function scrollLoop(){if(!drag)return;if(drag.vx)$("board").scrollLeft+=drag.vx;if(drag.vy)scrollBy(0,drag.vy);requestAnimationFrame(scrollLoop)}
+function endDrag(drop){
+ const d=drag;drag=null;d.ghost.remove();d.src.classList.remove("lifting");
+ for(const col of document.querySelectorAll(".col"))col.classList.remove("over","no");
+ render();
+ if(drop&&d.over)requestMove(d.c,d.over.dataset.state);
+}
+
+/* ---------- approve panel ---------- */
+const SENT=new Set(); // cards sent from this page in this session, even if recording the move failed
+const canon=v=>v===null||typeof v!=="object"?JSON.stringify(v):Array.isArray(v)?"["+v.map(canon).join(",")+"]":"{"+Object.keys(v).sort().map(k=>JSON.stringify(k)+":"+canon(v[k])).join(",")+"}";
+const sha256=async t=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(t)))].map(b=>b.toString(16).padStart(2,"0")).join("");
+const safeEmail=v=>typeof v==="string"&&/^[^\s@<>,;"'`]+@[^\s@<>,;"'`]+\.[^\s@<>,;"'`]+$/.test(v);
+function openPanel(c){
+ const dlg=$("panel"),p=c.payload&&typeof c.payload==="object"?c.payload:null,r=c.readiness||{};
+ const sent=S.moves[c.id]?.sent||SENT.has(c.id),email=p?.channel==="email",hash=typeof c.draft_hash==="string"?c.draft_hash:"";
+ const msg=h("p",{class:"small",role:"status"}),cv=safeUrl(p?.cv_link);
+ const toIn=email&&!p.to?h("input",{type:"text",id:"p-to",inputmode:"email",autocomplete:"off","aria-describedby":"p-to-help"}):null;
+ const file=email&&S.mcp&&S.fileArgs?h("input",{type:"file",id:"p-cv",accept:"application/pdf"}):null;
+ const ready=()=>!!p&&!!hash&&!sent&&(!email||safeEmail(p.to||toIn?.value.trim()));
+ const send=h("button",{class:"btn",disabled:!ready()},email?(S.mcp?"Send from Gmail":"Approve only"):"Approve");
+ toIn?.addEventListener("input",()=>{send.disabled=!ready()});
+ send.addEventListener("click",()=>approve(c,p,hash,email,send,msg,file,toIn));
+ const why=!hash?"No draft hash: the drafts are incomplete or not synced yet. Ask Claude to finish the drafts and sync.":!p?"No application payload synced yet. Ask Claude to sync the board after drafting.":sent?"Already sent from Gmail. Check Gmail Sent; Claude records it at the next sync.":"";
+ dlg.replaceChildren(...[
+  h("h2",{id:"p-title"},"Approve: "+str(c.title)),
+  h("p",{class:"small"},str(c.company)+" · nothing is sent or approved until you press the button below."),
+  h("dl",{},
+   h("dt",{},"Channel"),h("dd",{},str(p?.channel)||"not set"),
+   h("dt",{},"Recipient"),h("dd",{},str(p?.to)||(email?"not in the drafts":"not set")),
+   p?.subject?[h("dt",{},"Subject"),h("dd",{},str(p.subject))]:null,
+   h("dt",{},"CV version"),h("dd",{},READY.map(([k,l])=>l+(r[k]?" yes":" no")).join(", "),h("br"),"Draft hash "+(hash?hash.slice(0,12)+"…":"missing")),
+   cv?[h("dt",{},"CV link"),h("dd",{},link(cv,cv))]:null,
+   c.local?[h("dt",{},"Local drafts"),h("dd",{},str(c.local))]:null),
+  h("div",{class:"letter",tabindex:"0","aria-label":"Letter text"},str(p?.body)||"No letter text synced."),
+  toIn?h("p",{},h("label",{for:"p-to"},"Recipient email "),toIn,h("span",{class:"small",id:"p-to-help"}," The drafts name no recipient: type the address from the posting. Claude Code only sends to this address.")):null,
+  email&&!S.mcp?h("p",{class:"small"},"Gmail is not reachable from this view. Send from Claude Code instead: press Approve only, then ask Claude to send the approved application. Claude Code asks you to confirm the exact email before it goes out."):null,
+  file?h("p",{},h("label",{for:"p-cv"},"Attach the CV PDF (optional; otherwise the CV link above goes in the letter) "),file):null,
+  why?h("p",{class:"tag"},why):null,msg,
+  h("div",{class:"act"},send,h("button",{class:"btn ghostb",onclick:()=>dlg.close()},"Cancel"))].filter(Boolean));
+ dlg.showModal();
+}
+async function approve(c,p,hash,email,btn,msg,file,toIn){
+ btn.disabled=true;
+ if(!hash||!p||SENT.has(c.id)){msg.textContent="Refused: no complete drafts, or already sent.";return}
+ let ph="";
+ try{ph=await sha256(canon(p))}catch{}
+ if(!ph||ph!==c.payload_hash){msg.textContent="Refused: the letter shown does not match what Claude exported. Ask Claude to sync the board, then try again.";return}
+ const rec={to:"approved",draft_hash:hash,payload_hash:ph};
+ const to=email?p.to||toIn?.value.trim():"";
+ if(email){if(!safeEmail(to)){msg.textContent="Type a valid recipient address.";btn.disabled=false;return}rec.recipient=to}
+ if(!email||!S.mcp){msg.textContent="Saving…";if(await writeMove(c,rec)){msg.textContent="Approved. Claude records it at the next sync.";setTimeout(()=>$("panel").close(),900)}else{msg.textContent="Not saved.";btn.disabled=false}return}
+ msg.textContent="Sending…";
+ const f=file?.files?.[0],cv=safeUrl(p.cv_link);
+ const input={to:[to],subject:str(p.subject),body:str(p.body)+(cv&&!f?"\n\nCV: "+cv:"")};
+ if(f)input.attachments=[{content:{$file:{data:f,name:f.name,type:f.type||"application/pdf"}},filename:f.name,mimeType:f.type||"application/pdf"}];
+ let res;
+ try{res=await S.mcp.callTool("Gmail","send_message",input)}
+ catch(e){
+  const unsure=e?.code==="server_unavailable"||e?.code==="upstream_error";
+  if(unsure)SENT.add(c.id); // the send may have gone out: never offer a second send in this session
+  msg.textContent=({needs_reauth:"Reconnect Gmail in claude.ai Settings → Connectors, then try again.",server_not_connected:"Add the Gmail connector in claude.ai Settings → Connectors, then try again.",selection_required:"Choose which Gmail connector to use when claude.ai asks, then try again.",not_in_manifest:"Gmail is not allowed for this page. Allow it when claude.ai asks, or send from Claude Code.",approval_required:"Sending needs your approval: allow Gmail when claude.ai asks, then press the button again.",blocked_by_policy:"Your organization blocks sending from this page.",tool_error:"Gmail refused the message: "+str(e?.message)}[e?.code])||(unsure?"The send may or may not have gone out. Check Gmail Sent; this page will not send it again.":"Not sent: "+str(e?.message||e));
+  btn.disabled=unsure;return}
+ SENT.add(c.id);
+ msg.textContent="Sent. Recording it…";
+ msg.textContent=await writeMove(c,{...rec,sent:{via:"gmail",message_id:str(res?.payload?.id),to,at:new Date().toISOString()}})?"Sent and recorded. Claude moves it to applied at the next sync.":"Sent, but the board could not record it. Check Gmail Sent and tell Claude: sent "+str(c.id)+" from Gmail. This page will not send it again.";
+}
+
+/* ---------- sources & consents ---------- */
+const CHOICES=[["always","Always"],["once","Once (24 h)"],["no","No"]];
+function renderSources(){
+ const list=Object.values(S.sources);
+ if(!list.length)return empty(S.loaded?"No sources synced yet":"Loading…","Ask Claude to sync the board: it copies the site list from the plugin preset.");
+ const can=!!(S.db&&S.uid),groups={};
+ for(const s of list)(groups[str(s.group)||"other"]??=[]).push(s);
+ const out=h("div",{});
+ out.append(h("div",{class:"sheet"},h("h2",{},"How consent works"),h("p",{},"Choose per site. Always and Once let Claude read that site's public pages slowly in your browser at your own risk; Once lasts 24 hours. Claude Code applies your choices only after you run the command below once in your terminal (prefix it with ! in Claude Code)."),can?null:h("p",{class:"tag"},"Your choices can't be saved in this view; the command below still works.")));
+ Object.keys(groups).sort().forEach((g,gi)=>out.append(h("section",{class:"sheet","aria-label":g},h("h2",{},g.replace(/_/g," ")),groups[g].sort((a,b)=>str(a.name).localeCompare(str(b.name))).map((s,i)=>siteEl(s,gi+"-"+i,can)))));
+ const cmd=h("pre",{id:"cmd"},optinCommand()||"Choose Always or Once for at least one site.");
+ out.append(h("div",{class:"sheet"},h("h2",{},"Command for Claude Code"),cmd,h("button",{class:"btn",onclick:e=>copy(cmd.textContent,e.currentTarget)},"Copy command")));
+ return out;
+}
+function siteEl(s,key,can){
+ const host=str(s.id),cur=S.consent[host]||"";
+ return h("div",{class:"site"},
+  h("b",{},str(s.name)||host)," ",link(s.url,host),
+  s.risk?h("p",{class:"small"},"Risk: "+str(s.risk)):null,
+  s.rules?h("p",{class:"small"},"Rules: "+str(s.rules)):null,
+  s.active?h("p",{class:"small"},"Active in Claude Code now: "+str(s.active)):null,
+  h("div",{class:"seg",role:"radiogroup","aria-label":"Consent for "+host},CHOICES.map(([v,l])=>[h("input",{type:"radio",name:"c-"+key,id:"c-"+key+"-"+v,value:v,checked:cur===v,disabled:!can,onchange:()=>saveConsent(host,v)}),h("label",{for:"c-"+key+"-"+v},l)])));
+}
+let consentQ=Promise.resolve();
+function saveConsent(host,v){
+ S.consent={...S.consent,[host]:v};$("cmd")&&($("cmd").textContent=optinCommand()||"Choose Always or Once for at least one site.");
+ consentQ=consentQ.then(()=>S.db.doc("consents/"+S.uid).set({sites:S.consent,updated_at:new Date().toISOString()})).then(()=>say("Saved: "+host+" "+v),e=>say(errText(e)));
+}
+function optinCommand(){
+ const pr=str(S.meta?.plugin_root),root=/^[\w .:\/\\~+()-]+$/.test(pr)?pr:"<plugin root>";
+ const pick=sc=>Object.keys(S.consent).filter(k=>S.consent[k]===sc&&S.sources[k]&&/^[a-z0-9.-]+$/i.test(k)).sort();
+ const no=pick("no");
+ return [...["always","once"].map(sc=>{const hs=pick(sc);return hs.length?`python "${root}/scripts/browse_budget.py" optin ${hs.map(x=>"--site "+x).join(" ")} --scope ${sc} --yes`:""}),
+  no.length?`# No = no change for: ${no.join(" ")} (to revoke one already opted in, delete it from browse-optin.json in the data folder)`:""].filter(Boolean).join("\n");
+}
+async function copy(text,btn){try{await navigator.clipboard.writeText(text);btn.textContent="Copied"}catch{const r=document.createRange();r.selectNodeContents($("cmd"));getSelection().removeAllRanges();getSelection().addRange(r);btn.textContent="Selected: copy it"}setTimeout(()=>btn.textContent="Copy command",2500)}
+
+/* ---------- watchlist, accounts, salaries ---------- */
+function renderWatch(){
+ const inp=h("input",{type:"text",id:"wl-name","aria-label":"Company name or careers URL",placeholder:"Company name or careers URL",autocomplete:"off"});
+ const add=async e=>{e.preventDefault();const v=inp.value.trim();if(!v)return;if(!S.db){say("Not saved: live data is unavailable.");return}
+  const id=v.toLowerCase().replace(/^https?:\/\//,"").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,80)||"c"+Date.now();
+  if(S.watch[id]){say(str(S.watch[id].name||v)+" is already watched");return}
+  try{await S.db.doc("watchlist/"+id).set({name:v,added_at:new Date().toISOString(),by:"page"});inp.value="";say("Added "+v)}catch(err){say(errText(err))}};
+ const items=Object.values(S.watch).sort((a,b)=>str(a.name).localeCompare(str(b.name)));
+ return h("div",{},h("form",{class:"sheet",onsubmit:add},h("h2",{},"Companies to watch"),h("p",{class:"small"},"Claude finds each company's careers page and checks it on every run. Watchlist postings get a star."),h("div",{class:"row"},inp,h("button",{class:"btn",type:"submit",disabled:!S.db},"Add"))),
+  h("div",{class:"sheet"},items.length?h("ul",{class:"plain"},items.map(w=>h("li",{},h("span",{},h("b",{},str(w.name)||str(w.id))," ",w.careers_url?link(w.careers_url,"careers"):null,w.ats?h("span",{class:"small"}," · "+str(w.ats)):null,w.status?h("span",{class:"small"}," · "+str(w.status)):null),
+   h("button",{class:"btn ghostb","aria-label":"Remove "+str(w.name),disabled:!S.db,onclick:async()=>{try{await S.db.doc("watchlist/"+w.id).delete();say("Removed")}catch(e){say(errText(e))}}},"Remove")))):h("p",{},S.loaded?"No companies yet.":"Loading…")));
+}
+function table(heads,rows){return h("div",{class:"scroll"},h("table",{},h("thead",{},h("tr",{},heads.map(x=>h("th",{scope:"col"},x)))),h("tbody",{},rows)))}
+function renderAccounts(){
+ const a=Object.values(S.accounts);
+ if(!a.length)return empty("No accounts yet",S.loaded?"When you register on a job site with Claude's help, it shows up here. Passwords are never stored.":"Loading…");
+ return h("div",{class:"sheet"},h("h2",{},"Job-site accounts"),table(["Site","Registered","Profile filled","Date","Profile"],a.map(x=>h("tr",{},h("td",{},str(x.site||x.id)),h("td",{},x.registered?"yes":"no"),h("td",{},x.profile_filled?"yes":"no"),h("td",{class:"n"},str(x.date)),h("td",{},x.profile_url?link(x.profile_url,"open"):"")))));
+}
+const usd=v=>Number.isFinite(v)?"$"+Math.round(v).toLocaleString("en-US"):"n/a";
+const num=Number.isFinite;
+const kind=c=>num(c.p25)&&num(c.p75)?"spread":num(c.range_low)&&num(c.range_high)?"range":"dot";
+const BASIS={gross:"gross",net:"net",mixed:"mixed gross/net"};
+function renderSalaries(){
+ const cells=Object.values(S.salaries).filter(x=>x&&LEVELS.includes(x.level)&&num(x.median));
+ if(!cells.length)return empty("No market data yet",S.loaded?"Salary research has not run yet. Ask Claude to research salaries; the matrix appears here.":"Loading…");
+ const roles=[...new Set(cells.map(x=>str(x.role)))].sort();
+ if(!roles.includes(S.sal.role))S.sal.role=roles[0];
+ const mine=cells.filter(x=>x.role===S.sal.role);
+ const at=(lv,m)=>mine.find(x=>x.level===lv&&x.market===m);
+ const set=(k,v,fid)=>{S.sal[k]=v;render();$(fid)?.focus()};
+ const sel=h("select",{id:"sal-role",onchange:e=>set("role",e.target.value,"sal-role")},roles.map(r=>h("option",{value:r,selected:r===S.sal.role},r)));
+ const seg=h("div",{class:"seg",role:"radiogroup","aria-label":"Market"},MKTS.map(([m,l])=>[h("input",{type:"radio",name:"sal-m",id:"sm-"+m,value:m,checked:m===S.sal.market,onchange:()=>set("market",m,"sm-"+m)}),h("label",{for:"sm-"+m},l)]));
+ const nice=m=>{const st=[250,500,1000,2000,2500,5000,10000,20000].find(x=>x*4>=m)||50000;return st*4};
+ const hi=c=>kind(c)==="spread"?c.p75:kind(c)==="range"?c.range_high:c.median;
+ const topSel=nice(Math.max(1,...mine.filter(x=>x.market===S.sal.market).map(hi)));
+ const topAll=nice(Math.max(1,...mine.map(x=>x.median)));
+ const pctOf=top=>v=>Math.max(0,Math.min(100,v/top*100)).toFixed(2)+"%";
+ const pct=pctOf(topSel),pctA=pctOf(topAll),top=topSel;
+ const rows=LEVELS.map(lv=>{const c=at(lv,S.sal.market);
+  if(!c)return h("div",{class:"rng-row"},h("span",{class:"rng-lv"},lv),h("span",{class:"small"},"No data"));
+  const lo=c.low_confidence===true,k=kind(c),src=str(c.range_source)||"one source";
+  const what=k==="spread"?usd(c.p25)+" to "+usd(c.p75)+" (P25 to P75 of source medians), median "+usd(c.median):k==="range"?usd(c.range_low)+" to "+usd(c.range_high)+" (range from "+src+"), median "+usd(c.median):"median "+usd(c.median)+" (single value, no range)";
+  const nSrc=Array.isArray(c.sources)?c.sources.length:0;
+  const mark=k==="dot"?h("div",{class:"dot",style:"left:"+pct(c.median)}):[h("div",{class:"bar"+(lo||k==="range"?" low":""),style:"left:"+pct(k==="spread"?c.p25:c.range_low)+";width:calc("+pct(k==="spread"?c.p75:c.range_high)+" - "+pct(k==="spread"?c.p25:c.range_low)+")"}),h("div",{class:"med",style:"left:"+pct(c.median)})];
+  return h("div",{class:"rng-row"},h("span",{class:"rng-lv"},lv),
+   h("div",{class:"trk",role:"img","aria-label":lv+": "+what+" per month, "+nSrc+" source"+(nSrc===1?"":"s")+", "+str(c.n_samples)+" samples"+(lo?", low confidence":"")},mark),
+   h("span",{class:"rng-txt"},what+" · "+nSrc+" src, n "+str(c.n_samples)+" ",lo?h("span",{class:"lowc"},"low confidence"):null,c.basis&&BASIS[c.basis]?h("span",{class:"small"}," · "+BASIS[c.basis]):null));});
+ const axis=h("div",{class:"axis","aria-hidden":"true"},h("span"),h("div",{},[0,.25,.5,.75,1].map(f=>h("span",{},"$"+(top*f/1000)+"k"))));
+ const cmp=LEVELS.map(lv=>{const cs=MKTS.map(([m,l])=>[m,l,at(lv,m)]).filter(x=>x[2]);
+  return h("div",{class:"rng-row"},h("span",{class:"rng-lv"},lv),cs.length?h("div",{},cs.map(([m,l,c])=>h("div",{class:"mk"},h("span",{},m==="ua"?"UA":m==="remote-eu"?"EU":"US"),h("div",{style:"display:flex;align-items:center;gap:6px"},h("div",{class:"mbar m-"+m,style:"width:calc("+pctA(c.median)+" * .62)"}),h("span",{},usd(c.median)+(c.low_confidence?" (low confidence)":"")))))):h("span",{class:"small"},"No data"));});
+ const tbl=table(["Level","Market","P25","Median","P75","Source range","Sources","n","Basis","Links"],mine.sort((a,b)=>LEVELS.indexOf(a.level)-LEVELS.indexOf(b.level)||str(a.market).localeCompare(str(b.market))).map(c=>h("tr",{},h("td",{},c.level),h("td",{},str(c.market)),h("td",{class:"n"},num(c.p25)?usd(c.p25):"n/a"),h("td",{class:"n"},usd(c.median)),h("td",{class:"n"},num(c.p75)?usd(c.p75):"n/a"),h("td",{class:"n"},kind(c)==="range"?usd(c.range_low)+" to "+usd(c.range_high):"n/a"),h("td",{class:"n"},str(Array.isArray(c.sources)?c.sources.length:0)+(c.low_confidence?" (low confidence)":"")),h("td",{class:"n"},str(c.n_samples)),h("td",{},BASIS[c.basis]||"unknown"),h("td",{},(Array.isArray(c.sources)?c.sources:[]).map(x=>h("div",{},link(x.url,str(x.source)||"source")," ",h("span",{class:"small"},str(x.date)+" · n "+str(x.n))))))));
+ return h("div",{},
+  h("div",{class:"sheet"},h("h2",{},"Salary market: "+S.sal.role),h("p",{class:"small"},"USD per month, "+(S.market?.fx_date?"rates of "+str(S.market.fx_date):"approximate rates")+". Bar = P25 to P75 of source medians (two or more sources); hatched bar = the one source's own range; dot = a single value; red tick = median. Sources differ on gross or net pay and the cell shows it when known; a mix is not comparable."),
+   h("div",{class:"sal-ctl"},h("div",{},h("label",{class:"l",for:"sal-role"},"Role"),sel),h("div",{},h("span",{class:"l",style:"font:.8rem var(--mono);color:var(--muted)"},"Market"),seg)),
+   h("div",{class:"rng"},rows,axis)),
+  h("div",{class:"sheet"},h("h2",{},"Median by market"),h("p",{class:"small"},"Same role, each level, three markets."),h("div",{class:"rng"},cmp)),
+  h("details",{class:"sheet"},h("summary",{},"Table view and sources"),tbl));
+}
+
+/* ---------- data ---------- */
+function watchCol(path,key){
+ return S.db.collection(path).onSnapshot(q=>{const o={};for(const d of q.docs)o[d.id]={...d.data(),id:d.id};S[key]=o;if(!q.metadata.fromCache)loaded();render()},e=>{loaded();say("Board data stopped updating: "+str(e?.code));render()});
+}
+function loaded(){S.loaded=true;clearTimeout(S.timer)}
+async function start(){
+ drawTabs();render();
+ const timer=setTimeout(()=>{S.late=true;render()},10000);S.timer=timer;
+ const [db,user,mcp]=await Promise.all([claude.use("db"),claude.use("user"),claude.use("mcp")].map(p=>p.catch(()=>null)));
+ S.ready=true;S.db=db;S.mcp=mcp;
+ if(mcp)mcp.listTools().then(r=>{S.fileArgs=!!r?.fileArgs}).catch(()=>{});
+ if(!db){clearTimeout(timer);S.loaded=true;render();return}
+ S.uid=user?await user.id().catch(()=>null):null;
+ watchCol("cards","cards");watchCol("moves","moves");watchCol("sources","sources");watchCol("watchlist","watch");watchCol("accounts","accounts");watchCol("salaries","salaries");
+ db.doc("meta/market").onSnapshot(d=>{S.market=d.exists?d.data():null;if(tab==="salaries")render()},()=>{});
+ db.doc("meta/sync").onSnapshot(d=>{S.meta=d.exists?d.data():null;render()},()=>{});
+ if(S.uid)db.doc("consents/"+S.uid).onSnapshot(d=>{if(!d.metadata.hasPendingWrites){S.consent={...(d.data()?.sites||{})};if(tab==="sources")render()}},()=>{});
+}
+if(window.claude?.use)start();else{drawTabs();S.ready=true;render()}
+}
+</script>
+</body>
+</html>

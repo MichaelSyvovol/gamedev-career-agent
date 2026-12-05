@@ -1,19 +1,25 @@
 import argparse
 import json
+import math
 import random
 import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from hunter.datadir import resolve_data_dir  # noqa: E402
+from hunter.datadir import resolve_data_dir, write_atomic  # noqa: E402
 
 MIN_GAP_S = 12
 JITTER_S = 8
 DAILY_CAP = 40
 COOLDOWN_S = 24 * 3600
+SITE_LIMITS = {"linkedin.com": (8, 20), "facebook.com": (8, 20)}  # (daily cap, min gap s)
+ONCE_TTL_S = 24 * 3600
+QUEUE_FILE = "browse-queue.json"
+PRESET_FILE = Path(__file__).resolve().parent.parent / "presets" / "gamedev" / "sources.json"
 OPTIN_FILE = "browse-optin.json"
 LOG_FILE = "browse-log.jsonl"
 
@@ -23,6 +29,51 @@ def _read_json(path: Path, default):
         return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return default
+
+
+def _canon(site: str) -> str:
+    site = site.lower().removeprefix("www.")
+    return next((k for k in SITE_LIMITS if site == k or site.endswith("." + k)), site)
+
+
+def preset_sites(path: Path = PRESET_FILE) -> list[str]:
+    # Only entries with access "public-html" are opted in; login, api, paste, telegram and facebook entries are never browsed.
+    out = []
+    for cat in _read_json(path, {}).get("sources", []):
+        for e in cat.get("entries", []):
+            host = (urlparse(e.get("url", "")).hostname or "").removeprefix("www.")
+            if host and e.get("access") == "public-html" and _canon(host) not in SITE_LIMITS and host not in out:
+                out.append(host)
+    return out
+
+
+def _queue(root: Path, a) -> int:
+    path = root / QUEUE_FILE
+    q = _read_json(path, {})
+    site = _canon(a.site[0]) if a.site else None
+    if a.sub == "status":
+        print(json.dumps({s: len(v["pending"]) for s, v in q.items()}))
+        return 0
+    if not site:
+        print("--site is required", file=sys.stderr)
+        return 2
+    e = q.setdefault(site, {"pending": [], "done": []})
+    if a.sub == "add":
+        for u in a.url:
+            if u not in e["pending"] and u not in e["done"]:
+                e["pending"].append(u)
+    elif a.sub == "next":
+        print("\n".join(e["pending"][: a.n]))
+        return 0
+    else:
+        for u in a.url:
+            if u in e["pending"]:
+                e["pending"].remove(u)
+            if u not in e["done"]:
+                e["done"].append(u)
+    root.mkdir(parents=True, exist_ok=True)
+    write_atomic(path, json.dumps(q, ensure_ascii=False, indent=1))
+    return 0
 
 
 def _events(root: Path, site: str) -> list[dict]:
@@ -36,38 +87,57 @@ def _events(root: Path, site: str) -> list[dict]:
             e = json.loads(line)
         except ValueError:
             continue
-        if e.get("site") == site:
+        t = e.get("t") if isinstance(e, dict) else None
+        if isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t) and e.get("site") == site:
             out.append(e)
     return out
 
 
 def check(root: Path, site: str, now: float) -> tuple[int, str]:
-    if site not in _read_json(root / OPTIN_FILE, {}).get("sites", {}):
+    entry = _read_json(root / OPTIN_FILE, {}).get("sites", {}).get(site)
+    if entry is None:
         return 2, f"{site} is not opted in; only the owner can opt in, in a terminal: browse_budget.py optin --site {site} --yes"
+    if entry.get("scope") == "once" and now - entry.get("opted_in_at", 0) > ONCE_TTL_S:
+        return 2, f"{site}: the one-time consent expired 24 h after opt-in; ask the owner to opt in again"
+    cap, gap = SITE_LIMITS.get(site, (DAILY_CAP, MIN_GAP_S))
     ev = _events(root, site)
     blocked = [e["t"] for e in ev if e.get("status") == "blocked"]
     if blocked and now - max(blocked) < COOLDOWN_S:
         return 3, f"cooldown: the site blocked or challenged a read; stop for {int((COOLDOWN_S - (now - max(blocked))) / 3600) + 1} h"
     today = datetime.fromtimestamp(now, timezone.utc).date().isoformat()
     n = sum(1 for e in ev if datetime.fromtimestamp(e["t"], timezone.utc).date().isoformat() == today)
-    if n >= DAILY_CAP:
-        return 3, f"daily cap of {DAILY_CAP} page loads reached for {site}"
+    if n >= cap:
+        return 3, f"daily cap of {cap} page loads reached for {site}"
     last = max((e["t"] for e in ev), default=0)
-    wait = max(0.0, last + MIN_GAP_S + random.uniform(0, JITTER_S) - now)
-    return 0, f"ok: wait {wait:.0f} s before the next page load ({n}/{DAILY_CAP} today)"
+    wait = max(0.0, last + gap + random.uniform(0, JITTER_S) - now)
+    return 0, f"ok: wait {wait:.0f} s before the next page load ({n}/{cap} today)"
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Per-site budget for slow browser reads. Opt-in is owner-only (terminal).")
-    ap.add_argument("action", choices=("check", "record", "optin", "status"))
-    ap.add_argument("--site", required=True)
+    ap.add_argument("action", choices=("check", "record", "optin", "status", "queue"))
+    ap.add_argument("sub", nargs="?", choices=("add", "next", "done", "status"))
+    ap.add_argument("--site", action="append")
+    ap.add_argument("--url", action="append", default=[])
+    ap.add_argument("--n", type=int, default=5)
+    ap.add_argument("--scope", choices=("always", "once"), default="always")
+    ap.add_argument("--preset", choices=("gamedev",))
     ap.add_argument("--status", choices=("ok", "blocked"), default="ok")
     ap.add_argument("--yes", action="store_true", help="optin only: the owner accepts the risk without the typed prompt (still needs a terminal)")
     ap.add_argument("--root", "--data-dir", dest="root", type=Path)
     a = ap.parse_args(argv)
     root = a.root or resolve_data_dir()
-    site = a.site.lower()
     now = time.time()
+    if a.action == "queue":
+        if not a.sub:
+            ap.error("queue needs add, next, done or status")
+        return _queue(root, a)
+    sites = [_canon(x) for x in a.site or []]
+    if a.action == "optin" and a.preset:
+        sites += [s for s in preset_sites() if s not in sites]
+    if not sites:
+        ap.error("--site (or --preset for optin) is required")
+    site = sites[0]
     if a.action == "check":
         code, msg = check(root, site, now)
         print(msg, file=sys.stderr if code else sys.stdout)
@@ -84,12 +154,12 @@ def main(argv=None) -> int:
     if not sys.stdin.isatty():
         print("Refused: opt-in must be typed by the owner in a terminal.", file=sys.stderr)
         return 2
-    print(f"Site: {site}\nThis site's terms may forbid automated reading. Browsing it with a browser tool, even slowly, can still\n"
+    print(f"Sites: {', '.join(sites)}\nThis site's terms may forbid automated reading. Browsing it with a browser tool, even slowly, can still\n"
           f"break those terms and may get your IP blocked. Rules the plugin follows: public pages only, no login, read only, never\n"
           f"bypass a captcha, at least {MIN_GAP_S}s between page loads, at most {DAILY_CAP} loads a day, 24 h stop after any block.")
     if not a.yes:
         try:
-            answer = input("Type yes to accept this risk for this site: ").strip().lower()
+            answer = input("Type yes to accept this risk for these sites: ").strip().lower()
         except EOFError:
             print("No input: run it in a terminal, or add --yes to accept the risk without the prompt.", file=sys.stderr)
             return 1
@@ -97,10 +167,11 @@ def main(argv=None) -> int:
             print("Not opted in.")
             return 1
     data = _read_json(root / OPTIN_FILE, {})
-    data.setdefault("sites", {})[site] = {"opted_in_on": datetime.now(timezone.utc).date().isoformat(), "owner_accepted_terms_risk": True}
+    for s in sites:
+        data.setdefault("sites", {})[s] = {"opted_in_on": datetime.now(timezone.utc).date().isoformat(), "opted_in_at": now, "scope": a.scope, "owner_accepted_terms_risk": True}
     root.mkdir(parents=True, exist_ok=True)
-    (root / OPTIN_FILE).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    print("Opted in.")
+    write_atomic(root / OPTIN_FILE, json.dumps(data, ensure_ascii=False, indent=1))
+    print("Opted in (" + a.scope + "): " + ", ".join(sites))
     return 0
 
 
