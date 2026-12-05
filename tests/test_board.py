@@ -530,10 +530,14 @@ def test_push_writes_today_doc(tmp_path):
 def test_cli_export_tabs(tmp_path):
     _today(tmp_path, "2026-12-05")
     out = tmp_path / "tabs.json"
-    r = subprocess.run([sys.executable, str(SCRIPTS / "board.py"), "--root", str(tmp_path), "export-tabs",
-                        "--out", str(out)], capture_output=True, text=True)
+    db = tmp_path / "db-settings.json"
+    db.write_text("null", encoding="utf-8")
+    cmd = [sys.executable, str(SCRIPTS / "board.py"), "--root", str(tmp_path), "export-tabs", "--out", str(out)]
+    assert subprocess.run(cmd, capture_output=True, text=True).returncode != 0  # the db record is required
+    r = subprocess.run(cmd + ["--db-settings", str(db)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-    assert list(json.loads(out.read_text(encoding="utf-8"))["today"]) == ["2026-12-05"]
+    got = json.loads(out.read_text(encoding="utf-8"))
+    assert list(got["today"]) == ["2026-12-05"] and got["settings"]["auto_drafts"] == "priority"
 
 
 def test_pull_applies_settings_file(tmp_path):
@@ -541,20 +545,22 @@ def test_pull_applies_settings_file(tmp_path):
     run = tmp_path / "runs" / "r1"
     run.mkdir(parents=True)
     page = {"routines": {"morning": {"enabled": True, "time": "08:30"}}, "summary": {"language": "en"},
-            "telegram_chat_id": "666", "by": "page", "at": "2026-12-05T10:00:00Z", "send_to": "x@y.z"}
+            "telegram_chat_id": "666", "by": "page", "at": "2026-12-05T10:00:00Z"}
     [res] = board.apply_moves(tmp_path, [{"settings": page}], run_dir=run)
     assert res["id"] == "settings/current" and res["ok"], res
     assert res["changed"] == ["routines", "summary"] and res["scheduler_change"] is True
     stored = settings.load(tmp_path)
     assert stored["routines"]["morning"]["time"] == "08:30" and stored["summary"]["language"] == "en"
     assert stored["telegram_chat_id"] is None and stored["scheduler_pending"] is True
-    assert "send_to" not in json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))
     assert json.loads((run / "board-settings.json").read_text(encoding="utf-8")) == {
         "routines": {"morning": {"enabled": True, "time": "08:30"}}, "summary": {"language": "en"}}
-    assert "send_to" in res["reason"] and "telegram_chat_id" in res["reason"]
+    assert res["reason"] == "ignored: telegram_chat_id"
     before = (tmp_path / "settings.json").read_bytes()
     for bad in ({"auto_drafts": "all"}, {"routines": {"gmail": {"every_hours": 5}}},
-                {"routines": {"nightly": {"time": "25:00", "cmd": "x"}}}, "not an object"):
+                {"routines": {"nightly": {"time": "25:00", "cmd": "x"}}}):
+        [r] = board.apply_moves(tmp_path, [{"settings": {**bad, "by": "page"}}], run_dir=run)
+        assert not r["ok"] and r["reason"], bad
+    for bad in ("not an object", ["by", "page"]):
         [r] = board.apply_moves(tmp_path, [{"settings": bad}], run_dir=run)
         assert not r["ok"] and r["reason"], bad
     assert (tmp_path / "settings.json").read_bytes() == before
@@ -564,12 +570,63 @@ def test_cli_pull_writes_board_settings_next_to_input(tmp_path):
     run = tmp_path / "runs" / "r1"
     run.mkdir(parents=True)
     src = run / "board-moves.json"
-    src.write_text(json.dumps([{"settings": {"auto_drafts": "off"}}]), encoding="utf-8")
+    src.write_text(json.dumps([{"settings": {"auto_drafts": "off", "by": "page"}}]), encoding="utf-8")
     r = subprocess.run([sys.executable, str(SCRIPTS / "board.py"), "--root", str(tmp_path), "pull", "--in", str(src)],
                        capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
     assert json.loads(r.stdout.splitlines()[0])["changed"] == ["auto_drafts"]
     assert json.loads((run / "board-settings.json").read_text(encoding="utf-8")) == {"auto_drafts": "off"}
+
+
+def test_pull_refuses_unknown_settings_keys(tmp_path):
+    from hunter import settings
+    for extra in ({"send_to": "x@y.z"}, {"version": 1}, {"scheduler_pending": False}):
+        [r] = board.apply_moves(tmp_path, [{"settings": {"auto_drafts": "off", "by": "page", **extra}}])
+        assert not r["ok"] and next(iter(extra)) in r["reason"], extra
+    assert not (tmp_path / "settings.json").exists() and settings.load(tmp_path)["auto_drafts"] == "priority"
+
+
+@pytest.mark.parametrize("by", [None, "agent", "Page", 1])
+def test_pull_refuses_settings_not_from_page(tmp_path, by):
+    rec = {"auto_drafts": "off", **({} if by is None else {"by": by})}
+    [r] = board.apply_moves(tmp_path, [{"settings": rec}])
+    assert not r["ok"] and "by" in r["reason"]
+    assert not (tmp_path / "settings.json").exists()
+
+
+def test_export_settings_only_when_push_may_overwrite(tmp_path):
+    from hunter import settings
+    settings.apply(tmp_path, {"auto_drafts": "off"})
+    cur = settings.load(tmp_path)
+    mine = {k: cur[k] for k in board.SETTINGS_KEYS}
+    may = lambda rec: board.export_tabs(tmp_path, db_settings=rec)["settings"] is not None  # noqa: E731
+    assert may(None)  # no record yet
+    assert may({**mine, "by": "agent"})  # the agent's own copy
+    assert may({**mine, "by": "page", "at": "t"})  # a page record the pull applied
+    assert not may({**mine, "auto_drafts": "priority", "by": "page"})  # saved after the pull
+    assert not may({**mine, "routines": {"gmail": {"every_hours": 5}}, "by": "page"})  # refused: owner sees it
+    assert not may({**mine, "send_to": "x", "by": "page"})  # refused unknown key
+    out = board.export_tabs(tmp_path, db_settings={**mine, "by": "page"})["settings"]
+    assert "telegram_chat_id" not in out and out["auto_drafts"] == "off"
+
+
+def test_export_skips_malformed_followup_records(tmp_path):
+    n = _followup_event(tmp_path)
+    good = json.loads((tmp_path / "followup-log.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    with open(tmp_path / "followup-log.jsonl", "a", encoding="utf-8") as f:
+        for bad in ({**good, "event_id": True}, {**good, "event_id": "7"}, {**good, "event_id": 8, "evidence": "x"},
+                    {**good, "event_id": 0}):
+            f.write(json.dumps(bad) + chr(10))
+    assert list(board.export_tabs(tmp_path)["followups"]) == [str(n)]
+
+
+def test_export_today_broken_doc_replaced_by_next_older(tmp_path):
+    days = [f"2026-11-{d:02d}" for d in range(1, 17)]
+    for d in days:
+        _today(tmp_path, d)
+    (tmp_path / "today" / "2026-11-10.json").write_text("{broken", encoding="utf-8")
+    (tmp_path / "today" / "2026-11-12.json").write_text("[1, 2]", encoding="utf-8")
+    assert sorted(board.export_tabs(tmp_path)["today"]) == [d for d in days if d not in ("2026-11-10", "2026-11-12")][-14:]
 
 
 def test_page_never_builds_markup_from_strings():
@@ -580,3 +637,9 @@ def test_page_never_builds_markup_from_strings():
         assert sink not in script, sink
     assert all(t in page for t in ('{id:"today"', '{id:"settings"'))
     assert "telegram_chat_id" not in script  # the page never sets the chat id
+
+
+def test_export_keeps_page_settings_when_settings_file_is_invalid(tmp_path):
+    (tmp_path / "settings.json").write_text("{bad", encoding="utf-8")
+    assert board.export_tabs(tmp_path, db_settings={"auto_drafts": "off", "by": "page"})["settings"] is None
+    assert "error" in board.export_tabs(tmp_path, db_settings=None)["settings"]

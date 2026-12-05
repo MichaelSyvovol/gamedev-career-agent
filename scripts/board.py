@@ -13,8 +13,12 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Board data, owner moves and the static HTML fallback.")
     ap.add_argument("--root", "--data-dir", dest="root", type=Path, default=None)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name, flag in (("export", "--out"), ("pull", "--in"), ("html", "--out"), ("export-tabs", "--out")):
+    for name, flag in (("export", "--out"), ("pull", "--in"), ("html", "--out")):
         sub.add_parser(name).add_argument(flag, dest="path", type=Path, required=True)
+    tabs = sub.add_parser("export-tabs", help="Today and Settings tab data for the sync push")
+    tabs.add_argument("--out", dest="path", type=Path, required=True)
+    tabs.add_argument("--db-settings", type=Path, required=True,
+                      help="the db's settings/current record as JSON (null when absent)")
     sub.add_parser("submit-intent", help="run right before the final Submit click of a board-approved job").add_argument(
         "--id", required=True)
     a = ap.parse_args(argv)
@@ -39,7 +43,12 @@ def main(argv=None) -> int:
             print(json.dumps(r, ensure_ascii=False))
         return 0 if all(r["ok"] for r in results) else 1
     if a.cmd == "export-tabs":
-        a.path.write_text(json.dumps(board.export_tabs(root), ensure_ascii=False, indent=2), encoding="utf-8")
+        try:
+            rec = json.loads(a.db_settings.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            print(f"refused: {e}", file=sys.stderr)
+            return 1
+        a.path.write_text(json.dumps(board.export_tabs(root, rec), ensure_ascii=False, indent=2), encoding="utf-8")
         print(f"wrote {a.path}")
         return 0
     cards = board.build_cards(root)

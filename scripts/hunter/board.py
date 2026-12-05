@@ -206,6 +206,7 @@ def _approve(root: Path, id: str, want: str | None, recipient=None) -> None:
 
 
 SETTINGS_KEYS = ("routines", "auto_drafts", "summary")  # all the page may set; never telegram_chat_id
+_PAGE_META = ("by", "at")
 
 
 def _undo(root: Path, n) -> dict:
@@ -220,8 +221,13 @@ def _settings(root: Path, page, run_dir: Path | None) -> dict:
     res = {"id": "settings/current", "ok": False, "reason": ""}
     if not isinstance(page, dict):
         return {**res, "reason": "settings must be an object"}
+    if page.get("by") != "page":
+        return {**res, "reason": 'settings record is not by "page"'}
+    unknown = sorted(str(k) for k in page if k not in (*SETTINGS_KEYS, *_PAGE_META, "telegram_chat_id"))
+    if unknown:
+        return {**res, "reason": "refused keys: " + ", ".join(unknown)}
     kept = {k: page[k] for k in SETTINGS_KEYS if k in page}
-    ignored = sorted(str(k) for k in page if k not in SETTINGS_KEYS and k not in ("at", "by"))
+    ignored = ["telegram_chat_id"] if "telegram_chat_id" in page else []
     try:
         if run_dir is not None:  # the same input `settings.py apply --in` takes, kept with the run
             write_atomic(Path(run_dir) / "board-settings.json", json.dumps(kept, ensure_ascii=False, indent=2))
@@ -260,8 +266,21 @@ _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _EVIDENCE = ("source", "from", "date", "subject", "quote")  # shown on the page; message ids stay local
 
 
-def export_tabs(root: Path, now: datetime | None = None) -> dict:
-    """Data for the Today and Settings tabs: {today: {date: doc}, followups: {event id: record}, settings}."""
+def _may_overwrite(rec, cur: dict | None) -> bool:
+    """Push may replace the db's settings/current unless it is a page record settings.json does not reflect yet
+    (refused, or saved after the pull): that one stays for the owner and the next pull."""
+    if not isinstance(rec, dict) or rec.get("by") != "page":
+        return True
+    if cur is None:
+        return False
+    rest = {k: v for k, v in rec.items() if k not in (*_PAGE_META, "telegram_chat_id")}
+    return set(rest) <= set(SETTINGS_KEYS) and settings._merge(cur, rest) == cur
+
+
+def export_tabs(root: Path, db_settings=None, now: datetime | None = None) -> dict:
+    """Data for the Today and Settings tabs: {today: {date: doc}, followups: {event id: record}, settings}.
+    `db_settings` is the db's current settings/current record (None when absent); `settings` is None when push
+    must leave that record alone."""
     root, now = Path(root), now or datetime.now(timezone.utc)
     today: dict = {}
     for path in sorted((root / "today").glob("*.json"), reverse=True):
@@ -276,6 +295,8 @@ def export_tabs(root: Path, now: datetime | None = None) -> dict:
                 today[path.stem] = doc
     fu = {}
     for r in followup.read_log(root)[0]:
+        if not (type(r.get("event_id")) is int and r["event_id"] > 0 and isinstance(r.get("evidence"), dict)):
+            continue
         try:
             ts = datetime.fromisoformat(str(r.get("ts")))
             recent = (now - (ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc))).days < TODAY_KEEP
@@ -284,10 +305,12 @@ def export_tabs(root: Path, now: datetime | None = None) -> dict:
         if recent:
             fu[str(r["event_id"])] = {**r, "evidence": {k: r["evidence"].get(k) for k in _EVIDENCE}}
     try:
-        cur = {k: v for k, v in settings.load(root).items() if k != "telegram_chat_id"}
+        cur = settings.load(root)
+        cur_out = {k: v for k, v in cur.items() if k != "telegram_chat_id"}
     except ValueError as e:
-        cur = {"error": str(e)}
-    return {"today": today, "followups": fu, "settings": cur}
+        cur, cur_out = None, {"error": str(e)}
+    out = cur_out if _may_overwrite(db_settings, cur) else None
+    return {"today": today, "followups": fu, "settings": out}
 
 
 INTENT_TTL = 600  # seconds a final-submit intent stays fresh

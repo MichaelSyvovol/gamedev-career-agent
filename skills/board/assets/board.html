@@ -125,6 +125,8 @@ dt{font:.82rem/1.7 var(--mono);color:var(--muted)}dd{margin:0;overflow-wrap:anyw
 ul.items{list-style:none;margin:0;padding:0}
 ul.items>li{padding:8px 0;border-top:1px solid var(--paper3);overflow-wrap:anywhere}
 ul.items>li:first-child{border-top:0}
+.note .quote{display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden;padding-bottom:0;max-height:calc(6em + 6px)}
+.fu{border-top:2px dashed var(--wood2);margin-top:8px;padding-top:6px}.fu .tag{margin:0}
 .quote{margin:6px 0;padding:6px 10px;border-left:4px solid var(--teal);background:var(--paper2);white-space:pre-wrap;overflow-wrap:anywhere;font-size:.9rem}
 .set-row{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;padding:10px 0;border-top:2px dashed var(--wood2)}
 .set-row:first-of-type{border-top:0}
@@ -224,6 +226,7 @@ function noteEl(c){
   c.summary?h("p",{class:"sum"},str(c.summary)):null,
   c.salary?h("p",{class:"small"},"Salary: "+str(c.salary)):null,
   c.local?h("p",{class:"small"},"Drafts: "+str(c.local)):null,
+  cardFollow(c),
   c.market?h("p",{class:"small"},"Market: "+(typeof c.market==="object"?str(c.market.summary??JSON.stringify(c.market)):str(c.market))):null,
   h("div",{class:"chips","aria-label":"Readiness"},READY.map(([k,l])=>h("span",{class:"chip "+(r[k]?"ok":"no")},l,h("span",{class:"vh"},r[k]?" ready":" missing")))),
   mv?h("p",{class:"tag"},mv.sent?"Sent from Gmail; Claude records it at the next sync":"Moving to "+str(mv.to)+" at the next sync"):null,
@@ -427,14 +430,19 @@ function entryEl(e){
  return h("li",{},e.star?icon("i-star","star"):null," ",h("b",{},str(e.title)||str(e.id)),str(e.company)?" · "+str(e.company):"",
   e.score!=null&&e.score!==""?h("span",{class:"chip",style:"margin-left:6px"},str(e.score)+(e.band?" "+str(e.band):"")):null);
 }
-function followEl(e,suggestion){
+function followBody(e,suggestion){
  const n=e.event_id,ok=Number.isInteger(n)&&n>0,rec=ok?S.followups[String(n)]:null,asked=ok&&S.undo[String(n)];
  const undo=async()=>{if(!S.db){say("Not saved: live data is unavailable.");return}
   try{await S.db.doc("undo/"+n).set({event_id:n,at:new Date().toISOString()});say("Undo saved: Claude moves "+str(e.title)+" back at the next sync.")}catch(err){say(errText(err))}};
  const cancel=async()=>{try{await S.db.doc("undo/"+n).delete();say("Undo cancelled.")}catch(err){say(errText(err))}};
  const act=suggestion?h("p",{class:"small"},"Offer? If so, move the card to offer on the Board tab."):rec?.undone?h("p",{class:"tag"},"Undone."):asked?h("div",{class:"act"},h("span",{class:"tag"},"Undo waits for the next sync."),h("button",{class:"btn ghostb",disabled:!S.db,onclick:cancel},"Cancel undo")):ok?h("div",{class:"act"},h("button",{class:"btn ghostb",disabled:!S.db,"aria-label":"Undo: move "+str(e.title)+" back",onclick:undo},"Undo")):null;
- return h("li",{},h("b",{},str(e.title)||str(e.id)),str(e.company)?" · "+str(e.company):""," → ",h("b",{},str(e.to)),
-  e.quote?h("blockquote",{class:"quote"},str(e.quote)):null,act);
+ return [e.quote?h("blockquote",{class:"quote"},str(e.quote)):null,act];
+}
+const followEl=(e,suggestion)=>h("li",{},h("b",{},str(e.title)||str(e.id)),str(e.company)?" · "+str(e.company):""," → ",h("b",{},str(e.to)),followBody(e,suggestion));
+// the card's latest follow-up move that is not undone, as a Today entry
+function cardFollow(c){
+ const r=Object.values(S.followups).filter(r=>r&&r.job_id===c.id&&r.kind==="move"&&!r.undone&&Number.isInteger(r.event_id)).sort((a,b)=>b.event_id-a.event_id)[0];
+ return r?h("div",{class:"fu"},h("p",{class:"tag"},"Follow-up moved it to "+str(r.to)),followBody({event_id:r.event_id,to:r.to,quote:r.evidence?.quote,title:c.title},false)):null;
 }
 function renderToday(){
  const dates=Object.keys(S.today).filter(d=>DAY.test(d)).sort().reverse();
@@ -469,16 +477,17 @@ function renderSettings(){
  const v=S.settings;
  if(!v)return empty(S.loaded?"Settings not synced yet":"Loading…",S.loaded?"Ask Claude to sync the board: it puts your current settings here.":"Waiting for the board data.");
  if(typeof v.error==="string")return empty("Settings file needs attention","Claude could not read settings.json: "+str(v.error));
+ const refused=v.by==="page"&&!(new Date(v.at)>new Date(S.meta?.at))&&(S.meta?.results||[]).find(r=>r&&r.id==="settings/current"&&r.ok===false); // a save after the last sync has not been tried yet
  const f=S.form||formFrom(v),can=!!S.db,ON=[["on","On"],["off","Off"]];
  const edit=fn=>{const n=structuredClone(f),a=document.activeElement?.id;fn(n);S.form=n;render();if(a)$(a)?.focus()};
  const msg=h("p",{class:"small",role:"status"});
  const rows=ROUT.map(([k,l,field])=>{const r=f.routines[k],id="set-"+k+"-"+field;
   const ctl=field==="time"?h("input",{type:"time",id,value:HHMM.test(str(r.time))?r.time:"",disabled:!can,onchange:e=>edit(n=>{n.routines[k].time=e.target.value})})
-   :h("select",{id,disabled:!can,onchange:e=>edit(n=>{n.routines[k].every_hours=Number(e.target.value)})},EVERY.map(x=>h("option",{value:x,selected:r.every_hours===x},"every "+x+" h")));
+   :h("select",{id,disabled:!can,onchange:e=>edit(n=>{n.routines[k].every_hours=Number(e.target.value)})},EVERY.includes(r.every_hours)?null:h("option",{value:"",selected:true},"Choose an interval"),EVERY.map(x=>h("option",{value:x,selected:r.every_hours===x},"every "+x+" h")));
   return h("div",{class:"set-row"},h("span",{class:"l"},l),seg("set-"+k,l+" on or off",ON,r.enabled?"on":"off",x=>edit(n=>{n.routines[k].enabled=x==="on"}),can),h("label",{for:id,class:"vh"},l+(field==="time"?" time":" interval")),ctl)});
  const save=async e=>{e.preventDefault();
-  const bad=ROUT.filter(([k,,fd])=>fd==="time"&&!HHMM.test(str(f.routines[k].time))).map(([,l])=>l);
-  if(bad.length){msg.textContent="Set a time (HH:MM) for: "+bad.join(", ")+".";return}
+  const bad=ROUT.filter(([k,,fd])=>fd==="time"?!HHMM.test(str(f.routines[k].time)):!EVERY.includes(f.routines[k].every_hours)).map(([,l])=>l);
+  if(bad.length){msg.textContent="Set a time (HH:MM) or an interval for: "+bad.join(", ")+".";return}
   if(!S.db){msg.textContent="Not saved: live data is unavailable.";return}
   msg.textContent="Saving…";
   try{await S.db.doc("settings/current").set({...f,by:"page",at:new Date().toISOString()});S.form=null;say("Settings saved. Claude applies them at the next sync.")}catch(err){msg.textContent=errText(err)}};
@@ -490,7 +499,7 @@ function renderSettings(){
    h("div",{class:"set-row"},h("span",{class:"l"},"Telegram summary"),seg("set-tg","Telegram summary",ON,f.summary.telegram?"on":"off",x=>edit(n=>{n.summary.telegram=x==="on"}),can)),
    h("div",{class:"set-row"},h("span",{class:"l"},"Summary language"),seg("set-lang","Summary language",[["uk","Українська"],["en","English"]],f.summary.language,x=>edit(n=>{n.summary.language=x}),can)),
    h("p",{class:"small"},"Drafts are never sent. The Telegram chat is set only in Claude Code setup.")),
-  h("div",{class:"sheet"},v.by==="page"?h("p",{class:"tag"},"Saved here; Claude applies it at the next sync."):h("p",{class:"small"},"Shown: settings.json at the last sync."),
+  h("div",{class:"sheet"},v.by!=="page"?h("p",{class:"small"},"Shown: settings.json at the last sync."):refused?h("p",{class:"tag",role:"alert"},"Claude refused these settings at the last sync: "+str(refused.reason)+" Fix them and save again."):h("p",{class:"tag"},"Saved here; Claude applies it at the next sync."),
    h("div",{class:"act"},h("button",{class:"btn",type:"submit",disabled:!can||!S.form},"Save settings"),S.form?h("button",{class:"btn ghostb",type:"button",onclick:()=>{S.form=null;render()}},"Discard changes"):null),msg));
 }
 
