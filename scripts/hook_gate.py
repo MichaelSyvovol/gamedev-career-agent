@@ -95,7 +95,8 @@ PATH_KEYS = ("file_path", "notebook_path", "path")
 GATE_LOG = "gate-log.jsonl"
 OPTIN_FILE = "browse-optin.json"
 EXEC_TOKENS = ("approve.py", "career_hunter_test", "hunter.approval", "hunter/approval.py",  # denied in any command
-               "import approval", "applied_hook", "confirm_applied", "_to_applied", "owner_move")
+               "import approval", "applied_hook", "confirm_applied", "_to_applied", "owner_move",
+               "tracker.revert")
 WRITE_TOKENS = ("approvals", "hook_gate", "hooks.json", "gate-log", OPTIN_FILE, "plugins/cache", "claude_plugin_root")
 GLOB_NAMES = ("approvals", OPTIN_FILE, GATE_LOG, "hook_gate.py", "hooks.json", "hooks", ".claude", ".claude-personal",
               "settings.json")

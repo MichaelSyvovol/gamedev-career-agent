@@ -139,14 +139,37 @@ def upsert(root: Path, o: Opportunity, state: str, score: float | None = None,
             "published": o.published or (old or {}).get("published") or "",
             "key": key or (old or {}).get("key") or dedupe_key(o),
         }
-        lines = ["\t".join(COLUMNS)] + [
-            "\t".join("" if r[c] is None else _clean(r[c]) for c in COLUMNS) for r in rows.values()]
-        tmp = root / "tracker.tsv.tmp"
-        tmp.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
-        _retry(lambda: os.replace(tmp, root / "tracker.tsv"))
-        with open(root / "history.jsonl", "a", encoding="utf-8", newline="\n") as f:
-            f.write(json.dumps({"ts": ts, "id": o.id, "from": prev, "to": state, "note": note},
-                               ensure_ascii=False) + "\n")
+        _save(root, rows, ts, o.id, prev, state, note)
+
+
+def _save(root: Path, rows: dict, ts: str, id: str, prev: str | None, state: str, note: str) -> None:
+    """Write tracker.tsv and append the history line; the caller holds the lock."""
+    lines = ["\t".join(COLUMNS)] + [
+        "\t".join("" if r[c] is None else _clean(r[c]) for c in COLUMNS) for r in rows.values()]
+    tmp = root / "tracker.tsv.tmp"
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    _retry(lambda: os.replace(tmp, root / "tracker.tsv"))
+    with open(root / "history.jsonl", "a", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps({"ts": ts, "id": id, "from": prev, "to": state, "note": note}, ensure_ascii=False) + "\n")
+
+
+def revert(root: Path, id: str, expected: str, to: str, note: str) -> None:
+    """Undo one recorded move: only while the card is `expected` and its latest history entry is that move
+    (`to` -> `expected` with this `note`). Bypasses TRANSITIONS, which forbids backward moves."""
+    root = Path(root)
+    with _locked(root):
+        rows = {r["id"]: r for r in load(root)}
+        row = rows.get(id)
+        if row is None:
+            raise ValueError(f"no tracker row with id {id}")
+        if row["state"] != expected:
+            raise ValueError(f"{id} is {row['state']} now, not {expected}")
+        last = (history(root, id) or [{}])[-1]
+        if (last.get("note"), last.get("from"), last.get("to")) != (note, to, expected):
+            raise ValueError(f"the latest change of {id} is not {note} ({to} -> {expected})")
+        ts = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        rows[id] = {**row, "state": to, "updated": ts}
+        _save(root, rows, ts, id, expected, to, f"undo {note}")
 
 
 def _move(root: Path, id: str, state: str, note: str) -> None:

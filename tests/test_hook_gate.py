@@ -1229,7 +1229,9 @@ def test_headless_own_script_paths_confined(data, cache, args):
     ("watchlist", "add boards.example.test"), ("browse_budget", "queue done --site itch.io --url https://itch.io/jobs/1"),
     ("watchlist", "fetch --out {d}/runs/r1/p.json --status-out {d}/jobs/j1/s.json"), ("settings", "show"),
     ("board", "pull --in {d}/runs/r1/board-moves.json"), ("tracker", "list"),
-    ("watchlist", "add https://boards.example.test/acme")])
+    ("watchlist", "add https://boards.example.test/acme"), ("followup", "query"), ("followup", "mark-scanned"),
+    ("followup", "apply --in {d}/runs/r1/followup-events.json --run {d}/runs/r1"), ("followup", "undo --event 3"),
+    ("followup", "list --json")])
 def test_headless_routine_forms_pass(data, cache, name, args):
     root, _, extra = cache
     cmd = _cmd(root, name, args.format(d=str(data).replace("\\", "/")))
@@ -1572,6 +1574,7 @@ def test_final_submit_reason_needs_an_approved_card(data):
     "python -c \"from hunter import tracker; tracker.confirm_applied('d', 'a1', {})\"",
     "python -c \"import sys; sys.path.insert(0, 'scripts'); from hunter.tracker import _to_applied\"",
     "python -c \"from hunter import tracker; tracker.owner_move('d', 'a1', 'applied')\"",
+    "python -c \"from hunter import tracker; tracker.revert('d', 'a1', 'replied', 'applied', 'followup:1')\"",
     "python -c \"import runpy; runpy.run_path('scripts/applied_hook.py')\"",
     "python -c \"import runpy; runpy.run_module('applied_hook', run_name='__main__')\""])
 def test_tracker_applied_paths_denied_in_shell(data, cache, command):
