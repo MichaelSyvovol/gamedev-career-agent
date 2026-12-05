@@ -15,6 +15,7 @@ from . import followup, settings, tracker
 from .datadir import write_atomic
 
 LIMIT = 4096
+MAX_ERRORS = 10
 NL = chr(10)
 NOTHING = {"en": "nothing new", "uk": "нічого нового"}
 LABELS = {
@@ -122,23 +123,31 @@ def text(doc: dict, lang: str) -> str:
     head = [f"Career Hunter {doc.get('date', '')}"] + ([lab["pending"]] if doc.get("scheduler_pending") else [])
     body = [(lab[k], [(f"- {i}" if k == "errors" else _line(i))[:300] for i in items], k == "errors")
             for k, items in sections if items]
-    dropped = 0
+    dropped = err_dropped = 0
+    dropped_in: dict = {}
+    for title, lines, is_err in body:
+        if is_err and len(lines) > MAX_ERRORS:
+            err_dropped = len(lines) - MAX_ERRORS
+            dropped_in[title] = err_dropped
+            del lines[MAX_ERRORS:]
 
     def render() -> str:
         out = list(head)
         for title, lines, _ in body:
             if lines:
                 out += [f"{title}: {len(lines) + dropped_in.get(title, 0)}"] + lines
-        return NL.join(out + ([f"+{dropped} {lab['more']}"] if dropped else []))
+        return NL.join(out + ([f"+{dropped} {lab['more']}"] if dropped else [])
+                       + ([f"+{err_dropped} {lab['more']} {lab['errors'].lower()}"] if err_dropped else []))
 
-    dropped_in: dict = {}
     while _u16(render()) > LIMIT:
-        for title, lines, keep in reversed(body):  # whole item lines from the end; errors and pending stay
-            if lines and not keep:
-                lines.pop()
-                dropped_in[title] = dropped_in.get(title, 0) + 1
-                dropped += 1
-                break
-        else:
+        # list items first, from the end; then error lines; the pending line always stays
+        pick = next((b for b in reversed(body) if b[1] and not b[2]), None) or next((b for b in body if b[1]), None)
+        if pick is None:
             break
+        pick[1].pop()
+        dropped_in[pick[0]] = dropped_in.get(pick[0], 0) + 1
+        if pick[2]:
+            err_dropped += 1
+        else:
+            dropped += 1
     return render()

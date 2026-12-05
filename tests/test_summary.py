@@ -159,15 +159,18 @@ def test_cap_property():
     for n_new in (0, 1, 30, 200):
         for k in (0, 1, 5, 40):
             for tl in (1, 60, 150):
-                mk = lambda n: [{"id": str(i), "title": "Т😀" * tl, "company": "C" * 50, "score": 80, "band": "p",
-                                 "to": "replied", "quote": "q" * 200} for i in range(n)]
-                d = doc(new=mk(n_new), drafted=mk(k), applied=mk(k), followups=mk(k), suggestions=mk(k),
-                        scheduler_pending=True, errors=["failed: boom"])
-                t = summary.text(d, "en")
-                assert _units(t) <= 4096 and "Scheduler" in t and "boom" in t
-                full = sum(len(x) for x in (d["new"], d["drafted"], d["applied"], d["followups"], d["suggestions"]))
-                shown = sum(1 for l in t.splitlines() if l.startswith("- ")) - 1
-                assert ("more" in t) == (shown < full)
+                for ne in (0, 1, 10, 11, 14, 60):
+                    mk = lambda n: [{"id": str(i), "title": "Т😀" * tl, "company": "C" * 50, "score": 80, "band": "p",
+                                     "to": "replied", "quote": "q" * 200} for i in range(n)]
+                    errs = [f"failed: {'Е😀' * 100}" for _ in range(ne)]
+                    d = doc(new=mk(n_new), drafted=mk(k), applied=mk(k), followups=mk(k), suggestions=mk(k),
+                            scheduler_pending=True, errors=errs)
+                    t = summary.text(d, "en")
+                    assert _units(t) <= 4096 and "Scheduler" in t
+                    full = ne + sum(len(x) for x in (d["new"], d["drafted"], d["applied"], d["followups"], d["suggestions"]))
+                    shown = sum(1 for l in t.splitlines() if l.startswith("- "))
+                    assert ("more" in t) == (shown < full)
+                    assert ne <= 10 or "more errors" in t
 
 
 def _cli(data, *a):
