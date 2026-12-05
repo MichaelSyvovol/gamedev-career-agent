@@ -120,6 +120,11 @@ OWN_SCRIPTS = ("pipeline", "tracker", "queries", "plaintext", "setup_profile", "
 # Owner-only subcommands: the owner runs them in a separate terminal, so no tool call may run them.
 OWNER_ONLY_CLI = re.compile(r"\bbrowse_budget(?:\.py)?\b[^\n;&|]*\soptin(?![\w.-])"
                             r"|\bsettings(?:\.py)?\b[^\n;&|]*\sset-chat(?![\w.-])")
+# A git command that only reads history, with nothing in it that could start an interpreter: its paths and patterns
+# may name the scripts without running them.
+READ_ONLY_GIT = re.compile(r"\s*git\s+(?:log|show|diff|grep|blame|status|shortlog)\b")
+RUNS_CODE = re.compile(r"(?<![\w./-])(?:python[\w.]*|pythonw|py|uv|pipx|node|sh|bash|zsh|cmd|pwsh|powershell)(?:\.exe)?"
+                       r"(?=[\s\"']|$)|\$\(|`|!|<\(")
 UNSAFE_ARG_CHARS = re.compile(r"[;&|`$()<>%^\r\n]")
 # Claude Code reads these under ~/.claude*/ (CLAUDE.md, agents, skills, commands, channel access, hooks, settings).
 HOME_CLAUDE_NAMES = ("claude.md", "agents", "skills", "commands", "channels", "hooks", "rules", "output-styles", "plugins")
@@ -531,13 +536,23 @@ def _shell_paths_protected(text: str, cwd: str, env) -> bool:
     return False
 
 
+def _owner_only_cli(command: str) -> bool:
+    """The command can run browse_budget optin or settings set-chat. Commit messages without a command substitution
+    and read-only git commands are text, not a run; line continuations and quote or backtick splits are undone."""
+    text = re.sub(r"[`/^]?\r?\n", " ", _strip_data(_shell_text(command)))
+    for t in (text, _flatten(text), _flatten(text.replace("^", ""))):  # cmd's ^ escape
+        for seg in re.split(r"[;&|]", t):
+            if OWNER_ONLY_CLI.search(seg) and not (READ_ONLY_GIT.match(seg) and not RUNS_CODE.search(seg)):
+                return True
+    return False
+
+
 def _touches_protected(tool: str, tool_input: dict, cwd: str, env, datadir) -> bool:
     if tool in SHELL_TOOLS:
         command = tool_input.get("command")
         if not isinstance(command, str):
             return True
-        text = _shell_text(command)
-        if OWNER_ONLY_CLI.search(text) or OWNER_ONLY_CLI.search(_flatten(text)):
+        if _owner_only_cli(command):
             return True
         own = _own_script(command, env, cwd)
         if own is not None:

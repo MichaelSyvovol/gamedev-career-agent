@@ -1781,3 +1781,39 @@ def test_browser_script_urls_with_whatwg_stripped_chars(data, cache, tool, url):
     *_, extra = cache
     assert _gate(data, {"tool_name": tool, "tool_input": {"url": url}}, extra) == "ask", repr(url)
     assert _gate(data, {"tool_name": tool, "tool_input": {"url": url}}, {**extra, **HEADLESS}) == "deny", repr(url)
+
+
+BT = chr(96)  # PowerShell backtick
+OWNER_ONLY_BYPASSES = [
+    'python "{s}/browse_budget.py" opt' + "''" + 'in --site a.com --yes', 'python "{s}/browse_budget.py" opt"in" --site a.com',
+    'python "{s}/browse_budget.py" opt' + BT + 'in --site a.com', 'PYTHON "{S}/BROWSE_BUDGET.PY" OPTIN --SITE A.COM',
+    'cd C:/x; python "{s}/browse_budget.py" optin --site a.com', 'python "{s}/browse_budget.py" ' + BT + '\n optin --yes',
+    'python "{s}/browse_budget.py" \\n optin --yes', 'python "{s}/browse_budget.py" 2>&1 optin --yes',
+    'python "{s}/browse_budget.py" optin --yes 2>&1', 'python "{s}/settings.py" set-chat --id 1 --yes',
+    'py -3 "{s}/settings.py" --root C:/x set-' + BT + 'chat --id 1', 'python "{s}/settings.py" set-ch""at --id 1',
+    'git -c alias.x="!python {s}/settings.py set-chat --id 1 --yes" x',
+    'git commit -m "$(python {s}/browse_budget.py optin --site a.com --yes)"',
+    'git log --exec "python {s}/browse_budget.py optin" -- x', 'git log -- x; python "{s}/browse_budget.py" optin',
+    'cmd /c python "{s}/browse_budget.py" opt^in --site a.com --yes', 'git log --grep "$(python {s}/settings.py set-chat)"',
+]
+
+
+@pytest.mark.parametrize("command", OWNER_ONLY_BYPASSES)
+def test_owner_only_cli_bypass_spellings_denied(data, installed, command):
+    root, extra = installed
+    s = str(root / "scripts").replace("\\", "/")
+    cmd = command.format(s=s, S=s.upper())
+    for tool in ("Bash", "PowerShell"):
+        for mode in ({}, HEADLESS):
+            assert _gate(data, {"tool_name": tool, "tool_input": {"command": cmd}}, {**extra, **mode}) == "deny", (tool, cmd)
+
+
+@pytest.mark.parametrize("command", [
+    'git commit -m "browse_budget: tidy optin wording"', "git commit -m 'settings: document set-chat'",
+    "git log -- scripts/browse_budget.py --grep optin", "git log --oneline -- scripts/settings.py --grep set-chat",
+    "git show HEAD -- scripts/browse_budget.py scripts/settings.py --stat optin", "git diff HEAD~1 -- scripts/browse_budget.py optin",
+    "grep -n optin scripts/browse_budget.py"])
+def test_owner_only_cli_ignores_text_that_does_not_run_the_script(data, installed, command):
+    _, extra = installed
+    for tool in ("Bash", "PowerShell"):
+        assert _gate(data, {"tool_name": tool, "tool_input": {"command": command}}, extra) == "allow", (tool, command)
