@@ -1384,7 +1384,7 @@ def test_non_plain_args_interactive_are_plain_shell(data, cache):
 
 
 @pytest.mark.parametrize("target,interactive", [
-    ("{d}/settings.json", "allow"), ("{d}/profile.json", "allow"), ("{d}/CLAUDE.local.md", "deny"),
+    ("{d}/settings.json", "deny"), ("{d}/profile.json", "allow"), ("{d}/CLAUDE.local.md", "deny"),
     ("{d}/notes/CLAUDE.md", "deny"), ("{h}/CLAUDE.md", "deny"), ("{h}/CLAUDE.local.md", "deny"),
     ("{d}/runs/r1/history.json", "allow")])
 def test_queries_history_file_targets(data, cache, target, interactive):
@@ -1816,3 +1816,24 @@ def test_owner_only_cli_bypass_spellings_denied(data, installed, command):
     for tool in ("Bash", "PowerShell"):
         for mode in ({}, HEADLESS):
             assert _gate(data, {"tool_name": tool, "tool_input": {"command": cmd}}, {**extra, **mode}) == "deny", (tool, cmd)
+
+
+def test_data_settings_json_is_owner_only(data, cache):
+    root, _, extra = cache
+    target = data / "settings.json"
+    d = str(target).replace("\\", "/")
+    for exists in (False, True):
+        if exists:
+            target.write_text("{}", encoding="utf-8")
+        for mode in ({}, HEADLESS):
+            env = {**extra, **mode}
+            for tool, key in (("Write", "file_path"), ("Edit", "file_path"), ("MultiEdit", "file_path"),
+                              ("NotebookEdit", "notebook_path")):
+                for p in (str(target), d, d.upper() if os.name == "nt" else d, d + ".", str(data / "runs" / ".." / "settings.json")):
+                    assert _gate(data, {"tool_name": tool, "tool_input": {key: p}}, env) == "deny", (mode, tool, p)
+            for cmd in (f"echo {{}} > '{d}'", f"Set-Content -Path '{d}' -Value x", f"cp x.json '{d}'", f"rm '{d}'"):
+                for tool in ("Bash", "PowerShell"):
+                    assert _sh(data, env, cmd, tool=tool) == "deny", (mode, tool, cmd)
+    assert _sh(data, extra, f"cat '{d}'") == "allow"
+    assert _sh(data, extra, _cmd(root, "settings", "show")) == "allow"
+    assert _sh(data, {**extra, **HEADLESS}, _cmd(root, "settings", f"apply --in {str(data).replace(chr(92), '/')}/runs/r1/s.json")) == "allow"

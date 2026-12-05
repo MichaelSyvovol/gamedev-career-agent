@@ -123,8 +123,9 @@ OWNER_ONLY_CLI = re.compile(r"\bbrowse_budget(?:\.py)?\b[^\n;&|]*\soptin(?![\w.-
 UNSAFE_ARG_CHARS = re.compile(r"[;&|`$()<>%^\r\n]")
 # Claude Code reads these under ~/.claude*/ (CLAUDE.md, agents, skills, commands, channel access, hooks, settings).
 HOME_CLAUDE_NAMES = ("claude.md", "agents", "skills", "commands", "channels", "hooks", "rules", "output-styles", "plugins")
-# Files in the data folder that would configure a session started there, and the routine runner's own folder.
-DATA_PROTECTED = (".claude", ".mcp.json", "claude.md", "routines")
+# Files in the data folder that would configure a session started there, the routine runner's own folder, and the
+# validated settings (changed only through settings.py and board.py pull).
+DATA_PROTECTED = (".claude", ".mcp.json", "claude.md", "routines", "settings.json")
 DATA_FLAGS = ("--root", "--data-dir")  # headless: the data folder is fixed by the runner
 URL_ARG = re.compile(r"[a-z][a-z0-9+.-]*://", re.IGNORECASE)
 WEB_URL_ARG = re.compile(r"https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:[/?#][A-Za-z0-9._~:/?#=&+@,%-]*)?")
