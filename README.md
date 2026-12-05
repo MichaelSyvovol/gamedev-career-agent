@@ -138,7 +138,7 @@ python -m pip install -r requirements-dev.txt
 python -m pytest tests -q
 ```
 
-CI (`.github/workflows/ci.yml`) targets Windows, macOS and Linux with Python 3.10 and 3.13. It has not run: there is no remote yet.
+CI (`.github/workflows/ci.yml`) targets Windows, macOS and Linux with Python 3.10 and 3.13. It runs on every push to `main` on GitHub; the last runs on 2026-12-04 passed.
 
 ## More
 
