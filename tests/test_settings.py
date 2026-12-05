@@ -83,7 +83,8 @@ def access(tmp_path, ids=("111",)):
 
 
 def run_cli(monkeypatch, tmp_path, *args, tty=True):
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: tty)
+    from hunter import datadir
+    monkeypatch.setattr(datadir, "real_console", lambda: tty)
     return cli.main(["--root", str(tmp_path / "data"), "set-chat", *args])
 
 
@@ -171,3 +172,9 @@ def test_set_chat_env_access_override(tmp_path, monkeypatch):
     monkeypatch.setenv("CAREER_HUNTER_TELEGRAM_ACCESS", str(access(tmp_path, ids=("333",))))
     assert run_cli(monkeypatch, tmp_path, "--id", "333", "--yes") == 0
     assert S.load(tmp_path / "data")["telegram_chat_id"] == "333"
+
+
+def test_set_chat_refuses_null_device_stdin(tmp_path):
+    r = subprocess.run([sys.executable, str(SCRIPT), "--root", str(tmp_path), "set-chat", "--id", "111", "--yes"],
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    assert r.returncode == 1 and "Refused" in r.stderr and not (tmp_path / "settings.json").exists()

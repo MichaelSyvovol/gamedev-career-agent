@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Mapping
 
@@ -15,6 +16,22 @@ def resolve_data_dir(env: Mapping[str, str] | None = None) -> Path:
     env = os.environ if env is None else env
     override = env.get("CAREER_HUNTER_DATA")
     return Path(override) if override else Path.home() / ".career-hunter"
+
+
+def real_console() -> bool:
+    """stdin is an interactive console. Windows isatty() is also True for the NUL device, so ask the console itself."""
+    try:
+        if not sys.stdin.isatty():
+            return False
+        if os.name != "nt":
+            return True
+        import ctypes
+        import msvcrt
+        from ctypes import wintypes
+        mode = wintypes.DWORD()
+        return bool(ctypes.windll.kernel32.GetConsoleMode(msvcrt.get_osfhandle(sys.stdin.fileno()), ctypes.byref(mode)))
+    except (AttributeError, OSError, ValueError):
+        return False
 
 
 def ensure_layout(root: Path) -> None:

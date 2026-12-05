@@ -788,7 +788,22 @@ def test_browse_optin_is_owner_only(data, installed):
         assert _gate(data, {"tool_name": "Bash", "tool_input": {"command": command}}, extra) == "deny", command
     assert _gate(data, {"tool_name": "Bash", "tool_input": {"command": "cat browse-optin.json"}}, extra) == "allow"
     optin = _cmd(root, "browse_budget", "optin --site linkedin --yes")
-    assert _gate(data, {"tool_name": "Bash", "tool_input": {"command": optin}}, extra) == "allow"
+    assert _gate(data, {"tool_name": "Bash", "tool_input": {"command": optin}}, extra) == "deny"
+
+
+@pytest.mark.parametrize("name,args", [
+    ("browse_budget", "optin --site itch.io --yes"), ("browse_budget", "--data-dir C:/x optin --site itch.io"),
+    ("browse_budget", "optin --preset gamedev"), ("settings", "set-chat --id 111 --yes"),
+    ("settings", "--root C:/x set-chat --id 111")])
+def test_owner_only_cli_denied_in_both_modes(data, installed, name, args):
+    root, extra = installed
+    for tool in ("Bash", "PowerShell"):
+        for mode in ({}, HEADLESS):
+            for cmd in (_cmd(root, name, args), f"cd C:/x && {_cmd(root, name, args)}"):
+                assert _gate(data, {"tool_name": tool, "tool_input": {"command": cmd}}, {**extra, **mode}) == "deny", cmd
+    for ok in ("status --site itch.io", "check --site optin.example"):
+        assert _gate(data, {"tool_name": "Bash", "tool_input": {"command": _cmd(root, "browse_budget", ok)}}, extra) == "allow"
+    assert _gate(data, {"tool_name": "Bash", "tool_input": {"command": _cmd(root, "settings", "show")}}, extra) == "allow"
 
 
 def test_own_script_args_and_prefixes(installed):

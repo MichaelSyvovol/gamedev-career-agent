@@ -93,7 +93,8 @@ def _load():
 
 
 def _optin_in_process(monkeypatch, root, *args):
-    monkeypatch.setattr(sys, "stdin", type("T", (), {"isatty": lambda self: True})())
+    from hunter import datadir
+    monkeypatch.setattr(datadir, "real_console", lambda: True)
     return _load().main([*args, "--data-dir", str(root)])
 
 
@@ -241,3 +242,10 @@ def test_optin_refuses_shared_suffix_and_single_label(tmp_path, monkeypatch):
     for s in ("com.ua", "ua"):
         assert _optin_in_process(monkeypatch, tmp_path, "optin", "--site", s, "--yes") == 1
     assert not (tmp_path / "browse-optin.json").exists()
+
+
+def test_optin_refuses_null_device_stdin(tmp_path):
+    # Windows: isatty() is True for NUL, so the agent could run optin --yes from a tool with stdin=DEVNULL
+    r = subprocess.run([sys.executable, str(SCRIPT), "optin", "--site", "a.com", "--yes", "--data-dir", str(tmp_path)],
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    assert r.returncode == 2 and not (tmp_path / "browse-optin.json").exists()

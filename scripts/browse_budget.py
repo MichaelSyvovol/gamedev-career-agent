@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from hunter import datadir  # noqa: E402
 from hunter.datadir import resolve_data_dir, write_atomic  # noqa: E402
 
 MIN_GAP_S = 12
@@ -174,7 +175,7 @@ def main(argv=None) -> int:
     if bad:
         print(f"Refused: {', '.join(bad)} is a shared suffix or a single label; opt in a specific site instead.", file=sys.stderr)
         return 1
-    if not sys.stdin.isatty():
+    if not datadir.real_console():
         print("Refused: opt-in must be typed by the owner in a terminal.", file=sys.stderr)
         return 2
     print(f"Sites: {', '.join(sites)}\nThis site's terms may forbid automated reading. Browsing it with a browser tool, even slowly, can still\n"

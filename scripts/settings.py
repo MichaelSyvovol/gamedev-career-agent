@@ -6,6 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from hunter import datadir  # noqa: E402
 from hunter import settings as S  # noqa: E402
 from hunter.datadir import resolve_data_dir  # noqa: E402
 
@@ -33,7 +34,7 @@ def main(argv=None) -> int:
             S.clear_pending(root)
             print("cleared")
         else:
-            if not sys.stdin.isatty():
+            if not datadir.real_console():
                 print("Refused: set-chat must be run by the owner in a terminal.", file=sys.stderr)
                 return 1
             access = a.access_file or (Path(os.environ["CAREER_HUNTER_TELEGRAM_ACCESS"]) if os.environ.get("CAREER_HUNTER_TELEGRAM_ACCESS") else S.default_access_file())

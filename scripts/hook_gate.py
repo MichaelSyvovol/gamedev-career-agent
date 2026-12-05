@@ -114,6 +114,9 @@ SHELL_MUTATION = re.compile(
     r"sed\s+-i|set-content|add-content|out-file|remove-item|new-item|move-item|copy-item|rename-item|open\(|write|"
     r"git\s+(checkout|apply|restore)", re.IGNORECASE)
 OWN_SCRIPTS = ("pipeline", "tracker", "queries", "plaintext", "setup_profile", "doctor", "factcheck", "render", "voice", "research", "telegram_import", "pdf", "browse_budget", "store", "board", "accounts", "telegram_jobs_import", "linkedin_import", "gmail_alerts", "watchlist", "market", "backfill", "cv_template", "settings", "routines", "followup", "summary")
+# Owner-only subcommands: the owner types them with "!", which is not a tool call, so no tool call may run them.
+OWNER_ONLY_CLI = re.compile(r"\bbrowse_budget(?:\.py)?\b[^\n;&|]*\soptin(?![\w.-])"
+                            r"|\bsettings(?:\.py)?\b[^\n;&|]*\sset-chat(?![\w.-])")
 UNSAFE_ARG_CHARS = re.compile(r"[;&|`$()<>%^\r\n]")
 # Claude Code reads these under ~/.claude*/ (CLAUDE.md, agents, skills, commands, channel access, hooks, settings).
 HOME_CLAUDE_NAMES = ("claude.md", "agents", "skills", "commands", "channels", "hooks", "rules", "output-styles", "plugins")
@@ -519,6 +522,9 @@ def _touches_protected(tool: str, tool_input: dict, cwd: str, env, datadir) -> b
     if tool in SHELL_TOOLS:
         command = tool_input.get("command")
         if not isinstance(command, str):
+            return True
+        text = _shell_text(command)
+        if OWNER_ONLY_CLI.search(text) or OWNER_ONLY_CLI.search(_flatten(text)):
             return True
         own = _own_script(command, env, cwd)
         if own is not None:
