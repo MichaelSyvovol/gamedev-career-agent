@@ -47,7 +47,9 @@ def main(argv=None) -> int:
             return 1
         print(f"event {a.event} undone")
     elif a.cmd == "list":
-        log = followup.load_log(root)
+        log, skipped = followup.read_log(root)
+        if skipped:
+            print(f"warning: skipped {skipped} unreadable line(s) in {followup.LOG}", file=sys.stderr)
         lines = [f"#{r['event_id']} {r['job_id']} {r['from']} -> {r['to']} {r['kind']}"
                  + (" (undone)" if r["undone"] else "") for r in log]
         print(json.dumps(log, ensure_ascii=False, indent=2) if a.json else "\n".join(lines))

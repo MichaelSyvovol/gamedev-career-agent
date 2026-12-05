@@ -2,7 +2,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -184,9 +184,10 @@ def test_query_since_last_scan(data):
     out = cli(data, "query")
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip().startswith("after:2026/12/02 ")  # one day of overlap; used message ids stop repeats
+    today = datetime.now(timezone.utc).date().isoformat()
     assert cli(data, "mark-scanned").returncode == 0
     last = json.loads((data / "followup-state.json").read_text(encoding="utf-8"))["last_scan"]
-    assert last[:10] >= "2026-12-05"
+    assert last[:10] >= today
 
 
 def test_forged_from_in_agent_json_refused(data, run):
@@ -275,3 +276,154 @@ def test_cli_apply_and_undo(data, run):
     assert cli(data, "undo", "--event", 1).returncode == 0 and state(data) == "applied"
     again = cli(data, "undo", "--event", 1)
     assert again.returncode == 1 and again.stderr.strip()
+
+
+def test_owner_sent_application_is_not_evidence(data, run):
+    job(data, applied=GMAIL)
+    msg(run, message_id="sent1", **{"from": "Me <me@gmail.com>"})
+    [res] = followup.apply(data, [ev(message_id="sent1")], run)
+    assert not res["ok"] and "owner" in res["reason"]
+    assert state(data) == "applied"
+
+
+@pytest.mark.parametrize("label", ["SENT", "DRAFT"])
+def test_sent_or_draft_label_is_not_evidence(data, run, label):
+    job(data, applied=GMAIL)
+    msg(run, labels=["INBOX", label])
+    [res] = followup.apply(data, [ev()], run)
+    assert not res["ok"] and "owner" in res["reason"]
+
+
+def test_sender_of_a_saved_sent_message_is_the_owner(data, run):
+    job(data, applied=GMAIL)
+    msg(run, "mine.json", message_id="x9", thread_id="t7", labels=["SENT"], **{"from": "Me <ME@gmail.com>"})
+    msg(run, **{"from": "me@gmail.com"})
+    [res] = followup.apply(data, [ev()], run)
+    assert not res["ok"] and "owner" in res["reason"]
+    msg(run, "m2.json", message_id="m2", **{"from": "hr@acme.com"})
+    assert followup.apply(data, [ev(file="m2.json", message_id="m2")], run)[0]["ok"]
+
+
+def test_labels_must_be_a_list_of_strings(data, run):
+    job(data, applied=GMAIL)
+    msg(run, labels="SENT")
+    assert not followup.apply(data, [ev()], run)[0]["ok"]
+
+
+@pytest.mark.parametrize("when,ok", [
+    ("Thu, 01 Oct 2026 10:00:00 +0000", False), ("2026-10-01T10:00:00+00:00", False), ("not a date", False),
+    ("", False), ("Fri, 04 Dec 2026 10:00:00 +0200", True), ("2026-12-02", True)])
+def test_company_domain_mail_must_be_after_application(data, run, when, ok):
+    job(data, applied={"via": "owner"}, employer="https://acme.com")
+    msg(run, thread_id="x", date=when)
+    assert followup.apply(data, [ev("rejected")], run)[0]["ok"] is ok
+    assert state(data) == ("rejected" if ok else "applied")
+
+
+def test_company_domain_without_application_time_refused(data, run):
+    job(data, employer="https://acme.com")
+    msg(run, thread_id="x")
+    [res] = followup.apply(data, [ev()], run)
+    assert not res["ok"] and "date" in res["reason"]
+
+
+def test_recorded_thread_mail_needs_no_date_check(data, run):
+    job(data, applied={**GMAIL, "recipient_domain": "gmail.com"})
+    msg(run, date="garbage", **{"from": "x@gmail.com"})
+    assert followup.apply(data, [ev()], run)[0]["ok"]
+
+
+def test_sent_copy_needs_hook_recorded_message_id(data, run):
+    job(data, "b2", applied={"via": "gmail", "recipient_domain": "gmail.com"})
+    msg(run, "sent.json", message_id="sent1", thread_id="ANY", labels=["SENT"], **{"from": "me@gmail.com"})
+    msg(run, thread_id="ANY", **{"from": "stranger@gmail.com"})
+    [res] = followup.apply(data, [ev(job_id="b2")], run)
+    assert not res["ok"]
+    assert state(data, "b2") == "applied"
+
+
+def test_platform_hosts_never_company_domains(data):
+    for i, url in enumerate(["https://www.linkedin.com/company/acme", "https://acme.itch.io", "https://github.com/acme",
+                             "https://acme.notion.site/jobs", "https://docs.google.com/forms/x", "https://jobs.dou.ua/x",
+                             "https://acme.artstation.com"]):
+        job(data, f"p{i}", applied={"via": "owner"}, employer=url)
+        assert followup.company_domains(data, f"p{i}") == set(), url
+    job(data, "r1", applied={"via": "gmail", "recipient_domain": "mail.linkedin.com"})
+    assert followup.company_domains(data, "r1") == set()
+    assert {"aol.com", "yandex.ua", "hey.com", "gmx.de", "bigmir.net"} <= followup.FREE_MAIL
+
+
+def test_corrupt_log_lines_skipped_and_reported(data, run):
+    job(data, applied=GMAIL)
+    msg(run)
+    msg(run, "m2.json", message_id="m2")
+    followup.apply(data, [ev()], run)
+    with open(data / "followup-log.jsonl", "a", encoding="utf-8") as f:
+        f.write('{"event_id": 9, "torn')  # a torn last line without a newline
+    [res] = followup.apply(data, [ev("interview", file="m2.json", message_id="m2")], run)
+    assert res["ok"] and res["event_id"] == 2
+    records, skipped = followup.read_log(data)
+    assert [r["event_id"] for r in records] == [1, 2] and skipped == 1
+    out = cli(data, "list")
+    assert out.returncode == 0 and "#2" in out.stdout and "1" in out.stderr and "skipped" in out.stderr
+    assert followup.undo(data, 2) is None
+
+
+def test_log_write_failure_fails_that_event_only(data, run, monkeypatch):
+    job(data, applied=GMAIL)
+    job(data, "b2", applied=GMAIL)
+    msg(run)
+    msg(run, "m2.json", message_id="m2")
+    real = followup._append
+    calls = []
+
+    def flaky(root, record):
+        calls.append(record["job_id"])
+        if len(calls) == 1:
+            raise OSError("disk full")
+        real(root, record)
+    monkeypatch.setattr(followup, "_append", flaky)
+    first, second = followup.apply(data, [ev(), ev(job_id="b2", file="m2.json", message_id="m2")], run)
+    assert not first["ok"] and "disk full" in first["reason"]
+    assert state(data) == "applied"  # the move was rolled back
+    assert second["ok"] and state(data, "b2") == "replied"
+
+
+def test_apply_and_undo_hold_the_followup_lock(data, run, monkeypatch):
+    job(data, applied=GMAIL)
+    msg(run)
+    seen = []
+    real = followup.tracker._locked
+
+    def spy(root, name="tracker.lock"):
+        seen.append(name)
+        return real(root, name)
+    monkeypatch.setattr(followup.tracker, "_locked", spy)
+    followup.apply(data, [ev()], run)
+    followup.undo(data, 1)
+    assert seen.count("followup.lock") == 2
+
+
+def test_junction_out_of_run_folder_refused(data, tmp_path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    rec = {"message_id": "m1", "thread_id": "t1", "from": "hr@acme.com", "date": "2026-12-04", "subject": "s",
+           "snippet": "s", "source": "gmail"}
+    (outside / "m1.json").write_text(json.dumps(rec), encoding="utf-8")
+    run = data / "runs" / "r9"
+    run.mkdir(parents=True)
+    if os.name == "nt":
+        made = subprocess.run(["cmd", "/c", "mklink", "/J", str(run / "followup"), str(outside)], capture_output=True)
+        ok = made.returncode == 0
+    else:
+        try:
+            os.symlink(outside, run / "followup")
+            ok = True
+        except OSError:
+            ok = False
+    if not ok:
+        pytest.skip("cannot make a junction or link here")
+    job(data, applied=GMAIL)
+    [res] = followup.apply(data, [ev()], run)
+    assert not res["ok"] and "runs" in res["reason"]
+    assert state(data) == "applied"

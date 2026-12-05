@@ -61,9 +61,9 @@ def _reap(lock: Path) -> None:
 
 
 @contextmanager
-def _locked(root: Path):
+def _locked(root: Path, name: str = "tracker.lock"):
     root.mkdir(parents=True, exist_ok=True)
-    lock = root / "tracker.lock"
+    lock = root / name
     deadline = time.monotonic() + LOCK_TIMEOUT
     while True:
         try:

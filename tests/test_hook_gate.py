@@ -1222,6 +1222,14 @@ def test_headless_own_script_paths_confined(data, cache, args):
     assert _sh(data, {**extra, **HEADLESS}, cmd) == "deny", cmd
 
 
+@pytest.mark.parametrize("args", [
+    "apply --in C:/x.json --run {d}/runs/r", "apply --in {d}/runs/r/e.json --run {d}/runs/../elsewhere"])
+def test_headless_followup_paths_confined(data, cache, args):
+    root, _, extra = cache
+    cmd = _cmd(root, "followup", args.format(d=str(data).replace("\\", "/")))
+    assert _sh(data, {**extra, **HEADLESS}, cmd) == "deny", cmd
+
+
 @pytest.mark.parametrize("name,args", [
     ("market", "export --out {d}/runs/r1/salaries.json"), ("market", "import --file {d}/runs/r1/x.json"),
     ("pipeline", "--postings {d}/runs/r1/postings.json --profile {d}/runs/r1/profile.json --source-status {d}/runs/r1/s.json"),
