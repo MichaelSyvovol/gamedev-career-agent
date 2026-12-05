@@ -119,19 +119,26 @@ def text(doc: dict, lang: str) -> str:
     sections = [(k, doc.get(k) or []) for k in ("errors", "new", "drafted", "followups", "suggestions", "applied")]
     if not any(v for _, v in sections) and not doc.get("scheduler_pending"):
         return NOTHING[lang]
-    out = [f"Career Hunter {doc.get('date', '')}"]
-    if doc.get("scheduler_pending"):
-        out.append(lab["pending"])
-    more = f"+{len(sections) * 1000} {lab['more']}"  # worst-case marker width
-    for k, items in sections:
-        if not items:
-            continue
-        out.append(f"{lab[k]}: {len(items)}")
-        for n, i in enumerate(items):
-            line = (f"- {i}" if k == "errors" else _line(i))[:300]
-            last = n == len(items) - 1
-            if _u16(NL.join(out + [line] + ([] if last else [more]))) > LIMIT:
-                out.append(f"+{len(items) - n} {lab['more']}")
+    head = [f"Career Hunter {doc.get('date', '')}"] + ([lab["pending"]] if doc.get("scheduler_pending") else [])
+    body = [(lab[k], [(f"- {i}" if k == "errors" else _line(i))[:300] for i in items], k == "errors")
+            for k, items in sections if items]
+    dropped = 0
+
+    def render() -> str:
+        out = list(head)
+        for title, lines, _ in body:
+            if lines:
+                out += [f"{title}: {len(lines) + dropped_in.get(title, 0)}"] + lines
+        return NL.join(out + ([f"+{dropped} {lab['more']}"] if dropped else []))
+
+    dropped_in: dict = {}
+    while _u16(render()) > LIMIT:
+        for title, lines, keep in reversed(body):  # whole item lines from the end; errors and pending stay
+            if lines and not keep:
+                lines.pop()
+                dropped_in[title] = dropped_in.get(title, 0) + 1
+                dropped += 1
                 break
-            out.append(line)
-    return NL.join(out)
+        else:
+            break
+    return render()

@@ -1,5 +1,6 @@
 import argparse
 import json
+import time
 import sys
 from datetime import date, datetime
 from pathlib import Path
@@ -25,6 +26,8 @@ def main(argv=None) -> int:
             doc = summary.build(root, date.fromisoformat(a.date))
         else:
             doc = json.loads(f.read_text(encoding="utf-8"))
+            if not isinstance(doc, dict) or time.time() - f.stat().st_mtime > 7200:
+                raise ValueError(f"stale or invalid {f.name}: run summary.py build first")
         if a.cmd == "build":
             print(f)
         else:

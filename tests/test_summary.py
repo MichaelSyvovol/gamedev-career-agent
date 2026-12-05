@@ -149,3 +149,44 @@ def test_cli_text(data):
     p = subprocess.run([sys.executable, str(SCRIPT), "text"], capture_output=True, text=True, encoding="utf-8",
                        env={**os.environ, "CAREER_HUNTER_DATA": str(data)})
     assert p.returncode == 0 and p.stdout.strip() == "нічого нового"
+
+
+def _units(t):
+    return len(t.encode("utf-16-le")) // 2
+
+
+def test_cap_property():
+    for n_new in (0, 1, 30, 200):
+        for k in (0, 1, 5, 40):
+            for tl in (1, 60, 150):
+                mk = lambda n: [{"id": str(i), "title": "Т😀" * tl, "company": "C" * 50, "score": 80, "band": "p",
+                                 "to": "replied", "quote": "q" * 200} for i in range(n)]
+                d = doc(new=mk(n_new), drafted=mk(k), applied=mk(k), followups=mk(k), suggestions=mk(k),
+                        scheduler_pending=True, errors=["failed: boom"])
+                t = summary.text(d, "en")
+                assert _units(t) <= 4096 and "Scheduler" in t and "boom" in t
+                full = sum(len(x) for x in (d["new"], d["drafted"], d["applied"], d["followups"], d["suggestions"]))
+                shown = sum(1 for l in t.splitlines() if l.startswith("- ")) - 1
+                assert ("more" in t) == (shown < full)
+
+
+def _cli(data, *a):
+    return subprocess.run([sys.executable, str(SCRIPT), *a], capture_output=True, text=True, encoding="utf-8",
+                          env={**os.environ, "CAREER_HUNTER_DATA": str(data)})
+
+
+def test_text_refuses_stale_file(data):
+    (data / "today").mkdir()
+    f = data / "today" / "2026-12-05.json"
+    f.write_text(json.dumps(doc(errors=["x"])), encoding="utf-8")
+    old = f.stat().st_mtime - 3 * 3600
+    os.utime(f, (old, old))
+    p = _cli(data, "text", "--date", "2026-12-05")
+    assert p.returncode != 0 and "stale" in p.stderr
+
+
+def test_text_refuses_non_dict(data):
+    (data / "today").mkdir()
+    (data / "today" / "2026-12-05.json").write_text("[1]", encoding="utf-8")
+    p = _cli(data, "text", "--date", "2026-12-05")
+    assert p.returncode != 0 and "stale" in p.stderr and "Traceback" not in p.stderr
