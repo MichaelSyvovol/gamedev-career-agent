@@ -1,7 +1,8 @@
 import json
+import os
 import subprocess
 import sys
-from datetime import date, datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,6 @@ from hunter import settings, summary, tracker
 from hunter.models import Opportunity
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "summary.py"
-DAY = datetime.now(timezone.utc).date()
 
 
 @pytest.fixture
@@ -21,6 +21,14 @@ def data(tmp_path):
 
 def opp(id="a1", title="Gameplay Programmer", company="Acme"):
     return Opportunity(id=id, title=title, company=company, source_url=f"https://x.test/{id}")
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def day():
+    return now().astimezone().date()
 
 
 def doc(**kw):
@@ -38,9 +46,9 @@ def test_nothing_new_one_line_uk():
 
 
 def test_empty_build_is_nothing_new(data):
-    d = summary.build(data, DAY)
+    d = summary.build(data, day(), now=now())
     assert summary.text(d, "en") == "nothing new"
-    assert (data / "today" / f"{DAY.isoformat()}.json").exists()
+    assert (data / "today" / f"{day().isoformat()}.json").exists()
 
 
 def test_lists_new_and_followups(data):
@@ -51,7 +59,7 @@ def test_lists_new_and_followups(data):
     undone = {**log, "event_id": 2, "undone": True}
     sug = {**log, "event_id": 3, "to": "offer", "kind": "suggestion"}
     (data / "followup-log.jsonl").write_text("\n".join(json.dumps(r) for r in (log, undone, sug)) + "\n", encoding="utf-8")
-    d = summary.build(data, DAY)
+    d = summary.build(data, day(), now=now())
     assert [n["id"] for n in d["new"]] == ["a1", "b2"]
     assert [f["event_id"] for f in d["followups"]] == [1]
     assert [f["event_id"] for f in d["suggestions"]] == [3]
@@ -69,24 +77,65 @@ def test_scheduler_pending_breaks_nothing_new():
     assert summary.text(doc(scheduler_pending=True), "uk") != "нічого нового"
 
 
-def test_errors_from_routine_results(data):
-    r = data / "runs" / f"{DAY.isoformat()}-morning"
+def test_errors_only_failed_from_both_files(data):
+    r = data / "runs" / "2026-12-05-morning"
     r.mkdir()
     (r / "routine-result.json").write_text(json.dumps(
         {"routine": "morning", "steps_done": [], "failed": [{"source": "djinni", "error": "boom"}],
          "skipped": ["salaries"]}), encoding="utf-8")
-    d = summary.build(data, DAY)
-    assert len(d["errors"]) == 2 and "djinni" in d["errors"][0]
+    (r / "source-status.json").write_text(json.dumps(
+        {"failed": [{"source": "gmail", "error": "denied"}], "skipped": [{"source": "web", "reason": "x"}]}), encoding="utf-8")
+    d = summary.build(data, day(), now=now())
+    assert len(d["errors"]) == 2 and "djinni" in d["errors"][0] and "gmail" in d["errors"][1]
     assert summary.text(d, "en") != "nothing new"
+
+
+def test_skipped_only_is_nothing_new(data):
+    r = data / "runs" / "2026-12-05-morning"
+    r.mkdir()
+    (r / "routine-result.json").write_text(json.dumps({"failed": [], "skipped": ["salaries"]}), encoding="utf-8")
+    (r / "source-status.json").write_text(json.dumps({"failed": [], "skipped": [{"source": "w", "reason": "x"}]}), encoding="utf-8")
+    assert summary.text(summary.build(data, day(), now=now()), "en") == "nothing new"
+
+
+def test_filtered_out_is_not_new(data):
+    tracker.upsert(data, opp("f1"), "filtered-out")
+    tracker.upsert(data, opp("a1"), "scored")
+    assert [n["id"] for n in summary.build(data, day(), now=now())["new"]] == ["a1"]
+
+
+def test_window_is_24h(data):
+    tracker.upsert(data, opp("a1"), "scored")
+    later = now() + timedelta(hours=25)
+    assert summary.build(data, day(), now=later)["new"] == []
+
+
+def test_star_from_pipeline_folder(data):
+    tracker.upsert(data, opp("a1"), "scored")
+    r = data / "runs" / "20261205T090000000000Z"
+    r.mkdir()
+    (r / "result.json").write_text(json.dumps({"shortlist": [{"id": "a1", "star": True}]}), encoding="utf-8")
+    assert summary.build(data, day(), now=now())["new"][0]["star"] is True
+
+
+def test_text_reads_existing_file(data):
+    (data / "today").mkdir()
+    (data / "today" / "2026-12-05.json").write_text(json.dumps(doc(errors=["x"])), encoding="utf-8")
+    p = subprocess.run([sys.executable, str(SCRIPT), "text", "--date", "2026-12-05"], capture_output=True, text=True,
+                       encoding="utf-8", env={**os.environ, "CAREER_HUNTER_DATA": str(data)})
+    assert "x" in p.stdout and p.stdout.strip() != "нічого нового"
 
 
 def test_errors_break_nothing_new():
     assert summary.text(doc(errors=["x"]), "en") != "nothing new"
 
 
-def test_text_capped_4096():
-    new = [{"id": str(i), "title": "T" * 100, "company": "C" * 50, "score": 80, "band": "priority"} for i in range(200)]
-    assert len(summary.text(doc(new=new), "en")) <= 4096
+def test_text_capped_4096_utf16_keeps_pending_and_marker():
+    new = [{"id": str(i), "title": "Т😀" * 50, "company": "C" * 50, "score": 80, "band": "priority"} for i in range(200)]
+    t = summary.text(doc(new=new, scheduler_pending=True, errors=["boom"]), "en")
+    assert len(t.encode("utf-16-le")) // 2 <= 4096
+    assert "+" in t and " more" in t and "scheduler" in t.lower() and "boom" in t
+    assert t.index("Scheduler") < t.index("New:") and t.index("boom") < t.index("New:")
 
 
 def test_titles_are_plain_text():
@@ -96,6 +145,7 @@ def test_titles_are_plain_text():
 
 
 def test_cli_text(data):
-    p = subprocess.run([sys.executable, str(SCRIPT), "text", "--date", DAY.isoformat()], capture_output=True,
-                       text=True, encoding="utf-8", env={**__import__("os").environ, "CAREER_HUNTER_DATA": str(data)})
+    (data / "settings.json").write_text(json.dumps({"summary": {"telegram": True, "language": "uk"}}), encoding="utf-8")
+    p = subprocess.run([sys.executable, str(SCRIPT), "text"], capture_output=True, text=True, encoding="utf-8",
+                       env={**os.environ, "CAREER_HUNTER_DATA": str(data)})
     assert p.returncode == 0 and p.stdout.strip() == "нічого нового"

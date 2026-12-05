@@ -1,6 +1,7 @@
 import argparse
+import json
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -14,14 +15,18 @@ def main(argv=None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     for name in ("build", "text"):
         p = sub.add_parser(name)
-        p.add_argument("--date", default=datetime.now(timezone.utc).date().isoformat(), help="YYYY-MM-DD (UTC)")
+        p.add_argument("--date", default=datetime.now().astimezone().date().isoformat(), help="YYYY-MM-DD, default today (local); names today/<date>.json, the content covers the last 24 hours")
     a = ap.parse_args(argv)
     root = resolve_data_dir()
     sys.stdout.reconfigure(encoding="utf-8")
     try:
-        doc = summary.build(root, date.fromisoformat(a.date))
+        f = root / "today" / f"{date.fromisoformat(a.date).isoformat()}.json"
+        if a.cmd == "build" or not f.is_file():
+            doc = summary.build(root, date.fromisoformat(a.date))
+        else:
+            doc = json.loads(f.read_text(encoding="utf-8"))
         if a.cmd == "build":
-            print(root / "today" / f"{a.date}.json")
+            print(f)
         else:
             try:
                 lang = settings.load(root)["summary"]["language"]

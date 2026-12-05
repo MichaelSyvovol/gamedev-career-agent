@@ -1,31 +1,31 @@
 """Daily summary: what changed on one day, as a JSON document (`<data>/today/<date>.json`) and a plain-text message.
 
-Sources: tracker history (by the history entry's UTC date), `followup-log.jsonl`, the day's run folders
-(`runs/<YYYY-MM-DD>*/` and the pipeline's `runs/<YYYYMMDD>T*/`) and `settings.json`. Titles and quotes are untrusted
+Window: records stamped in (now - 24 h, now]: tracker history, `followup-log.jsonl`, and every run folder under
+`runs/` that has a `result.json`, `routine-result.json` or `source-status.json` modified in the window. The date only
+names the file `today/<date>.json`. Titles and quotes are untrusted
 text: they pass through unchanged and the message is sent without any parse mode.
 """
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 from . import followup, settings, tracker
 from .datadir import write_atomic
 
 LIMIT = 4096
+NL = chr(10)
 NOTHING = {"en": "nothing new", "uk": "нічого нового"}
 LABELS = {
     "en": {"new": "New", "drafted": "Drafted", "followups": "Follow-ups", "suggestions": "Suggestions (offer?)",
-           "applied": "Applied", "errors": "Errors", "pending": "Scheduler change pending: apply the schedule"},
+           "applied": "Applied", "errors": "Errors", "more": "more", "pending": "Scheduler change pending: apply the schedule"},
     "uk": {"new": "Нові", "drafted": "Чернетки", "followups": "Відповіді", "suggestions": "Пропозиції (оффер?)",
-           "applied": "Подано", "errors": "Помилки", "pending": "Зміна розкладу очікує: застосуй розклад"},
+           "applied": "Подано", "errors": "Помилки", "more": "ще", "pending": "Зміна розкладу очікує: застосуй розклад"},
 }
 
 
-def _runs(root: Path, day: date) -> list[Path]:
-    runs = Path(root) / "runs"
-    return sorted({*runs.glob(f"{day.isoformat()}*"), *runs.glob(f"{day:%Y%m%d}T*")})
+FILES = ("result.json", "routine-result.json", "source-status.json")
 
 
 def _json(path: Path):
@@ -35,38 +35,55 @@ def _json(path: Path):
         return None
 
 
-def _err(kind: str, item) -> str:
+def _ts(v) -> datetime | None:
+    try:
+        t = datetime.fromisoformat(str(v))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def _err(item) -> str:
     if isinstance(item, dict):
         item = f"{item.get('source') or item.get('step') or ''}: {item.get('error') or item.get('reason') or ''}"
-    return f"{kind}: {str(item).strip(': ')}"[:200]
+    return f"failed: {str(item).strip(': ')}"[:200]
 
 
-def build(root, day: date) -> dict:
+def build(root, day: date, now: datetime | None = None) -> dict:
     root, d = Path(root), day.isoformat()
+    now = now or datetime.now(timezone.utc)
+
+    def inwin(v) -> bool:
+        t = _ts(v)
+        return t is not None and now - timedelta(hours=24) < t <= now
+
     rows = {r["id"]: r for r in tracker.load(root)}
     stars, errors = set(), []
-    for run in _runs(root, day):
+    for run in sorted(p for p in (root / "runs").glob("*") if p.is_dir()):
+        files = [run / f for f in FILES if (run / f).is_file()]
+        if not any(inwin(datetime.fromtimestamp(f.stat().st_mtime, timezone.utc)) for f in files):
+            continue
         res = _json(run / "result.json")
         if isinstance(res, dict):
             for key in ("shortlist", "needs_verification", "below_threshold"):
                 stars |= {e["id"] for e in res.get(key, []) if isinstance(e, dict) and e.get("star") and "id" in e}
-        rr = _json(run / "routine-result.json")
-        if isinstance(rr, dict):
-            for kind in ("failed", "skipped"):
-                errors += [_err(kind, i) for i in rr.get(kind) or []]
+        for name in ("routine-result.json", "source-status.json"):
+            rr = _json(run / name)
+            if isinstance(rr, dict):
+                errors += [_err(i) for i in rr.get("failed") or []]
 
     def entry(id, **extra):
         r = rows.get(id, {})
         return {"id": id, "title": r.get("title", ""), "company": r.get("company", ""), "score": r.get("score"),
                 "band": r.get("band", ""), "star": id in stars, **extra}
 
-    hist = [e for e in tracker.history(root) if str(e.get("ts", ""))[:10] == d]
-    first = {e["id"] for e in hist if e.get("from") is None}
+    hist = [e for e in tracker.history(root) if inwin(e.get("ts"))]
+    first = {e["id"] for e in hist if e.get("from") is None and rows.get(e["id"], {}).get("state") != "filtered-out"}
     doc = {"date": d,
            "new": [entry(i) for i in dict.fromkeys(e["id"] for e in hist if e["id"] in first)],
            "drafted": [entry(e["id"]) for e in hist if e.get("to") == "drafted"],
            "applied": [entry(e["id"]) for e in hist if e.get("to") == "applied"]}
-    recs = [r for r in followup.read_log(root)[0] if not r["undone"] and str(r.get("ts", ""))[:10] == d]
+    recs = [r for r in followup.read_log(root)[0] if not r["undone"] and inwin(r.get("ts"))]
     for key, kind in (("followups", "move"), ("suggestions", "suggestion")):
         doc[key] = [entry(r["job_id"], event_id=r["event_id"], to=r["to"],
                           quote=str((r["evidence"] or {}).get("quote", ""))[:200]) for r in recs if r["kind"] == kind]
@@ -74,7 +91,7 @@ def build(root, day: date) -> dict:
         doc["scheduler_pending"] = bool(settings.load(root).get("scheduler_pending"))
     except ValueError:
         doc["scheduler_pending"] = False
-        errors.append("settings.json is invalid")
+        errors.append("failed: settings.json is invalid")
     doc["errors"] = errors
     (root / "today").mkdir(exist_ok=True)
     write_atomic(root / "today" / f"{d}.json", json.dumps(doc, ensure_ascii=False, indent=2))
@@ -92,18 +109,29 @@ def _line(e: dict) -> str:
     return s
 
 
+def _u16(s: str) -> int:
+    return len(s.encode("utf-16-le", "surrogatepass")) // 2
+
+
 def text(doc: dict, lang: str) -> str:
     lang = lang if lang in LABELS else "en"
     lab = LABELS[lang]
-    sections = [(k, doc.get(k) or []) for k in ("new", "drafted", "followups", "suggestions", "applied", "errors")]
+    sections = [(k, doc.get(k) or []) for k in ("errors", "new", "drafted", "followups", "suggestions", "applied")]
     if not any(v for _, v in sections) and not doc.get("scheduler_pending"):
         return NOTHING[lang]
     out = [f"Career Hunter {doc.get('date', '')}"]
-    for k, items in sections:
-        if items:
-            out.append(f"{lab[k]}: {len(items)}")
-            out += [f"- {i}" if k == "errors" else _line(i) for i in items]
     if doc.get("scheduler_pending"):
         out.append(lab["pending"])
-    t = "\n".join(out)
-    return t if len(t) <= LIMIT else t[:LIMIT - 1] + "…"
+    more = f"+{len(sections) * 1000} {lab['more']}"  # worst-case marker width
+    for k, items in sections:
+        if not items:
+            continue
+        out.append(f"{lab[k]}: {len(items)}")
+        for n, i in enumerate(items):
+            line = (f"- {i}" if k == "errors" else _line(i))[:300]
+            last = n == len(items) - 1
+            if _u16(NL.join(out + [line] + ([] if last else [more]))) > LIMIT:
+                out.append(f"+{len(items) - n} {lab['more']}")
+                break
+            out.append(line)
+    return NL.join(out)
