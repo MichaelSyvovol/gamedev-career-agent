@@ -63,7 +63,7 @@ Say that this list is a minimum and that unlisted write tools are unprotected un
 
 ## 12. Watched companies (optional)
 - What it does: the discover skill reads the public job APIs of these companies every run, and their postings rank higher (never a higher score).
-- Ask: company names or careers URLs (free text list, https URLs only). Maps to `watchlist` (list of `{name, url?}`). After confirm, run `python "${CLAUDE_PLUGIN_ROOT}/scripts/watchlist.py" add --name <name> [--url <url>]` once per entry; a company with no supported ATS is kept unresolved and needs a browser consent (group 14).
+- Ask: company names or careers URLs (free text list, https URLs only). Maps to `watchlist` (list of `{name, url?}`). After confirm, run `python "${CLAUDE_PLUGIN_ROOT}/scripts/watchlist.py" add --name <name> [--url <url>]` once per entry, with `--name` as plain text: drop `& ( ) % $` and quotes from the name first (they break the gate's own-script match; "Ubisoft Montreal (Canada)" becomes "Ubisoft Montreal Canada"), and put the real identity in `--url`; a company with no supported ATS is kept unresolved and needs a browser consent (group 14).
 
 - Preset: the 50 GameDev studios block, on (Recommended) or off: `python "${CLAUDE_PLUGIN_ROOT}/scripts/watchlist.py" preset-on` or `preset-off`; `list` shows the result.
 - Example: "Frogwares, https://www.example-studio.com/careers". Skip: no owner entries; the preset block stays on.

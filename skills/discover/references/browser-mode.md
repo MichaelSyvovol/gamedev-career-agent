@@ -6,7 +6,7 @@ For boards whose terms forbid automated reading (today: DOU, Game Dev DOU, InGam
 
 Only the owner, in a terminal: `python "<plugin root>/scripts/browse_budget.py" optin --site <host> [--site <host2> ...] [--scope always|once]`, or `optin --preset gamedev` for every public-HTML site of the preset (login-marked entries, LinkedIn and Facebook are left out; the command prints what it opted in). The command refuses without a TTY, shows the warning and needs a typed `yes` (`--yes` skips the prompt, never the TTY check). `once` consent expires 24 h after opt-in and `check` then refuses; `always` (default) does not expire. The agent never runs `optin` and never writes `browse-optin.json`.
 
-First visit to a site with no consent: ask the owner "always / once / no". On always or once, give them the one-line command to run once with `!` (for example `! python "<plugin root>/scripts/browse_budget.py" optin --site <host> --scope once`). On no, skip the site and write nothing.
+First visit to a site with no consent: ask the owner "always / once / no". On always or once, give them the one-line command to run once with `!` (for example `! python "<plugin root>/scripts/browse_budget.py" optin --site <host> --scope once --yes`). On no, skip the site and write nothing.
 
 LinkedIn and Facebook are never in the preset; the owner can opt in explicitly, and then the stricter limits are enforced by the script: at most 8 loads a day, at least 20 s apart (plus jitter), signed-in account at risk, stop at any security check. A leading `www.` is ignored for every site, and subdomains of LinkedIn and Facebook count as those sites.
 
