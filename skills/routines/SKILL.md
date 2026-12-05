@@ -51,7 +51,7 @@ You are started by `routine_run.py` with a fixed permission set and nobody to an
 2. Discover (`discover` skill): Djinni tools and `watchlist.py fetch` (the ATS job APIs). Companies the fetch lists as unresolved, and every other page read, are `nightly`; log them as `skipped`.
 3. Evaluate (`evaluate` skill) the new postings.
 4. Tailor (`tailor` skill) for each new `priority` posting, only when `auto_drafts` is `priority`; local files only.
-5. Follow-up scan: added by Tasks 30/31 (`followup.py`). Until it exists, record `skipped: follow-up (not installed)`.
+5. Follow-up scan (`followup` skill): read-only Gmail and Djinni reads, messages saved under `<run>/followup/`, then `followup.py apply`. A source that fails goes to `failed` and the scan is not marked.
 6. Salaries: when `<data>/market/salaries.json` is missing or older than 30 days, refresh from the Djinni `get_salary_stats` tool only (the `salaries` skill's first source). Web salary sources (DOU, levels.fyi, Glassdoor) are read in `nightly`; log them as `skipped` here.
 7. Board push (`board` skill).
 8. Today doc and Telegram summary: added by Tasks 30/31 (`summary.py build`, `summary.py text`, then the Telegram `reply` tool to the configured chat). Until `summary.py` exists, record `skipped: summary (not installed)`. If the Telegram `reply` is denied, log it and finish.
@@ -60,7 +60,7 @@ You are started by `routine_run.py` with a fixed permission set and nobody to an
 
 1. Board pull.
 2. Gmail job alerts: the discover skill's "Gmail job newsletters" step (read-only `search_threads` and `get_thread`; `gmail_alerts.py mark-scanned` only after every thread was processed), then store and evaluate any new postings.
-3. Follow-up scan: added by Tasks 30/31 (`followup.py`); until then record it as skipped.
+3. Follow-up scan (`followup` skill), Gmail part only; Djinni is read in `morning`.
 4. Board push.
 
 ### nightly
