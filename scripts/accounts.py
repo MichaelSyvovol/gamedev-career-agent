@@ -13,7 +13,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Record which job sites the owner has an account on. Never stores passwords, tokens or codes.")
     ap.add_argument("--root", "--data-dir", dest="root", type=Path, default=None, help="data folder (default: CAREER_HUNTER_DATA)")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("list")
+    sub.add_parser("list").add_argument("--json", action="store_true", help="print one JSON array instead of one object per line")
     r = sub.add_parser("record")
     r.add_argument("--site", required=True)
     r.add_argument("--registered", action="store_true")
@@ -30,7 +30,10 @@ def main(argv=None) -> int:
             return 1
         print(f"{a.site}: recorded")
         return 0
-    for row in accounts.load(root):
+    rows = accounts.load(root)
+    if a.json:
+        print(json.dumps(rows, ensure_ascii=False, indent=2))
+    for row in [] if a.json else rows:
         print(json.dumps(row, ensure_ascii=False))
     return 0
 

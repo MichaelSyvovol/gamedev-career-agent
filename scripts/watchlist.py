@@ -20,7 +20,7 @@ def main(argv=None) -> int:
     a.add_argument("--name", required=True)
     a.add_argument("--url")
     sub.add_parser("remove").add_argument("--name", required=True)
-    sub.add_parser("list")
+    sub.add_parser("list").add_argument("--json", action="store_true", help="print every entry as one JSON array")
     for c in ("enable", "disable"):
         sub.add_parser(c).add_argument("--name", required=True)
     for c in ("preset-on", "preset-off"):
@@ -40,7 +40,10 @@ def main(argv=None) -> int:
             return 0 if n else 1
         elif a.cmd == "list":
             sys.stdout.reconfigure(encoding="utf-8")
-            for r in watchlist.load(d, a.preset):
+            rows = watchlist.load(d, a.preset)
+            if a.json:
+                print(json.dumps(rows, ensure_ascii=False, indent=2))
+            for r in [] if a.json else rows:
                 print(f"{'on ' if r.get('enabled', True) else 'off'} {r.get('origin'):6} {r.get('name')} ({r.get('ats') or 'unresolved'}/{r.get('slug') or '-'})")
         elif a.cmd in ("enable", "disable"):
             n = watchlist.set_enabled(d, a.cmd == "enable", a.preset, name=a.name)

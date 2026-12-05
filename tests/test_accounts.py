@@ -51,6 +51,8 @@ def test_cli(tmp_path):
     assert r.returncode == 0, r.stderr
     r = subprocess.run([sys.executable, str(SCRIPTS / "accounts.py"), "--root", str(tmp_path), "list"], capture_output=True, text=True)
     assert json.loads(r.stdout.splitlines()[0])["site"] == "hitmarker"
+    r = subprocess.run([sys.executable, str(SCRIPTS / "accounts.py"), "--root", str(tmp_path), "list", "--json"], capture_output=True, text=True)
+    assert [x["site"] for x in json.loads(r.stdout)] == ["hitmarker"]
     r = subprocess.run([sys.executable, str(SCRIPTS / "accounts.py"), "--root", str(tmp_path), "record", "--site", "hitmarker",
                         "--profile-url", "https://x.test/?code=1"], capture_output=True, text=True)
     assert r.returncode == 1

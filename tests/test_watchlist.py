@@ -120,10 +120,11 @@ def test_star_does_not_change_score(tmp_path):
     raw = json.loads(sorted((FX / "postings").glob("*.json"))[0].read_text(encoding="utf-8"))
     sid = raw["id"]
     plain = pipeline.run([raw], profile, subs, tmp_path / "a")
-    starred = pipeline.run([dict(raw, star=True)], profile, subs, tmp_path / "b")
+    starred = pipeline.run([dict(raw, star=True, sources=["watchlist:X"])], profile, subs, tmp_path / "b")
     score = lambda r: [e.get("score") for q in ("shortlist", "needs_verification", "skipped", "below_threshold") for e in r[q] if e["id"] == sid]
     assert score(plain) == score(starred) and score(plain) != []
     assert Opportunity.from_dict(dict(raw, star=True)).star is True
+    assert any(e.get("star") for q in ("shortlist", "needs_verification", "skipped", "below_threshold") for e in starred[q] if e["id"] == sid)
 
 
 def test_star_ranks_first_in_digest_with_marker():
@@ -215,3 +216,17 @@ def test_redirect_to_non_public_host_refused():
     for bad in ("https://127.0.0.1/x", "https://localhost/x", "https://a@evil.example/x", "https://db.internal/x"):
         with pytest.raises(urllib.error.HTTPError):
             h.redirect_request(req, None, 302, "Found", {}, bad)
+
+
+def test_cli_list_json_and_remove(tmp_path, preset):
+    import subprocess
+    import sys
+    run = lambda *a: subprocess.run([sys.executable, str(ROOT / "scripts" / "watchlist.py"), "--data-dir", str(tmp_path / "d"),
+                                     "--preset", str(preset), *a], capture_output=True, text=True)
+    assert run("add", "--name", "Mine", "--url", "https://jobs.lever.co/mine").returncode == 0
+    rows = json.loads(run("list", "--json").stdout)
+    mine = [r for r in rows if r["origin"] == "owner"]
+    assert [(r["name"], r["ats"], r["slug"], r["enabled"]) for r in mine] == [("Mine", "lever", "mine", True)]
+    assert len(rows) == 3 and "Preset A" in [r["name"] for r in rows]
+    assert run("remove", "--name", "Mine").returncode == 0 and run("remove", "--name", "Mine").returncode == 1
+    assert [r["name"] for r in json.loads(run("list", "--json").stdout) if r["origin"] == "owner"] == []
