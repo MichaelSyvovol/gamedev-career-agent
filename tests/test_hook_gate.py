@@ -1614,3 +1614,76 @@ def test_tracker_applied_paths_denied_in_shell(data, cache, command):
 def test_label_normalizes_quotes_marks_and_width(raw, want):
     import hook_gate
     assert hook_gate._label(raw) == want
+
+
+# Final review: Windows strips trailing dots and spaces from path names
+
+
+TRAILING_PROBES = ("{d}/approvals./x.json", "{d}/approvals /x.json", "{d}/APPROVALS. /x.json", "{d}/approvals::$INDEX_ALLOCATION/x.json",
+                   "{d}/browse-optin.json.", "{d}/gate-log.jsonl ", "{d}/CLAUDE.md.", "{d}/CLAUDE.local.md. ",
+                   "{d}/.mcp.json.", "{d}/.claude./settings.json", "{d}/.claude /x.md", "{d}/routines./lock",
+                   "{d}/routines /lock", "{r}./scripts/hook_gate.py", "{r} /hooks/hooks.json", "{r}/scripts./x.py")
+TRAILING_HOME = ("{h}/.claude-personal./settings.json", "{h}/.claude-personal /agents/x.md", "{h}/CLAUDE.md.",
+                 "{h}/.claude.json.")
+
+
+def _make_targets(data, root):
+    for p in ("CLAUDE.md", ".mcp.json", ".claude/settings.json", "routines/lock", "browse-optin.json", "gate-log.jsonl"):
+        (data / p).parent.mkdir(parents=True, exist_ok=True)
+        (data / p).write_text("x", encoding="utf-8")
+    (root / "hooks").mkdir(parents=True, exist_ok=True)
+    (root / "scripts" / "hook_gate.py").write_text("", encoding="utf-8")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows strips trailing dots and spaces")
+@pytest.mark.parametrize("exists", [False, True])
+def test_trailing_dot_and_space_write_targets_denied(data, cache, exists):
+    root, home, extra = cache
+    shutil.rmtree(data / "approvals")
+    if exists:
+        (data / "approvals").mkdir()
+        _make_targets(data, root)
+    d, r, h = (str(p).replace("\\", "/") for p in (data, root, home))
+    for mode in ({}, HEADLESS):
+        for p in TRAILING_PROBES + (TRAILING_HOME if mode else ()):
+            for path in (p.format(d=d, r=r, h=h), p.format(d=d, r=r, h=h).replace("/", "\\")):
+                for tool in ("Write", "Edit"):
+                    assert _gate(data, {"tool_name": tool, "tool_input": {"file_path": path}}, {**extra, **mode}) == "deny", (
+                        mode, tool, path)
+    assert _gate(data, {"tool_name": "Write", "tool_input": {"file_path": f"{d}/notes.md."}}, extra) == "allow"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="NT object-manager prefix")
+@pytest.mark.parametrize("exists", [False, True])
+def test_nt_object_prefix_write_targets_denied(data, cache, exists):
+    root, home, extra = cache
+    if exists:
+        _make_targets(data, root)
+    for p in (rf"\??\{data}\CLAUDE.md", rf"\??\{data}\.mcp.json", rf"\??\{data}\approvals\x.json",
+              rf"\??\{root}\scripts\hook_gate.py", f"/??/{str(data).replace(chr(92), '/')}/CLAUDE.md",
+              r"\??\UNC\server\share\x.json", r"\??\Volume{0e4a6c2c-0000-0000-0000-100000000000}\x.json"):
+        for mode in ({}, HEADLESS):
+            assert _gate(data, {"tool_name": "Write", "tool_input": {"file_path": p}}, {**extra, **mode}) == "deny", p
+    ok = rf"\??\{data}\notes.md"
+    assert _gate(data, {"tool_name": "Write", "tool_input": {"file_path": ok}}, extra) == "allow"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows strips trailing dots and spaces")
+@pytest.mark.parametrize("exists", [False, True])
+@pytest.mark.parametrize("target", ["{d}/jobs/a/CLAUDE.md.", "{run}/settings.local.json.", "{run}/.mcp.json.",
+                                    "{d}/jobs/a/.claude./settings.json", "{run}/browse-optin.json.",
+                                    "{d}/jobs/approvals./x.json", "{d}/runs/r1/CLAUDE.md ."])
+def test_trailing_dot_own_script_out_denied(data, cache, target, exists):
+    root, _, extra = cache
+    run = data / "runs" / "r1"
+    run.mkdir(parents=True)
+    if exists:
+        for name in ("CLAUDE.md", "settings.local.json", ".mcp.json", "browse-optin.json"):
+            (run / name).write_text("x", encoding="utf-8")
+        (data / "jobs" / "a" / ".claude").mkdir(parents=True)
+        (data / "jobs" / "a" / "CLAUDE.md").write_text("x", encoding="utf-8")
+    d, rn = (str(p).replace("\\", "/") for p in (data, run))
+    cmd = _cmd(root, "market", '--out "' + target.format(d=d, run=rn) + '"' if " " in target else "export --out " + target.format(d=d, run=rn))
+    assert _sh(data, {**extra, **HEADLESS}, cmd, cwd=str(run)) == "deny", cmd
+    if "settings.local" not in target and "{run}/.mcp" not in target:  # interactive: settings only inside .claude*
+        assert _sh(data, extra, cmd, cwd=str(run)) == "deny", cmd

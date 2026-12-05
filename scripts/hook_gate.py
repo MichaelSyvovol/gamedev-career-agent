@@ -130,7 +130,7 @@ HEADLESS_ENV = "CAREER_HUNTER_HEADLESS"
 PLAIN_ARG = re.compile(r"[A-Za-z0-9._:/=+@,-]+")
 PLAIN_QUOTED_ARG = re.compile(r"[A-Za-z0-9._:/=+@, -]+")
 ARG_TOKEN = re.compile(r"""(?:"[^"]*"|'[^']*'|[^\s"'])+""")
-DEVICE_PREFIX = re.compile(r"[\\/]{2}[?.][\\/](unc[\\/])?", re.IGNORECASE)
+DEVICE_PREFIX = re.compile(r"(?:[\\/]{2}[?.]|[\\/]\?\?)[\\/](unc[\\/])?", re.IGNORECASE)  # \\?\ \\.\ \??\
 CONSENT_URL = re.compile(r"https?://([A-Za-z0-9.-]+)(?::[0-9]{1,5})?(?:[/?#]|$)", re.IGNORECASE)
 
 
@@ -215,7 +215,11 @@ def _undevice(text: str) -> str:
 
 
 def _norm(path: Path) -> str:
-    return os.path.normcase(_undevice(str(Path(_undevice(str(path))).resolve())))
+    text = os.path.normcase(_undevice(str(Path(_undevice(str(path))).resolve())))
+    if os.name != "nt":
+        return text
+    head, *rest = text.split(os.sep)  # each name as Windows opens it: no ":stream", no trailing dots or spaces
+    return os.sep.join([head, *(c.split(":", 1)[0].rstrip(". ") for c in rest)])
 
 
 def _under(path: Path, base: Path) -> bool:
@@ -224,7 +228,7 @@ def _under(path: Path, base: Path) -> bool:
 
 
 def _bare(part: str) -> str:
-    return part.split(":", 1)[0].lower()  # drops an NTFS ":stream" suffix
+    return part.split(":", 1)[0].rstrip(". ").lower()  # the name Windows opens: no ":stream", no trailing dots/spaces
 
 
 def _protected_path(path: Path, env) -> bool:
@@ -280,7 +284,7 @@ def _protected_one(path: Path, env) -> bool:
             if _norm(path.parent) == _norm(base) and fnmatch.fnmatch(name, "settings*.json"):
                 return True
             if _under(path, base / "plugins") and (
-                    name in ("hooks.json", "hook_gate.py") or any(p.lower() == "hooks" for p in path.parts)):
+                    name in ("hooks.json", "hook_gate.py") or any(_bare(p) == "hooks" for p in path.parts)):
                 return True
     parts = [_bare(p) for p in path.parts]
     return any(p in (".claude", ".claude-personal") and i + 1 < len(parts)
@@ -377,6 +381,7 @@ def _arg_path(value: str, home: Path, cwd) -> Path | None:
     """The absolute, normalised path an argument names; None when it cannot be told (~user, C:x, a URL)."""
     if URL_ARG.match(value):
         return None
+    value = _undevice(value)
     if value == "~" or value.startswith("~/"):
         value = str(home) + value[1:]
     elif value.startswith("~"):
@@ -447,7 +452,7 @@ def _unc_alias(text: str) -> bool:
     """A path starting with two slashes (either kind) that is not a drive-letter path once a device prefix is removed:
     UNC and loopback shares, device UNC, volume GUIDs. Such aliases defeat every prefix compare."""
     t = text.strip("'\"")
-    if not t.replace("\\", "/").startswith("//"):
+    if not t.replace("\\", "/").startswith(("//", "/??/")):
         return False
     return not re.match(r"[A-Za-z]:(?:[\\/]|$)", _undevice(t))
 
@@ -537,12 +542,12 @@ def _touches_protected(tool: str, tool_input: dict, cwd: str, env, datadir) -> b
     for p in paths:
         if _unc_alias(p):
             return True
-        path = Path(p)
+        path = Path(_undevice(p))
         if path.drive and not path.root:  # "C:x" resolves against a per-drive cwd the hook cannot see
             return True
         if not path.is_absolute():
             path = Path(cwd) / path
-        if any(part.lower() == "approvals" for part in path.parts):
+        if any(_bare(part) == "approvals" for part in path.parts):
             return True
         if path.resolve().is_relative_to(protected) or _protected_path(path, env):
             return True
