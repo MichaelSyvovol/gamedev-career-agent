@@ -1739,3 +1739,16 @@ def test_headless_shell_outside_own_scripts_denied(data, cache, command):
         assert _sh(data, {**extra, **HEADLESS}, cmd, tool=tool) == "deny", (tool, cmd)
         assert _sh(data, extra, cmd, tool=tool) == "allow", (tool, cmd)  # interactive: Claude Code's own prompt
     assert _sh(data, {**extra, **HEADLESS}, _cmd(root, "tracker", "list")) == "allow"
+
+
+@pytest.mark.parametrize("tool", ["mcp__djinni__get_conversation", "mcp__claude_ai_djinni__get_conversation",
+                                  "mcp__my-Djinni__get_conversation"])
+def test_djinni_mark_as_read_needs_the_owner(data, cache, tool):
+    *_, extra = cache
+    for value in (True, 1, "true"):
+        ti = {"conversation_id": 5, "mark_as_read": value}
+        assert _gate(data, {"tool_name": tool, "tool_input": ti}, extra) == "ask", value
+        assert _gate(data, {"tool_name": tool, "tool_input": ti}, {**extra, **HEADLESS}) == "deny", value
+    for ti in ({"conversation_id": 5}, {"conversation_id": 5, "mark_as_read": False}):
+        for mode in ({}, HEADLESS):
+            assert _gate(data, {"tool_name": tool, "tool_input": ti}, {**extra, **mode}) == "allow", ti

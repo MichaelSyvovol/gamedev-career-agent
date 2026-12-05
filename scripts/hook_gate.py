@@ -41,6 +41,7 @@ GATED_TOOLS = frozenset({
     "mcp__claude_ai_Google_Drive__create_file",
     "mcp__ide__executeCode",
 })
+MARK_READ_TOOL = re.compile(r"mcp__[\w-]*djinni[\w-]*__get_conversation", re.IGNORECASE)
 DRAFT_TOOL = re.compile(r"mcp__[\w-]*gmail[\w-]*__(?:create|update)_draft", re.IGNORECASE)
 # The same djinni and Gmail outbound tools under any server name.
 GATED_PATTERN = re.compile(
@@ -596,6 +597,11 @@ def _evaluate(raw: bytes, env, now):
                 tool, tool_input, None)
     if _is_browser(tool) and any(SCRIPT_URL.match(u) for u in _urls(tool_input)):
         return (_decision("ask", "a javascript: or data: address runs script or loads a page the owner has not seen"),
+                tool, tool_input, None)
+    if MARK_READ_TOOL.fullmatch(tool) and isinstance(tool_input, dict) and tool_input.get("mark_as_read"):
+        if _headless(env):
+            return _deny("headless run: marking a Djinni conversation read changes what the owner sees"), tool, tool_input, None
+        return (_decision("ask", "this marks a recruiter conversation read; the owner must confirm"),
                 tool, tool_input, None)
     if DRAFT_TOOL.fullmatch(tool):
         return (_decision("ask", "creating an email draft puts text in the owner's mailbox; the owner must confirm"),
