@@ -78,7 +78,7 @@ def handle(raw: bytes, env, now: float | None = None) -> None:
             if not _id(payload, "id", "application_id"):
                 return
             evidence = {"via": "djinni", "djinni_job_id": str(int(tool_input["job_id"]))}
-    elif hook_gate._is_browser_submit(tool):
+    elif hook_gate._final_submit_call(tool, tool_input):
         intents = board.fresh_intents(root, now)
         if len(intents) != 1 or payload is None:
             return

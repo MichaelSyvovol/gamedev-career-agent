@@ -191,3 +191,47 @@ def test_hooks_json_registers_applied_hook():
     assert entry["matcher"] == "mcp__.*"
     assert entry["hooks"] == [{"type": "command", "command": 'python "${CLAUDE_PLUGIN_ROOT}/scripts/applied_hook.py"'}]
     assert cfg["hooks"]["PreToolUse"][0]["hooks"][0]["command"].endswith("hook_gate.py\" || (exit 2)")
+
+
+def test_empty_browser_response_counts_as_success(data):
+    _board_job(data)
+    path = board.submit_intent(data, "a1")
+    post(data, CLICK, {"ref": "e7"}, {})  # some browser servers answer a click with an empty object
+    assert state(data) == "applied" and not path.exists()
+
+
+@pytest.mark.parametrize("ti", [{"action": "screenshot"}, {"action": "scroll", "coordinate": [1, 2]},
+                                {"action": "hover", "coordinate": [1, 2]}, {"action": "mouse_move", "coordinate": [1, 2]},
+                                {"action": "key", "text": "Tab"}, {"action": "type", "text": "hi"}, {}])
+def test_computer_non_click_actions_never_move_card(data, ti):
+    _board_job(data)
+    path = board.submit_intent(data, "a1")
+    post(data, "mcp__claude-in-chrome__computer", ti, "done")
+    assert state(data) == "approved" and path.exists()
+
+
+@pytest.mark.parametrize("ti", [{"action": "left_click", "coordinate": [1, 2]}, {"action": "key", "text": "Enter"}])
+def test_computer_click_or_enter_moves_card(data, ti):
+    _board_job(data)
+    path = board.submit_intent(data, "a1")
+    post(data, "mcp__claude-in-chrome__computer", ti, "done")
+    assert state(data) == "applied" and not path.exists()
+
+
+@pytest.mark.parametrize("tool", ["mcp__plugin_chrome-devtools-mcp_chrome-devtools__select_page",
+                                  "mcp__claude-in-chrome__select_browser", "mcp__plugin_playwright_playwright__browser_tabs",
+                                  "mcp__my_playwright_notes__type_note", "mcp__x_playwright__browser_click"])
+def test_tab_switching_and_unknown_servers_never_move_card(data, tool):
+    _board_job(data)
+    path = board.submit_intent(data, "a1")
+    post(data, tool, {"pageIdx": 1, "text": "x"}, "ok")
+    assert state(data) == "approved" and path.exists()
+
+
+def test_confirm_applied_keeps_evidence_when_only_the_history_append_fails(data):
+    _board_job(data)
+    (data / "history.jsonl").unlink()
+    (data / "history.jsonl").mkdir()  # the tracker row is written, then the history append fails
+    with pytest.raises(OSError):
+        tracker.confirm_applied(data, "a1", {"via": "gmail", "message_id": "m1"})
+    assert state(data) == "applied" and evidence(data)["message_id"] == "m1"

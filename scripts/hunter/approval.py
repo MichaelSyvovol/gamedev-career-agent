@@ -73,6 +73,8 @@ def check_and_consume(root: Path, tool: str, recipient: str, attachments: list[s
         want = action_hash(tool, recipient, attachments, content, fields)
         records, bad = [], []
         for path in sorted(folder.glob("*.json")):
+            if path.name.startswith(("applied-", "submit-intent-")):  # applied evidence and submit intents, not approvals
+                continue
             try:
                 rec = json.loads(path.read_text(encoding="utf-8"))
                 if (not isinstance(rec, dict) or not isinstance(rec.get("hash"), str)

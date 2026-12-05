@@ -196,7 +196,12 @@ def _to_applied(root: Path, id: str, evidence: dict, note: str, keep: bool = Fal
     try:
         _move(root, id, "applied", note)
     except BaseException:
-        path.unlink(missing_ok=True) if old is None else write_atomic(path, old)
+        try:  # the row may already be written when only the history append failed: then the evidence stays
+            moved = any(r["id"] == id and r["state"] == "applied" for r in load(root))
+        except Exception:
+            moved = False
+        if not moved:
+            path.unlink(missing_ok=True) if old is None else write_atomic(path, old)
         raise
 
 

@@ -278,3 +278,12 @@ def test_board_approved_follows_alias(tmp_path):
     assert j.name == "acme-qa"
     assert board.apply_moves(tmp_path, [{"id": "djinni-1", "to": "approved", "draft_hash": board.draft_hash(j)}])[0]["ok"]
     assert board_approved(tmp_path, "djinni-1")
+
+
+def test_deny_reason_skips_applied_and_intent_files(root):
+    (root / "approvals" / "applied-a1.json").write_text('{"via": "owner", "at": "x"}', encoding="utf-8")
+    (root / "approvals" / "submit-intent-a1.json").write_text('{"id": "a1", "at": 1}', encoding="utf-8")
+    (root / "approvals" / "junk.json").write_text("{bad", encoding="utf-8")
+    ok, reason = check_and_consume(root, "t", "r", [], "c")
+    assert not ok and "junk.json" in reason
+    assert "applied-" not in reason and "submit-intent-" not in reason

@@ -5,6 +5,7 @@ import os
 import re
 import sys
 import time
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -94,7 +95,7 @@ PATH_KEYS = ("file_path", "notebook_path", "path")
 GATE_LOG = "gate-log.jsonl"
 OPTIN_FILE = "browse-optin.json"
 EXEC_TOKENS = ("approve.py", "career_hunter_test", "hunter.approval", "hunter/approval.py",  # denied in any command
-               "import approval", "applied_hook")
+               "import approval", "applied_hook", "confirm_applied", "_to_applied", "owner_move")
 WRITE_TOKENS = ("approvals", "hook_gate", "hooks.json", "gate-log", OPTIN_FILE, "plugins/cache", "claude_plugin_root")
 GLOB_NAMES = ("approvals", OPTIN_FILE, GATE_LOG, "hook_gate.py", "hooks.json", "hooks", ".claude", ".claude-personal",
               "settings.json")
@@ -166,6 +167,30 @@ def _is_browser(tool: str) -> bool:
 
 def _is_browser_submit(tool: str) -> bool:
     return _is_browser(tool) and bool(BROWSER_ACTION.search(tool.lower().rsplit("__", 1)[-1]))
+
+
+# Exact server names (the third part of mcp__<server>__<action>) whose calls can be an application's final Submit.
+BROWSER_SERVERS = frozenset({"claude-in-chrome", "playwright", "plugin_playwright_playwright", "puppeteer",
+                             "chrome-devtools", "plugin_chrome-devtools-mcp_chrome-devtools", "browser-use",
+                             "plugin_browser-use_browser-use"})
+NOT_FINAL = re.compile(r"(?:browser_)?(?:select_(?:page|browser|tab)|switch_\w+|tabs?(?:_\w+)?)")
+COMPUTER_CLICKS = ("left_click", "double_click", "triple_click")
+
+
+def _final_submit_call(tool: str, tool_input) -> bool:
+    """A call that can be the final Submit: a submit-type action on a known browser server, not tab or page
+    switching; the computer tool only for a click or an Enter/Return key."""
+    parts = tool.lower().split("__")
+    if len(parts) != 3 or parts[0] != "mcp" or parts[1] not in BROWSER_SERVERS or not _is_browser_submit(tool):
+        return False
+    if NOT_FINAL.fullmatch(parts[2]):
+        return False
+    if parts[2] != "computer":
+        return True
+    ti = tool_input if isinstance(tool_input, dict) else {}
+    key = ti.get("text", ti.get("key"))
+    return (ti.get("action") in COMPUTER_CLICKS
+            or ti.get("action") == "key" and isinstance(key, str) and key.strip().lower() in ("enter", "return"))
 
 
 def _plugin_root(env) -> Path:
@@ -550,7 +575,7 @@ def _evaluate(raw: bytes, env, now):
         return (_deny("headless run: this browser address is not covered by the owner's browse consent"),
                 tool, tool_input, None)
     if _is_browser_submit(tool):
-        return (_decision("ask", _final_submit(datadir, env, now)
+        return (_decision("ask", _final_submit_call(tool, tool_input) and _final_submit(approval, datadir, env, now)
                           or "browser click, typing, script and form tools can submit; the owner must confirm each call"),
                 tool, tool_input, None)
     if DRAFT_TOOL.fullmatch(tool):
@@ -562,16 +587,26 @@ def _evaluate(raw: bytes, env, now):
     return None, tool, tool_input, None
 
 
-def _final_submit(datadir, env, now) -> str | None:
-    """The final-submit reason while exactly one fresh submit intent exists (board.py submit-intent), else None."""
+def _label(text, limit: int = 80) -> str:
+    """Posting text made safe for a prompt: no control, format or unassigned characters, one line, at most limit
+    characters, and no double quotes (the reason quotes it)."""
+    text = "".join(" " if c.isspace() else c for c in str(text)
+                   if c.isspace() or not unicodedata.category(c).startswith("C"))
+    text = " ".join(text.replace('"', "'").split())
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def _final_submit(approval, datadir, env, now) -> str | None:
+    """The final-submit reason while exactly one fresh submit intent exists for a card still approved on the board."""
     try:
         from hunter import board, tracker
         root = datadir.resolve_data_dir(env)
         intents = board.fresh_intents(root, now)
-        if len(intents) != 1:
+        if len(intents) != 1 or not approval.board_approved(root, intents[0]["id"]):
             return None
         row = next(r for r in tracker.load(root) if r["id"] == intents[0]["id"])
-        return f"FINAL SUBMIT for {row['title']} at {row['company']}: allow only if this click submits the application"
+        return (f'FINAL SUBMIT (allow only if this click submits the application): "{_label(row["title"])}" '
+                f'at "{_label(row["company"])}"')
     except Exception:  # the plain browser reason still asks
         return None
 

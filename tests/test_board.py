@@ -4,6 +4,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from hunter import board, datadir, store, tracker
 from hunter.datadir import job_dir
 from hunter.models import Opportunity
@@ -121,12 +123,8 @@ def test_apply_moves_rejects_forbidden(tmp_path):
                                        {"id": "a1", "to": "bogus"}, {"id": "../x", "to": "closed"}])
     assert [r["ok"] for r in res] == [False] * 4 and all(r["reason"] for r in res)
     assert [r["state"] for r in tracker.load(tmp_path)] == ["drafted"]
-    try:
+    with pytest.raises(ValueError):
         tracker.owner_move(tmp_path, "a1", "approved", "")
-    except ValueError:
-        pass
-    else:
-        raise AssertionError
 
 
 def test_approved_needs_matching_hash(tmp_path):
@@ -420,24 +418,16 @@ def test_submit_intent_needs_board_approval(tmp_path):
     seed(tmp_path)
     j = fill(tmp_path)
     for bad in ("a1", "missing", "../x"):
-        try:
+        with pytest.raises(ValueError):
             board.submit_intent(tmp_path, bad)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError(bad)
     board.apply_moves(tmp_path, [{"id": "a1", "to": "approved", "draft_hash": board.draft_hash(j)}])
     path = board.submit_intent(tmp_path, "a1", now=1000.0)
     assert path == tmp_path / "approvals" / "submit-intent-a1.json"
     assert [i["id"] for i in board.fresh_intents(tmp_path, now=1600.0)] == ["a1"]
     assert board.fresh_intents(tmp_path, now=1601.0) == []
     (j / "cv.md").write_text("changed", encoding="utf-8")
-    try:
+    with pytest.raises(ValueError):
         board.submit_intent(tmp_path, "a1")
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("stale drafts")
 
 
 def test_fresh_intents_ignore_forged_or_broken_files(tmp_path):

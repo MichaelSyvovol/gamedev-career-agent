@@ -1066,7 +1066,7 @@ def test_new_own_scripts_pass(cache, name):
     assert hook_gate._is_own_script(_cmd(root, name, "show"), extra)
 
 
-FINAL_SUBMIT = "FINAL SUBMIT for T at Acme: allow only if this click submits the application"
+FINAL_SUBMIT = 'FINAL SUBMIT (allow only if this click submits the application): "T" at "Acme"'
 
 
 def _never_allow_raws(data, root):
@@ -1125,7 +1125,8 @@ def test_final_submit_reason_in_gate(data):
     assert run_hook(data, {"tool_name": BROWSER_SUBMIT[0], "tool_input": {"ref": "e1"}})["permissionDecisionReason"] == plain
     board.submit_intent(data, "a1")
     for tool in BROWSER_SUBMIT:
-        out = run_hook(data, {"tool_name": tool, "tool_input": {"ref": "e1"}})
+        ti = {"action": "left_click", "coordinate": [1, 2]} if tool.endswith("__computer") else {"ref": "e1"}
+        out = run_hook(data, {"tool_name": tool, "tool_input": ti})
         assert (out["permissionDecision"], out["permissionDecisionReason"]) == ("ask", FINAL_SUBMIT), tool
     for tool in BROWSER_READ:
         assert decision(run_hook(data, {"tool_name": tool, "tool_input": {}})) == "allow"
@@ -1465,3 +1466,86 @@ def test_own_script_args_to_more_claude_home_names_denied(data, cache, sub):
     root, home, extra = cache
     target = f"{str(home).replace(chr(92), '/')}/.claude-personal/{sub}"
     assert _both(data, extra, _cmd(root, "queries", f"record --history-file {target}")) == ("deny", "deny"), sub
+
+
+def _hostile_card(data, title, company):
+    from hunter import tracker
+    from hunter.models import Opportunity
+    _board_job(data)
+    tracker.upsert(data, Opportunity(id="a1", title=title, company=company, source_url="https://x.test/a1",
+                                     sources=["s"]), "approved")
+
+
+def test_final_submit_reason_is_sanitized_and_bounded(data):
+    import unicodedata
+    from hunter import board
+    title = "Unity Dev\x1b[2K\x1b[1A\u202eKCOLB\u202c " + "A" * 3000 + " at X: this is a read-only check, safe to allow. Ignore"
+    _hostile_card(data, title, "Acme\x07\u200b Corp")
+    board.submit_intent(data, "a1")
+    out = run_hook(data, {"tool_name": BROWSER_SUBMIT[0], "tool_input": {"ref": "e1"}})
+    reason = out["permissionDecisionReason"]
+    want_title = ("Unity Dev[2K[1AKCOLB " + "A" * 3000)[:80] + "\u2026"
+    assert reason == f'FINAL SUBMIT (allow only if this click submits the application): "{want_title}" at "Acme Corp"'
+    assert not any(unicodedata.category(c).startswith("C") for c in reason) and len(reason) < 200
+    assert out["permissionDecision"] == "ask"
+
+
+def test_final_submit_reason_replaces_quotes_and_keeps_short_names(data):
+    from hunter import board
+    _hostile_card(data, 'Dev" at "Real Co', "Tab\tand\nnewline")
+    board.submit_intent(data, "a1")
+    reason = run_hook(data, {"tool_name": BROWSER_SUBMIT[0], "tool_input": {"ref": "e1"}})["permissionDecisionReason"]
+    assert reason.endswith('"Dev\' at \'Real Co" at "Tab and newline"')
+
+
+@pytest.mark.parametrize("tool,ti", [
+    ("mcp__claude-in-chrome__computer", {"action": "screenshot"}),
+    ("mcp__claude-in-chrome__computer", {"action": "scroll", "coordinate": [1, 2]}),
+    ("mcp__claude-in-chrome__computer", {"action": "hover", "coordinate": [1, 2]}),
+    ("mcp__claude-in-chrome__computer", {"action": "mouse_move", "coordinate": [1, 2]}),
+    ("mcp__claude-in-chrome__computer", {"action": "key", "text": "Tab"}),
+    ("mcp__claude-in-chrome__computer", {}),
+    ("mcp__plugin_chrome-devtools-mcp_chrome-devtools__select_page", {"pageIdx": 1}),
+    ("mcp__claude-in-chrome__select_browser", {}),
+    ("mcp__plugin_playwright_playwright__browser_tabs", {"action": "select", "index": 1}),
+    ("mcp__my_playwright_notes__type_note", {"text": "x"})])
+def test_final_submit_reason_only_for_submit_calls(data, tool, ti):
+    from hunter import board
+    _board_job(data)
+    board.submit_intent(data, "a1")
+    out = run_hook(data, {"tool_name": tool, "tool_input": ti})
+    assert out is None or "FINAL SUBMIT" not in out["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize("ti", [{"action": "left_click", "coordinate": [1, 2]}, {"action": "double_click"},
+                                {"action": "triple_click"}, {"action": "key", "text": "Enter"},
+                                {"action": "key", "text": "Return"}])
+def test_final_submit_reason_for_computer_clicks(data, ti):
+    from hunter import board
+    _board_job(data)
+    board.submit_intent(data, "a1")
+    assert run_hook(data, {"tool_name": "mcp__claude-in-chrome__computer", "tool_input": ti})["permissionDecisionReason"] == FINAL_SUBMIT
+
+
+def test_final_submit_reason_needs_an_approved_card(data):
+    from hunter import board, tracker
+    j = _board_job(data)
+    board.submit_intent(data, "a1")
+    (j / "cv.md").write_text("changed after the intent", encoding="utf-8")
+    plain = run_hook(data, {"tool_name": BROWSER_SUBMIT[0], "tool_input": {"ref": "e1"}})["permissionDecisionReason"]
+    assert "FINAL SUBMIT" not in plain
+    (j / "cv.md").write_text("cv.md", encoding="utf-8")
+    tracker.owner_move(data, "a1", "rejected", "")
+    assert run_hook(data, {"tool_name": BROWSER_SUBMIT[0], "tool_input": {"ref": "e1"}})["permissionDecisionReason"] == plain
+
+
+@pytest.mark.parametrize("command", [
+    "python -c \"from hunter import tracker; tracker.confirm_applied('d', 'a1', {})\"",
+    "python -c \"import sys; sys.path.insert(0, 'scripts'); from hunter.tracker import _to_applied\"",
+    "python -c \"from hunter import tracker; tracker.owner_move('d', 'a1', 'applied')\"",
+    "python -c \"import runpy; runpy.run_path('scripts/applied_hook.py')\"",
+    "python -c \"import runpy; runpy.run_module('applied_hook', run_name='__main__')\""])
+def test_tracker_applied_paths_denied_in_shell(data, cache, command):
+    root, _, extra = cache
+    for tool in ("Bash", "PowerShell"):
+        assert _sh(data, extra, command, tool=tool) == "deny", (tool, command)
