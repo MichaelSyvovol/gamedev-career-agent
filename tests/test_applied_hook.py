@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 
 from hunter import board, tracker
-from test_hook_gate import BODY, DJ, LETTER, MAILKW, SEND, _board_job, _cmd, _djinni, _env
+from test_hook_gate import (BODY, DJ, FINAL_CALLS, LETTER, MAILKW, NOT_FINAL_CALLS, SEND, _board_job, _cmd,
+                            _djinni, _env)
 
 HOOK = Path(__file__).resolve().parent.parent / "scripts" / "applied_hook.py"
 CLICK = "mcp__plugin_playwright_playwright__browser_click"
@@ -235,3 +236,27 @@ def test_confirm_applied_keeps_evidence_when_only_the_history_append_fails(data)
     with pytest.raises(OSError):
         tracker.confirm_applied(data, "a1", {"via": "gmail", "message_id": "m1"})
     assert state(data) == "applied" and evidence(data)["message_id"] == "m1"
+
+
+@pytest.mark.parametrize("tool,ti", FINAL_CALLS)
+def test_final_click_or_enter_moves_card(data, tool, ti):
+    _board_job(data)
+    path = board.submit_intent(data, "a1")
+    post(data, tool, ti, "ok")
+    assert state(data) == "applied" and not path.exists()
+
+
+@pytest.mark.parametrize("tool,ti", NOT_FINAL_CALLS)
+def test_typing_filling_keys_and_scripts_never_move_card(data, tool, ti):
+    _board_job(data)
+    path = board.submit_intent(data, "a1")
+    post(data, tool, ti, "ok")
+    assert state(data) == "approved" and path.exists() and evidence(data) is None
+
+
+def test_changed_drafts_after_intent_move_nothing(data):
+    j = _board_job(data)
+    path = board.submit_intent(data, "a1")
+    (j / "cv.md").write_text("changed after the intent", encoding="utf-8")
+    post(data, CLICK, {"ref": "e7"}, "Clicked")
+    assert state(data) == "approved" and path.exists() and evidence(data) is None

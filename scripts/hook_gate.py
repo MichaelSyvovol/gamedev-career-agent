@@ -173,24 +173,22 @@ def _is_browser_submit(tool: str) -> bool:
 BROWSER_SERVERS = frozenset({"claude-in-chrome", "playwright", "plugin_playwright_playwright", "puppeteer",
                              "chrome-devtools", "plugin_chrome-devtools-mcp_chrome-devtools", "browser-use",
                              "plugin_browser-use_browser-use"})
-NOT_FINAL = re.compile(r"(?:browser_)?(?:select_(?:page|browser|tab)|switch_\w+|tabs?(?:_\w+)?)")
 COMPUTER_CLICKS = ("left_click", "double_click", "triple_click")
 
 
 def _final_submit_call(tool: str, tool_input) -> bool:
-    """A call that can be the final Submit: a submit-type action on a known browser server, not tab or page
-    switching; the computer tool only for a click or an Enter/Return key."""
+    """A call that can be the final Submit on a known browser server: a click, or an Enter/Return key press. Typing,
+    filling, selecting, dragging and scripts (evaluate, javascript, exec) never count: a script submit moves no card."""
     parts = tool.lower().split("__")
-    if len(parts) != 3 or parts[0] != "mcp" or parts[1] not in BROWSER_SERVERS or not _is_browser_submit(tool):
+    if len(parts) != 3 or parts[0] != "mcp" or parts[1] not in BROWSER_SERVERS:
         return False
-    if NOT_FINAL.fullmatch(parts[2]):
-        return False
-    if parts[2] != "computer":
-        return True
     ti = tool_input if isinstance(tool_input, dict) else {}
-    key = ti.get("text", ti.get("key"))
-    return (ti.get("action") in COMPUTER_CLICKS
-            or ti.get("action") == "key" and isinstance(key, str) and key.strip().lower() in ("enter", "return"))
+    name, key = _action(tool), ti.get("key")
+    name = name[len("browser_"):] if name.startswith("browser_") else name
+    if name == "computer":
+        name, key = ("click" if ti.get("action") in COMPUTER_CLICKS else ti.get("action")), ti.get("text", key)
+    return name == "click" or (name in ("press_key", "key") and isinstance(key, str)
+                               and key.strip().lower() in ("enter", "return"))
 
 
 def _plugin_root(env) -> Path:
@@ -587,12 +585,24 @@ def _evaluate(raw: bytes, env, now):
     return None, tool, tool_input, None
 
 
+# Quote look-alikes the reason must not show: NFKC already turns U+FF02 into '"', U+2033 into two U+2032, U+2036 into
+# two U+2035.
+QUOTE_LIKE = frozenset('"＂′″‵‶')
+
+
 def _label(text, limit: int = 80) -> str:
-    """Posting text made safe for a prompt: no control, format or unassigned characters, one line, at most limit
-    characters, and no double quotes (the reason quotes it)."""
-    text = "".join(" " if c.isspace() else c for c in str(text)
-                   if c.isspace() or not unicodedata.category(c).startswith("C"))
-    text = " ".join(text.replace('"', "'").split())
+    """Posting text made safe for a prompt: NFKC, no control, format, unassigned or combining characters, every quote
+    look-alike as ', one line, at most limit characters."""
+    out = []
+    for c in unicodedata.normalize("NFKC", str(text)):
+        cat = unicodedata.category(c)
+        if c.isspace():
+            out.append(" ")
+        elif cat[0] in "CM":
+            continue
+        else:
+            out.append("'" if cat in ("Pi", "Pf") or c in QUOTE_LIKE else c)
+    text = " ".join("".join(out).split())
     return text if len(text) <= limit else text[:limit] + "…"
 
 

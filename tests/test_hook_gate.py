@@ -1066,6 +1066,33 @@ def test_new_own_scripts_pass(cache, name):
     assert hook_gate._is_own_script(_cmd(root, name, "show"), extra)
 
 
+FINAL_CALLS = [  # a click, or Enter/Return, on a known browser server
+    ("mcp__plugin_playwright_playwright__browser_click", {"ref": "e1", "element": "Submit"}),
+    ("mcp__playwright__browser_click", {"ref": "e1"}),
+    ("mcp__plugin_chrome-devtools-mcp_chrome-devtools__click", {"uid": "1_2"}),
+    ("mcp__chrome-devtools__click", {"uid": "1_2"}),
+    ("mcp__puppeteer__puppeteer_click", {"selector": "#submit"}),
+    ("mcp__plugin_playwright_playwright__browser_press_key", {"key": "Enter"}),
+    ("mcp__plugin_chrome-devtools-mcp_chrome-devtools__press_key", {"key": "Return"}),
+    ("mcp__claude-in-chrome__computer", {"action": "left_click", "coordinate": [1, 2]}),
+    ("mcp__claude-in-chrome__computer", {"action": "key", "text": "Enter"})]
+NOT_FINAL_CALLS = [  # browser-submit tools that ask, but are not the final Submit click
+    ("mcp__plugin_playwright_playwright__browser_press_key", {"key": "Tab"}),
+    ("mcp__plugin_playwright_playwright__browser_type", {"ref": "e1", "text": "hello"}),
+    ("mcp__plugin_playwright_playwright__browser_type", {"ref": "e1", "text": "hello", "submit": True}),
+    ("mcp__plugin_chrome-devtools-mcp_chrome-devtools__fill", {"uid": "1_2", "value": "x"}),
+    ("mcp__plugin_playwright_playwright__browser_drag", {"startRef": "e1", "endRef": "e2"}),
+    ("mcp__plugin_playwright_playwright__browser_fill_form", {"fields": []}),
+    ("mcp__plugin_playwright_playwright__browser_select_option", {"ref": "e1", "values": ["a"]}),
+    ("mcp__plugin_chrome-devtools-mcp_chrome-devtools__press_key", {"key": "Tab"}),
+    ("mcp__plugin_chrome-devtools-mcp_chrome-devtools__type_text", {"text": "x"}),
+    ("mcp__claude-in-chrome__form_input", {"ref": "r1", "value": "x"}),
+    ("mcp__plugin_playwright_playwright__browser_evaluate", {"function": "() => form.submit()"}),
+    ("mcp__plugin_chrome-devtools-mcp_chrome-devtools__evaluate_script", {"function": "() => 1"}),
+    ("mcp__plugin_browser-use_browser-use__browser_exec", {"code": "click('#submit')"}),
+    ("mcp__claude-in-chrome__javascript_tool", {"text": "form.submit()"}),
+    ("mcp__claude-in-chrome__computer", {"action": "key", "text": "Tab"}),
+    ("mcp__claude-in-chrome__computer", {"action": "type", "text": "hi"})]
 FINAL_SUBMIT = 'FINAL SUBMIT (allow only if this click submits the application): "T" at "Acme"'
 
 
@@ -1124,10 +1151,12 @@ def test_final_submit_reason_in_gate(data):
     board.submit_intent(data, "a1", now=time.time() - 601)
     assert run_hook(data, {"tool_name": BROWSER_SUBMIT[0], "tool_input": {"ref": "e1"}})["permissionDecisionReason"] == plain
     board.submit_intent(data, "a1")
-    for tool in BROWSER_SUBMIT:
-        ti = {"action": "left_click", "coordinate": [1, 2]} if tool.endswith("__computer") else {"ref": "e1"}
+    for tool, ti in FINAL_CALLS:
         out = run_hook(data, {"tool_name": tool, "tool_input": ti})
         assert (out["permissionDecision"], out["permissionDecisionReason"]) == ("ask", FINAL_SUBMIT), tool
+    for tool, ti in NOT_FINAL_CALLS:
+        out = run_hook(data, {"tool_name": tool, "tool_input": ti})
+        assert (out["permissionDecision"], out["permissionDecisionReason"]) == ("ask", plain), tool
     for tool in BROWSER_READ:
         assert decision(run_hook(data, {"tool_name": tool, "tool_input": {}})) == "allow"
     board.submit_intent(data, "b2")  # two fresh intents: no job can be named
@@ -1549,3 +1578,13 @@ def test_tracker_applied_paths_denied_in_shell(data, cache, command):
     root, _, extra = cache
     for tool in ("Bash", "PowerShell"):
         assert _sh(data, extra, command, tool=tool) == "deny", (tool, command)
+
+
+@pytest.mark.parametrize("raw,want", [
+    ("Dev” at “Real Co", "Dev' at 'Real Co"), ("Dev＂ at ＂Real Co", "Dev' at 'Real Co"),
+    ("Dev″ at ″Real", "Dev'' at ''Real"), ("Dev‶ at ‶Real", "Dev'' at ''Real"),
+    ("Dev« at »Real", "Dev' at 'Real"), ("Dev" + "́" * 80, "Dev"),
+    ("Ａｌｌｏｗ", "Allow")])
+def test_label_normalizes_quotes_marks_and_width(raw, want):
+    import hook_gate
+    assert hook_gate._label(raw) == want

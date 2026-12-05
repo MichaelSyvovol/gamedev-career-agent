@@ -1,7 +1,9 @@
 """PostToolUse hook: move a board-approved card to `applied` after a confirmed send or an allowed final submit.
 
 Trusted: the event's tool name and tool response. The agent-written tool input only maps the call to a board-approved
-job (approval.board_job_for_call); an unmapped call moves nothing. Silent on any failure: exit 0, nothing written.
+job (approval.board_job_for_call) or, for a browser call, tells a click or Enter key from typing; an unmapped call moves
+nothing. A form submitted by a script (evaluate, javascript, exec) moves no card: the owner moves it on the board.
+Silent on any failure: exit 0, nothing written.
 """
 import json
 import os
@@ -80,7 +82,7 @@ def handle(raw: bytes, env, now: float | None = None) -> None:
             evidence = {"via": "djinni", "djinni_job_id": str(int(tool_input["job_id"]))}
     elif hook_gate._final_submit_call(tool, tool_input):
         intents = board.fresh_intents(root, now)
-        if len(intents) != 1 or payload is None:
+        if len(intents) != 1 or payload is None or not approval.board_approved(root, intents[0]["id"]):
             return
         intent = intents[0]
         job, evidence = intent["id"], {"via": "form"}
