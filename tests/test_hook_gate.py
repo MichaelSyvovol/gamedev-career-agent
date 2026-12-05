@@ -1337,3 +1337,80 @@ def test_headless_navigate_strict_urls(data, cache):
     for url in ("https://itch.io", "https://itch.io/", "https://itch.io:443/jobs?x=1#y", "https://jobs.itch.io/x",
                 "itch.io/jobs"):
         assert nav(url) == "allow", url
+
+
+# Round 3: bare names headless, UNC and volume aliases, more ~/.claude* names
+
+
+@pytest.mark.parametrize("name,args", [
+    ("market", "export --out CLAUDE.md"), ("market", "export --out=CLAUDE.md"), ("market", "export --ou CLAUDE.local.md"),
+    ("store", "new --out CLAUDE.md"), ("queries", 'record --history-file CLAUDE.md --query "game dev"'),
+    ("market", "export --out claude.MD"), ("market", "export --out .mcp.json"), ("market", "export --out settings.json"),
+    ("market", "export --out settings.local.json"), ("market", "export --out browse-optin.json"),
+    ("market", "export --out .claude"), ("market", "export --out=.mcp.json")])
+def test_headless_bare_protected_names_denied(data, cache, name, args):
+    root, _, extra = cache
+    cwd = data / "routines" / "tmp" / "run1"
+    cwd.mkdir(parents=True)
+    assert _sh(data, {**extra, **HEADLESS}, _cmd(root, name, args), cwd=str(cwd)) == "deny", args
+
+
+@pytest.mark.parametrize("name,args", [
+    ("pdf", "--id acme.dev-1"), ("watchlist", "add boards.example.test"), ("settings", "show"),
+    ("queries", 'record --history-file {d}/runs/r1/h.json --query "game dev"'), ("tracker", "show --id j1")])
+def test_headless_bare_names_pass(data, cache, name, args):
+    root, _, extra = cache
+    cwd = data / "routines" / "tmp" / "run1"
+    cwd.mkdir(parents=True)
+    cmd = _cmd(root, name, args.format(d=str(data).replace("\\", "/")))
+    assert _sh(data, {**extra, **HEADLESS}, cmd, cwd=str(cwd)) == "allow", cmd
+
+
+def _aliases(target: Path):
+    """UNC, loopback, device-UNC and volume spellings of a local path."""
+    t = str(target.resolve())
+    drive, rest = t[0], t[2:]  # "C", backslash + "Users..."
+    vol = "Volume{0e4a6c2c-0000-0000-0000-100000000000}"
+    bs, two = chr(92), chr(92) * 2
+    return [f"{two}localhost{bs}{drive}$" + rest, f"{two}127.0.0.1{bs}{drive.lower()}$" + rest,
+            f"{two}?{bs}UNC{bs}localhost{bs}{drive}$" + rest, f"{two}?{bs}{vol}" + rest,
+            f"//?/{vol}" + rest.replace(bs, "/"), f"//localhost/{drive}$" + rest.replace(bs, "/"),
+            f"{two}server{bs}share{bs}x.json", "//server/share/x.json"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows path aliases")
+def test_unc_and_volume_aliases_denied_for_file_tools(data, cache):
+    root, _, extra = cache
+    (root / "scripts" / "hook_gate.py").write_text("", encoding="utf-8")
+    targets = _aliases(root / "scripts" / "hook_gate.py") + _aliases(data / ".mcp.json") + _aliases(data / "notes.md")
+    for mode in ({}, HEADLESS):
+        for p in targets:
+            for tool in ("Write", "Edit"):
+                assert _gate(data, {"tool_name": tool, "tool_input": {"file_path": p}}, {**extra, **mode}) == "deny", p
+    ok = chr(92) * 2 + "?" + chr(92) + str((data / "notes.md").resolve())  # a device path that normalises to a drive letter
+    assert _gate(data, {"tool_name": "Write", "tool_input": {"file_path": ok}}, extra) == "allow"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows path aliases")
+def test_unc_aliases_denied_for_shell_writes(data, cache):
+    root, _, extra = cache
+    for p in _aliases(data / ".mcp.json")[:3] + _aliases(data / "notes.md")[:2]:
+        for cmd in (f"echo x > '{p}'", f"cp x '{p}'", f'Set-Content -Path "{p}" -Value x'):
+            for tool in ("Bash", "PowerShell"):
+                for mode in ({}, HEADLESS):
+                    assert _sh(data, {**extra, **mode}, cmd, tool=tool) == "deny", (tool, cmd)
+    assert _sh(data, extra, f"cat '{_aliases(data / 'notes.md')[0]}'") == "allow"  # reads keep their prompt
+
+
+@pytest.mark.parametrize("arg", ["--out //server/share/x.json", "--out " + chr(92) * 2 + r"server\share\x.json",
+                                 "--out=//server/share/x.json", '--out "//server/share/x.json"'])
+def test_own_script_unc_args_denied(data, cache, arg):
+    root, _, extra = cache
+    assert _both(data, extra, _cmd(root, "market", "export " + arg)) == ("deny", "deny"), arg
+
+
+@pytest.mark.parametrize("sub", ["rules/x.md", "output-styles/x.md", "plugins/x.json", "agents/x.md", "commands/x.md"])
+def test_own_script_args_to_more_claude_home_names_denied(data, cache, sub):
+    root, home, extra = cache
+    target = f"{str(home).replace(chr(92), '/')}/.claude-personal/{sub}"
+    assert _both(data, extra, _cmd(root, "queries", f"record --history-file {target}")) == ("deny", "deny"), sub

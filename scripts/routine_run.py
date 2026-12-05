@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -134,13 +135,15 @@ def run(routine: str, data: Path, claude_path: str | None = None) -> int:
     if not taken:
         _log(log, f"{routine}: another routine holds the lock, skipped")
         return 0
+    cwd = None
     try:
         tg = _telegram_root() if routine == "morning" and settings["summary"]["telegram"] else None
         argv = R.routine_argv(routine, PLUGIN_ROOT, data, claude, tg)
         _log(log, f"{routine}: start{' with telegram' if tg else ''}")
         timeout = _timeout(routine)
-        cwd = folder / "cwd"  # empty, gate-protected: no project settings, CLAUDE.md or .mcp.json can be planted here
-        cwd.mkdir(exist_ok=True)
+        # a fresh empty folder per run, under the gate-protected routines/: nothing planted by one run reaches the next
+        (folder / "tmp").mkdir(exist_ok=True)
+        cwd = Path(tempfile.mkdtemp(dir=folder / "tmp"))
         env = {**os.environ, "CAREER_HUNTER_HEADLESS": "1", "CAREER_HUNTER_DATA": str(data)}
         with open(log, "ab") as out:
             # the log file, not a pipe: orphaned children must not block us after a timeout
@@ -162,6 +165,10 @@ def run(routine: str, data: Path, claude_path: str | None = None) -> int:
         _log(log, f"{routine}: failed to start claude: {e}")
         return 1
     finally:
+        if cwd is not None:
+            shutil.rmtree(cwd, ignore_errors=True)
+            if cwd.exists():
+                _log(log, f"{routine}: could not remove the run folder {cwd.name}")
         lock.unlink(missing_ok=True)
 
 

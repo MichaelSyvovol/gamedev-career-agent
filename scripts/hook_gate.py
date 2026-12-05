@@ -114,7 +114,7 @@ SHELL_MUTATION = re.compile(
 OWN_SCRIPTS = ("pipeline", "tracker", "queries", "plaintext", "setup_profile", "doctor", "factcheck", "render", "voice", "research", "telegram_import", "pdf", "browse_budget", "store", "board", "accounts", "telegram_jobs_import", "linkedin_import", "gmail_alerts", "watchlist", "market", "backfill", "cv_template", "settings", "routines", "followup", "summary")
 UNSAFE_ARG_CHARS = re.compile(r"[;&|`$()<>%^\r\n]")
 # Claude Code reads these under ~/.claude*/ (CLAUDE.md, agents, skills, commands, channel access, hooks, settings).
-HOME_CLAUDE_NAMES = ("claude.md", "agents", "skills", "commands", "channels", "hooks")
+HOME_CLAUDE_NAMES = ("claude.md", "agents", "skills", "commands", "channels", "hooks", "rules", "output-styles", "plugins")
 # Files in the data folder that would configure a session started there, and the routine runner's own folder.
 DATA_PROTECTED = (".claude", ".mcp.json", "claude.md", "routines")
 DATA_FLAGS = ("--root", "--data-dir")  # headless: the data folder is fixed by the runner
@@ -383,6 +383,12 @@ def _args_ok(tokens, env, cwd) -> bool:
                 continue
         else:
             value = tok
+        if _unc_alias(value):
+            return False
+        if headless and not WEB_URL_ARG.fullmatch(value):  # bare names too: the run's cwd must stay clean
+            named = _arg_path(value.replace("\\", "/"), home, cwd)
+            if named is None or _protected_name(named):
+                return False
         strict = _path_token(value)
         if not (strict or not headless and _pathlike(value)):  # headless: dotted IDs and hosts are not paths
             continue
@@ -396,6 +402,27 @@ def _args_ok(tokens, env, cwd) -> bool:
         if headless and strict and not (_under_ci(path, data / "runs") or _under_ci(path, data / "jobs")):
             return False
     return True
+
+
+def _protected_name(path: Path) -> bool:
+    """Any part of the path is a session-config or gate file name (CLAUDE*.md, .mcp.json, .claude*, settings*.json,
+    approvals, the browse opt-in, the gate log)."""
+    for p in (path, path.resolve()):
+        for part in Path(_undevice(str(p))).parts:
+            n = _bare(part)
+            if (n.startswith(".claude") or n in (".mcp.json", "approvals", OPTIN_FILE, GATE_LOG)
+                    or fnmatch.fnmatch(n, "claude*.md") or fnmatch.fnmatch(n, "settings*.json")):
+                return True
+    return False
+
+
+def _unc_alias(text: str) -> bool:
+    """A path starting with two slashes (either kind) that is not a drive-letter path once a device prefix is removed:
+    UNC and loopback shares, device UNC, volume GUIDs. Such aliases defeat every prefix compare."""
+    t = text.strip("'\"")
+    if not t.replace("\\", "/").startswith("//"):
+        return False
+    return not re.match(r"[A-Za-z]:(?:[\\/]|$)", _undevice(t))
 
 
 def _is_own_script(command, env, cwd=None) -> bool:
@@ -455,6 +482,8 @@ def _shell_paths_protected(text: str, cwd: str, env) -> bool:
     home config)."""
     home = _home(env)
     for tok in re.split(r"[\s;&|<>()=,'\"`]+", text):  # text holds the raw and the flattened spelling
+        if _unc_alias(tok):
+            return True
         if _pathlike(tok):
             path = _arg_path(tok, home, cwd)
             if path is not None and (_data_config(path, env) or _headless(env) and _claude_home(path, env)):
@@ -476,6 +505,8 @@ def _touches_protected(tool: str, tool_input: dict, cwd: str, env, datadir) -> b
         return True
     protected = (datadir.resolve_data_dir(env) / "approvals").resolve()
     for p in paths:
+        if _unc_alias(p):
+            return True
         path = Path(p)
         if path.drive and not path.root:  # "C:x" resolves against a per-drive cwd the hook cannot see
             return True

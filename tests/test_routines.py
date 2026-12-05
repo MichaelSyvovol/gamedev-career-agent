@@ -423,12 +423,16 @@ def test_runner_lock_and_missing_claude(tmp_path):
     assert done.returncode == 0, done.stderr
     got = json.loads(rec.read_text(encoding="utf-8"))
     assert got["argv"] == R.routine_argv("gmail", REPO, data, "claude", None)[1:]
-    assert Path(got["cwd"]).resolve() == (data / "routines" / "cwd").resolve()
-    assert not any((data / "routines" / "cwd").iterdir())
+    first = Path(got["cwd"])
+    assert first.parent.resolve() == (data / "routines" / "tmp").resolve()
+    assert not first.exists()  # removed after the run
     assert got["headless"] == "1" and Path(got["data"]).resolve() == data.resolve()
     log = (data / "routines" / "gmail.log").read_text(encoding="utf-8")
     assert '"result": "ok"' in log and "to stderr" in log and "exit 0" in log
     assert not (data / "routines" / "lock").exists()
+    assert _run(data, "gmail", path, FAKE_CLAUDE_OUT=str(rec)).returncode == 0
+    second = Path(json.loads(rec.read_text(encoding="utf-8"))["cwd"])
+    assert second != first and not second.exists() and not any((data / "routines" / "tmp").iterdir())
 
 
 def test_runner_dead_pid_lock_is_stale_and_corrupt_settings_refused(tmp_path):
