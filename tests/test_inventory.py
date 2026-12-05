@@ -20,7 +20,7 @@ def _repo_counts() -> dict:
         "agents": len(list((ROOT / "agents").glob("*.md"))),
         "hook_events": len(hooks),
         "hook_matchers": sum(1 for e in entries if e.get("matcher")),
-        "eval_cases": len([p for p in (ROOT / "evals").iterdir() if p.is_dir()]),
+        "eval_cases": len([p for p in (ROOT / "evals").iterdir() if (p / "prompt.md").is_file()]),  # local run output (evals/results/) is not a case
         "cli_scripts": len(list((ROOT / "scripts").glob("*.py"))),
         "library_modules": len([p for p in (ROOT / "scripts" / "hunter").glob("*.py") if p.name != "__init__.py"]),
         "test_files": len(list((ROOT / "tests").glob("test_*.py"))),
