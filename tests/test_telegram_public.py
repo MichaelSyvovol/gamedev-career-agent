@@ -186,3 +186,9 @@ def test_title_needs_page_flag():
     assert [o.get("title_needs_page", False) for o in out] == [False, True, True]
     out = json.loads(_run("--html", str(FIX), "--group", "examplejobs").stdout)
     assert not any(o.get("title_needs_page") for o in out)
+
+
+def test_og_title_quotes_in_pairs():
+    from hunter.telegram_public import og_title
+    assert og_title('<meta property="og:title" content="Studio\'s Senior Dev">') == "Studio's Senior Dev"
+    assert og_title("<meta property='og:title' content='The \"Lead\" Artist'>") == 'The "Lead" Artist'

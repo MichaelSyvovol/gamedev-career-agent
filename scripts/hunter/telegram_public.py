@@ -69,7 +69,7 @@ _OG = re.compile(r"<meta\b[^>]*>", re.I)
 
 def og_title(html: str) -> str | None:
     for m in _OG.finditer(html):
-        a = {k.lower(): v for k, v in re.findall(r"""([\w:-]+)\s*=\s*["']([^"']*)["']""", m.group(0))}
+        a = {k.lower(): d or q for k, d, q in re.findall(r"""([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')""", m.group(0))}
         if a.get("property", "").lower() == "og:title" and a.get("content", "").strip():
             return _html.unescape(a["content"]).strip()[:120]
     return None
@@ -86,7 +86,7 @@ def title_needs_page(text: str, link: str | None) -> bool:
 
 def _title(text: str, link: str | None = None) -> str:
     ls = _lines(text)
-    if ls and _ROLE.search(ls[0]):
+    if _first_line_has_role(text):
         return ls[0][:120]
     slug = slug_title(link) if link else None
     if slug:
