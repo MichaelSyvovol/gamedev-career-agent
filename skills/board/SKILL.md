@@ -59,4 +59,4 @@ Give the owner the file path and say plainly: the page is read-only, moves made 
 
 - The board is as fresh as the last sync (`meta/sync.at` is shown on the page).
 - Sending from the page needs the Gmail connector in claude.ai and the owner's allow; a PDF can be attached only where the viewer supports file arguments, otherwise the letter carries `cv_link` (from `profile.json`, https only).
-- The email channel is a heuristic, and the recipient is typed by the owner on the page until drafts record it.
+- The email channel is a heuristic, and the recipient is typed by the owner on the page (the move carries it as `recipient`, `board.py pull` keeps it in `approved.json`, and the Gmail gate compares it).

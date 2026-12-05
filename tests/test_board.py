@@ -29,13 +29,20 @@ def fill(root, i="a1"):
 
 def test_card_fields(tmp_path):
     seed(tmp_path)
-    c = board.build_cards(tmp_path, starred={"Acme"})[0]
+    c = board.build_cards(tmp_path)[0]
     assert (c["title"], c["company"], c["source"], c["url"]) == ("Gameplay Programmer", "Acme", "s1", "https://x.test/a1")
-    assert (c["score"], c["band"], c["state"], c["star"], c["applied"]) == (7.5, "good", "drafted", True, False)
+    assert (c["score"], c["band"], c["state"], c["star"], c["applied"]) == (7.5, "good", "drafted", False, False)
     assert c["known"] is None and c["market"] is None  # no run result yet
     assert len(c["summary"].splitlines()) <= 3 and len(c["summary"]) <= 300
     assert set(c["readiness"]) == {"cv", "pdf", "cover_letter", "email", "factcheck"}
-    assert board.build_cards(tmp_path)[0]["star"] is False
+
+
+def test_star_comes_from_the_stored_watchlist_posting(tmp_path):
+    seed(tmp_path, i="w1", src="watchlist:Acme", star=True)
+    seed(tmp_path, i="n1", src="s1", star=True)
+    seed(tmp_path, i="p1", src="watchlist:Acme")
+    by = {c["id"]: c["star"] for c in board.build_cards(tmp_path)}
+    assert by == {"w1": True, "n1": False, "p1": False}
 
 
 def test_readiness_flags(tmp_path):
@@ -256,3 +263,23 @@ def test_approve_write_is_atomic_and_rolls_back(tmp_path, monkeypatch):
     monkeypatch.setattr(tracker, "_move", lambda *a: (_ for _ in ()).throw(OSError("tracker")))
     assert not board.apply_moves(tmp_path, [{"id": "a1", "to": "approved", "draft_hash": h}])[0]["ok"]
     assert (j / "approved.json").read_text(encoding="utf-8") == "OLD" and not list(j.glob("*.tmp"))
+
+
+def test_approve_records_the_typed_recipient(tmp_path):
+    seed(tmp_path, text="Apply by email.")
+    j = drafts(tmp_path)
+    move = {"id": "a1", "to": "approved", "draft_hash": board.draft_hash(j)}
+    for bad in ("a@b.test, c@d.test", "x@y.test\nBcc: z@y.test", "Hire <hire@acme.test> <@x.y:a@b.c>", "nope", 5):
+        assert not board.apply_moves(tmp_path, [dict(move, recipient=bad)])[0]["ok"]
+    assert not (j / "approved.json").exists() and tracker.load(tmp_path)[0]["state"] == "drafted"
+    assert board.apply_moves(tmp_path, [dict(move, recipient=" Hire@Acme.test ")])[0]["ok"]
+    assert json.loads((j / "approved.json").read_text(encoding="utf-8"))["recipient"] == "hire@acme.test"
+
+
+def test_approve_without_recipient_still_works_and_header_must_agree(tmp_path):
+    seed(tmp_path, text="Apply by email.")
+    j = drafts(tmp_path, "Subject: Hello\nTo: jobs@acme.test\n\nBody text\n")
+    move = {"id": "a1", "to": "approved", "draft_hash": board.draft_hash(j)}
+    assert not board.apply_moves(tmp_path, [dict(move, recipient="other@acme.test")])[0]["ok"]
+    assert board.apply_moves(tmp_path, [move])[0]["ok"]
+    assert "recipient" not in json.loads((j / "approved.json").read_text(encoding="utf-8"))

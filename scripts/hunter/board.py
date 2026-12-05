@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import market as mkt, store, tracker
+from .approval import _addrs
 from .datadir import job_dir, write_atomic
 from .models import Opportunity
 from .urls import public_https
@@ -115,7 +116,7 @@ def salary_compare(posting: Opportunity | None, matrix: dict | None, fx: dict | 
 
 
 def card(row: dict, posting: Opportunity | None, job: Path | None, market: dict | None,
-         starred: set[str] = frozenset(), known: float | None = None, cv_link: str | None = None,
+         known: float | None = None, cv_link: str | None = None,
          compare: str = "unknown") -> dict:
     source = row["sources"].split(";")[0] if row["sources"] else ""
     try:
@@ -131,13 +132,14 @@ def card(row: dict, posting: Opportunity | None, job: Path | None, market: dict 
         "summary": _summary(posting.text) if posting else "", "state": row["state"],
         "readiness": readiness(job) if job else dict.fromkeys(READY_KEYS, False),
         "applied": bool(posting and posting.applied) or row["state"] in _APPLIED,
-        "star": row["company"] in starred, "market": market, "salary": _salary(posting), "salary_compare": compare,
+        "star": bool(posting and posting.star and any(x.startswith("watchlist:") for x in posting.sources)),
+        "market": market, "salary": _salary(posting), "salary_compare": compare,
         "local": str(job) if drafts else None, "draft_hash": dh, "payload": pay,
         "payload_hash": payload_hash(pay) if pay else None,
     }
 
 
-def build_cards(root: Path, starred: set[str] = frozenset()) -> list[dict]:
+def build_cards(root: Path) -> list[dict]:
     out, known = [], _known(root)
     try:
         cv_link = json.loads((Path(root) / "profile.json").read_text(encoding="utf-8")).get("cv_link")
@@ -151,12 +153,26 @@ def build_cards(root: Path, starred: set[str] = frozenset()) -> list[dict]:
     for r in tracker.load(root):
         job = job_dir(root, r["id"], create=False)
         posting = store.load_posting(root, r["id"])
-        out.append(card(r, posting, job if job.is_dir() else None, None, starred,
+        out.append(card(r, posting, job if job.is_dir() else None, None,
                         known.get(r["id"]), cv_link, salary_compare(posting, matrix, fx)))
     return out
 
 
-def _approve(root: Path, id: str, want: str | None) -> None:
+def _recipient(job: Path, value) -> str | None:
+    """The one address the owner typed on the board, lowercased; it must agree with a To: line in email.txt."""
+    if value is None:
+        return None
+    found = _addrs(value)
+    if len(found) != 1:
+        raise ValueError("recipient must be exactly one plain email address")
+    head = (_read(job / "email.txt") or "").partition("\n\n")[0]
+    header = re.findall(r"^To: *(.*)$", head, re.MULTILINE)
+    if header and _addrs(header) != found:
+        raise ValueError("recipient differs from the To: line in email.txt")
+    return found[0]
+
+
+def _approve(root: Path, id: str, want: str | None, recipient=None) -> None:
     job = job_dir(root, id, create=False)
     try:
         current = draft_hash(job)
@@ -164,10 +180,11 @@ def _approve(root: Path, id: str, want: str | None) -> None:
         raise ValueError("no complete draft to approve") from None
     if want != current:
         raise ValueError("draft_hash does not match the current drafts")
+    addr = _recipient(job, recipient)
     rec = job / "approved.json"
     old = rec.read_bytes() if rec.exists() else None
-    write_atomic(rec, json.dumps({"draft_hash": current, "via": "board", "approved_at": datetime.now(
-        timezone.utc).isoformat(timespec="seconds")}, indent=2))
+    write_atomic(rec, json.dumps({"draft_hash": current, "via": "board", **({"recipient": addr} if addr else {}),
+                                    "approved_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}, indent=2))
     try:
         tracker._move(root, id, "approved", "approved on the board")
     except BaseException:
@@ -183,7 +200,7 @@ def apply_moves(root: Path, moves: list[dict]) -> list[dict]:
             if not isinstance(m, dict):
                 raise ValueError("move must be an object")
             if m.get("to") == "approved":
-                _approve(root, id, m.get("draft_hash"))
+                _approve(root, id, m.get("draft_hash"), m.get("recipient"))
             else:
                 tracker.owner_move(root, id, m.get("to"), "moved on the board")
             results.append({"id": id, "ok": True, "reason": ""})

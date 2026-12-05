@@ -150,7 +150,7 @@ def test_approve_escapes_control_characters(tmp_path):
 
 
 def _board_job(root, state="approved", id="a1", url="https://x.test/a1", email="Subject: Hello\n\nBody text\n",
-               source="s", text="Apply by email."):
+               source="s", text="Apply by email.", recipient=None):
     from hunter import board, store, tracker
     from hunter.datadir import job_dir
     from hunter.models import Opportunity
@@ -163,7 +163,8 @@ def _board_job(root, state="approved", id="a1", url="https://x.test/a1", email="
     for n in ("cv.md", "cover-letter.txt", "email.txt"):
         (j / n).write_text(email if n == "email.txt" else n, encoding="utf-8")
     if state == "approved":
-        assert board.apply_moves(root, [{"id": id, "to": "approved", "draft_hash": board.draft_hash(j)}])[0]["ok"]
+        move = {"id": id, "to": "approved", "draft_hash": board.draft_hash(j)}
+        assert board.apply_moves(root, [dict(move, recipient=recipient) if recipient else move])[0]["ok"]
     return j
 
 

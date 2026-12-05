@@ -169,6 +169,17 @@ def _payload(root: Path, row: dict) -> dict | None:
     return pay
 
 
+def _approved_to(root: Path, job_id: str, pay: dict) -> list[str]:
+    """The recipient the owner approved: approved.json's (typed on the board), else the To: line of email.txt."""
+    from .datadir import job_dir
+    try:
+        rec = json.loads((job_dir(root, job_id, create=False) / "approved.json").read_text(encoding="utf-8"))
+        got = _addrs(rec.get("recipient")) if isinstance(rec, dict) and "recipient" in rec else []
+    except (OSError, ValueError):
+        got = []
+    return got or _addrs(pay["to"])
+
+
 def _extra_keys(tool_input: dict, allowed: tuple[str, ...]) -> bool:
     return any(k not in allowed and v for k, v in tool_input.items())  # False, 0, "", [], {} and None are empty
 
@@ -212,7 +223,7 @@ def board_job_for_call(root: Path, tool: str, tool_input: dict) -> tuple[str, st
                     continue
                 pay = _payload(root, r)
                 if (pay and pay["channel"] == "email" and pay["subject"] and tool_input.get("subject") == pay["subject"]
-                        and _addrs(pay["to"]) == to and _body_ok(tool_input.get("body"), pay)):
+                        and _approved_to(root, r["id"], pay) == to and _body_ok(tool_input.get("body"), pay)):
                     hits.append(r["id"])
             if len(hits) == 1:
                 return hits[0], "recipient, subject, body"

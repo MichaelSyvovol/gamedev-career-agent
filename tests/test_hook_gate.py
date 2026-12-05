@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from hunter import render
 from hunter.approval import action_from_tool_input, write_record
 
 HOOK = Path(__file__).resolve().parent.parent / "scripts" / "hook_gate.py"
@@ -461,7 +462,8 @@ DJ = "mcp__djinni__apply_to_job"
 LETTER = "cover-letter.txt"
 SEND = "mcp__claude_ai_Gmail__send_message"
 BODY = "Hello, I would like to apply."
-MAIL = "Subject: Gameplay role\nTo: Hire@Example.com\n\nHello, I would like to apply.\n"
+MAIL = render.message_text({"kind": "email", "subject": "Gameplay role", "sentences": [{"text": BODY}]})
+MAILKW = {"email": MAIL, "recipient": "Hire@Example.com"}  # render.py writes no To: line; the owner types it on the board
 
 
 def _djinni(data, **kw):
@@ -509,10 +511,29 @@ def test_board_approval_wrong_tracker_state_denied(data):
 
 
 def test_gmail_send_matches_approved_recipient_and_subject(data):
-    _board_job(data, email=MAIL)
+    _board_job(data, **MAILKW)
     ti = {"to": ["hire@example.com"], "subject": "Gameplay role", "body": BODY + "\r\n"}
     out = run_hook(data, {"tool_name": SEND, "tool_input": ti})
     assert out["permissionDecision"] == "ask" and "a1" in out["permissionDecisionReason"]
+
+
+def test_gmail_send_real_render_output_needs_the_board_recipient(data):
+    assert "To:" not in MAIL
+    ti = {"to": ["hire@example.com"], "subject": "Gameplay role", "body": BODY}
+    _board_job(data, email=MAIL)  # approved without a recipient: nothing to compare against
+    assert _ask(data, SEND, ti) == "deny"
+
+
+def test_gmail_send_uses_recipient_typed_on_the_board(data):
+    _board_job(data, **MAILKW)
+    ti = {"to": ["hire@example.com"], "subject": "Gameplay role", "body": BODY}
+    assert _ask(data, SEND, ti) == "ask"
+    assert _ask(data, SEND, {**ti, "to": ["other@example.com"]}) == "deny"
+
+
+def test_gmail_send_falls_back_to_to_header_in_email_txt(data):
+    _board_job(data, email="Subject: Gameplay role\nTo: Hire@Example.com\n\n" + BODY + "\n")
+    assert _ask(data, SEND, {"to": ["hire@example.com"], "subject": "Gameplay role", "body": BODY}) == "ask"
 
 
 @pytest.mark.parametrize("ti", [
@@ -529,21 +550,21 @@ def test_gmail_send_matches_approved_recipient_and_subject(data):
     {"to": ["hire@example.com"], "subject": "Gameplay role", "body": BODY, "attachments": ["a.pdf"]},
 ])
 def test_gmail_send_mismatch_denied(data, ti):
-    _board_job(data, email=MAIL)
+    _board_job(data, **MAILKW)
     assert _ask(data, SEND, ti) == "deny"
 
 
 def test_gmail_send_stale_or_ambiguous_denied(data):
-    j = _board_job(data, email=MAIL)
+    j = _board_job(data, **MAILKW)
     ti = {"to": ["hire@example.com"], "subject": "Gameplay role", "body": BODY}
-    _board_job(data, id="b2", url="https://x.test/b2", email=MAIL)
+    _board_job(data, id="b2", url="https://x.test/b2", **MAILKW)
     assert _ask(data, SEND, ti) == "deny"  # two approved jobs match
     (j / "cv.md").write_text("changed", encoding="utf-8")
     assert _ask(data, SEND, ti) == "ask"  # b2 alone now matches
 
 
 def test_gmail_body_with_cv_link_line_is_ok(data):
-    _board_job(data, email=MAIL)
+    _board_job(data, **MAILKW)
     (data / "profile.json").write_text(json.dumps({"cv_link": "https://cv.example.com/me"}), encoding="utf-8")
     ti = {"to": ["hire@example.com"], "subject": "Gameplay role"}
     assert _ask(data, SEND, {**ti, "body": BODY + "\n\nhttps://cv.example.com/me"}) == "ask"
@@ -551,7 +572,7 @@ def test_gmail_body_with_cv_link_line_is_ok(data):
 
 
 def test_djinni_email_channel_job_or_foreign_host_denied(data):
-    _djinni(data, text="Apply by email to hire@example.com", email=MAIL)
+    _djinni(data, text="Apply by email to hire@example.com", **MAILKW)
     assert _ask(data, DJ, {"job_id": 860544, "cover_letter": LETTER}) == "deny"
 
 
@@ -583,21 +604,21 @@ def test_hook_browser_drag_drop_ask(data, tool):
     {"to": '"attacker"@evil.test, hire@example.com'}, {"to": "hire@example.com@evil.test"},
     {"to": "hire@example.com, attacker@[127.0.0.1]"}])
 def test_gmail_send_board_path_rejects_extra_keys_and_smuggled_recipients(data, extra):
-    _board_job(data, email=MAIL)
+    _board_job(data, **MAILKW)
     ti = {"to": "hire@example.com", "subject": "Gameplay role", "body": BODY}
     assert _ask(data, SEND, ti) == "ask"
     assert _ask(data, SEND, {**ti, **extra}) == "deny"
 
 
 def test_gmail_send_board_path_tolerates_empty_extra_keys(data):
-    _board_job(data, email=MAIL)
+    _board_job(data, **MAILKW)
     ti = {"to": "hire@example.com", "subject": "Gameplay role", "body": BODY, "cc": [], "threadId": "",
           "includeSignature": False, "x": 0, "y": None, "z": {}}
     assert _ask(data, SEND, ti) == "ask"
 
 
 def test_gmail_send_board_path_rejects_source_route(data):
-    _board_job(data, email=MAIL)
+    _board_job(data, **MAILKW)
     ti = {"to": "<@evil.test:hire@example.com>", "subject": "Gameplay role", "body": BODY}
     assert _ask(data, SEND, ti) == "deny"
 

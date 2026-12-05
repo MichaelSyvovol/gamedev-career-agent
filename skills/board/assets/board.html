@@ -261,9 +261,9 @@ function openPanel(c){
  const dlg=$("panel"),p=c.payload&&typeof c.payload==="object"?c.payload:null,r=c.readiness||{};
  const sent=S.moves[c.id]?.sent||SENT.has(c.id),email=p?.channel==="email",hash=typeof c.draft_hash==="string"?c.draft_hash:"";
  const msg=h("p",{class:"small",role:"status"}),cv=safeUrl(p?.cv_link);
- const toIn=email&&S.mcp&&!p.to?h("input",{type:"text",id:"p-to",inputmode:"email",autocomplete:"off","aria-describedby":"p-to-help"}):null;
+ const toIn=email&&!p.to?h("input",{type:"text",id:"p-to",inputmode:"email",autocomplete:"off","aria-describedby":"p-to-help"}):null;
  const file=email&&S.mcp&&S.fileArgs?h("input",{type:"file",id:"p-cv",accept:"application/pdf"}):null;
- const ready=()=>!!p&&!!hash&&!sent&&(!email||!S.mcp||safeEmail(p.to||toIn?.value.trim()));
+ const ready=()=>!!p&&!!hash&&!sent&&(!email||safeEmail(p.to||toIn?.value.trim()));
  const send=h("button",{class:"btn",disabled:!ready()},email?(S.mcp?"Send from Gmail":"Approve only"):"Approve");
  toIn?.addEventListener("input",()=>{send.disabled=!ready()});
  send.addEventListener("click",()=>approve(c,p,hash,email,send,msg,file,toIn));
@@ -279,7 +279,7 @@ function openPanel(c){
    cv?[h("dt",{},"CV link"),h("dd",{},link(cv,cv))]:null,
    c.local?[h("dt",{},"Local drafts"),h("dd",{},str(c.local))]:null),
   h("div",{class:"letter",tabindex:"0","aria-label":"Letter text"},str(p?.body)||"No letter text synced."),
-  toIn?h("p",{},h("label",{for:"p-to"},"Recipient email "),toIn,h("span",{class:"small",id:"p-to-help"}," The drafts name no recipient: type the address from the posting.")):null,
+  toIn?h("p",{},h("label",{for:"p-to"},"Recipient email "),toIn,h("span",{class:"small",id:"p-to-help"}," The drafts name no recipient: type the address from the posting. Claude Code only sends to this address.")):null,
   email&&!S.mcp?h("p",{class:"small"},"Gmail is not reachable from this view. Send from Claude Code instead: press Approve only, then ask Claude to send the approved application. Claude Code asks you to confirm the exact email before it goes out."):null,
   file?h("p",{},h("label",{for:"p-cv"},"Attach the CV PDF (optional; otherwise the CV link above goes in the letter) "),file):null,
   why?h("p",{class:"tag"},why):null,msg,
@@ -293,9 +293,9 @@ async function approve(c,p,hash,email,btn,msg,file,toIn){
  try{ph=await sha256(canon(p))}catch{}
  if(!ph||ph!==c.payload_hash){msg.textContent="Refused: the letter shown does not match what Claude exported. Ask Claude to sync the board, then try again.";return}
  const rec={to:"approved",draft_hash:hash,payload_hash:ph};
+ const to=email?p.to||toIn?.value.trim():"";
+ if(email){if(!safeEmail(to)){msg.textContent="Type a valid recipient address.";btn.disabled=false;return}rec.recipient=to}
  if(!email||!S.mcp){msg.textContent="Saving…";if(await writeMove(c,rec)){msg.textContent="Approved. Claude records it at the next sync.";setTimeout(()=>$("panel").close(),900)}else{msg.textContent="Not saved.";btn.disabled=false}return}
- const to=p.to||toIn?.value.trim();
- if(!safeEmail(to)){msg.textContent="Type a valid recipient address.";btn.disabled=false;return}
  msg.textContent="Sending…";
  const f=file?.files?.[0],cv=safeUrl(p.cv_link);
  const input={to:[to],subject:str(p.subject),body:str(p.body)+(cv&&!f?"\n\nCV: "+cv:"")};
