@@ -44,7 +44,7 @@ def test_refused_apply_leaves_file_byte_identical(tmp_path):
     assert (tmp_path / "settings.json").read_bytes() == before
 
 
-@pytest.mark.parametrize("t", ["9:00", "24:00", "09:60", "0900", "", 900])
+@pytest.mark.parametrize("t", ["9:00", "24:00", "09:60", "0900", "", 900, "0٩:30"])
 def test_time_format(t):
     d = copy.deepcopy(S.DEFAULTS)
     d["routines"]["morning"]["time"] = t
@@ -110,7 +110,7 @@ def test_set_chat_needs_yes_or_terminal(tmp_path, monkeypatch):
     assert not (tmp_path / "data" / "settings.json").exists()
 
 
-def test_set_chat_env_access_path_and_subprocess_refuses_without_tty(tmp_path):
+def test_set_chat_subprocess_refuses_without_tty(tmp_path):
     r = subprocess.run([sys.executable, str(SCRIPT), "--root", str(tmp_path), "set-chat", "--id", "111", "--yes"],
                        capture_output=True, text=True, input="")
     assert r.returncode == 1 and not (tmp_path / "settings.json").exists()
@@ -128,3 +128,46 @@ def test_apply_cli_and_show(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)["changed"] == ["auto_drafts"]
     p.write_text(json.dumps({"auto_drafts": "all"}), encoding="utf-8")
     assert cli.main(["--root", str(tmp_path), "apply", "--in", str(p)]) == 1
+
+
+@pytest.mark.parametrize("v", [True, 1.0])
+def test_version_must_be_int_one(tmp_path, v):
+    with pytest.raises(ValueError):
+        S.apply(tmp_path, {"version": v})
+    d = copy.deepcopy(S.DEFAULTS)
+    d["version"] = v
+    assert S.validate(d)
+
+
+@pytest.mark.parametrize("cid", ["²", "١٢", "-5", ""])
+def test_chat_id_ascii_digits_only(tmp_path, cid):
+    f = access(tmp_path, ids=(cid,))
+    with pytest.raises(ValueError):
+        S.set_chat(tmp_path / "data", cid, f)
+
+
+@pytest.mark.parametrize("content", ["{not json", "[1]", json.dumps({"auto_drafts": "all"}), json.dumps({"routines": 5}), "[" * 100000], ids=["corrupt", "nondict", "wide", "badtype", "deep"])
+def test_bad_stored_settings_refused_untouched(tmp_path, content, capsys):
+    f = tmp_path / "settings.json"
+    f.write_text(content, encoding="utf-8")
+    before = f.read_bytes()
+    with pytest.raises(ValueError):
+        S.load(tmp_path)
+    p = tmp_path / "in.json"
+    p.write_text(json.dumps({"auto_drafts": "off"}), encoding="utf-8")
+    for argv in (["apply", "--in", str(p)], ["show"], ["clear-pending"]):
+        assert cli.main(["--root", str(tmp_path), *argv]) == 1
+    assert f.read_bytes() == before
+
+
+def test_deeply_nested_page_refused(tmp_path):
+    p = tmp_path / "in.json"
+    p.write_text("[" * 100000, encoding="utf-8")
+    assert cli.main(["--root", str(tmp_path), "apply", "--in", str(p)]) == 1
+    assert not (tmp_path / "settings.json").exists()
+
+
+def test_set_chat_env_access_override(tmp_path, monkeypatch):
+    monkeypatch.setenv("CAREER_HUNTER_TELEGRAM_ACCESS", str(access(tmp_path, ids=("333",))))
+    assert run_cli(monkeypatch, tmp_path, "--id", "333", "--yes") == 0
+    assert S.load(tmp_path / "data")["telegram_chat_id"] == "333"

@@ -47,7 +47,7 @@ def main(argv=None) -> int:
                     return 1
             S.set_chat(root, a.id, access)
             print("Telegram chat saved.")
-    except (OSError, ValueError, TypeError) as e:
+    except (OSError, ValueError, TypeError, RecursionError) as e:
         print(f"refused: {e}", file=sys.stderr)
         return 1
     return 0

@@ -18,7 +18,7 @@ DEFAULTS: dict = {
     "telegram_chat_id": None,
 }
 EVERY_HOURS = (3, 4, 6, 8, 12)
-_TIME = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d")
+_TIME = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 _SHAPE = {"morning": {"enabled", "time"}, "gmail": {"enabled", "every_hours"}, "nightly": {"enabled", "time"}}
 _TOP = set(DEFAULTS) | {"scheduler_pending"}
 
@@ -28,7 +28,7 @@ def validate(data: dict) -> list[str]:
     if not isinstance(data, dict):
         return ["settings must be an object"]
     errs = [f"unknown key {k!r}" for k in data if k not in _TOP]
-    if data.get("version") != 1:
+    if not (type(data.get("version")) is int and data["version"] == 1):
         errs.append("version must be 1")
     routines = data.get("routines")
     if not isinstance(routines, dict):
@@ -59,7 +59,7 @@ def validate(data: dict) -> list[str]:
         if s.get("language") not in ("uk", "en"):
             errs.append("summary.language must be 'uk' or 'en'")
     c = data.get("telegram_chat_id")
-    if c is not None and not (isinstance(c, str) and c.isdigit()):
+    if c is not None and not (isinstance(c, str) and c.isascii() and c.isdigit()):
         errs.append("telegram_chat_id must be null or digits")
     if "scheduler_pending" in data and not isinstance(data["scheduler_pending"], bool):
         errs.append("scheduler_pending must be true or false")
@@ -83,7 +83,7 @@ def load(root) -> dict:
         stored = json.loads(_path(root).read_text(encoding="utf-8"))
     except FileNotFoundError:
         return copy.deepcopy(DEFAULTS)
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RecursionError) as e:
         raise ValueError(f"settings.json unreadable: {e}")
     if not isinstance(stored, dict):
         raise ValueError("settings.json must be an object")
@@ -145,7 +145,7 @@ def in_allow_from(access_file: Path, chat_id: str) -> bool:
 
 
 def set_chat(root, chat_id: str, access_file: Path) -> None:
-    if not (isinstance(chat_id, str) and chat_id.isdigit()):
+    if not (isinstance(chat_id, str) and chat_id.isascii() and chat_id.isdigit()):
         raise ValueError("chat id must be digits")
     if not in_allow_from(access_file, chat_id):
         raise ValueError("that chat id is not in the Telegram plugin's allowFrom")
