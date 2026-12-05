@@ -31,7 +31,7 @@ If `plan` refuses (for example `claude` is not on PATH for cron), report the rea
 ## Interactive: remove schedule
 
 1. `routines.py plan` and show only its `remove` list. Run each command as its own shell call exactly as printed; the owner allows each.
-2. Do not run `record --installed`. Tell the owner the routines are removed from the scheduler and that `settings.json` is unchanged.
+2. `python "${CLAUDE_PLUGIN_ROOT}/scripts/routines.py" record --removed`. Do not run `record --installed`. Tell the owner the routines are removed from the scheduler and that `settings.json` is unchanged.
 
 ## Headless runbooks
 
@@ -41,17 +41,18 @@ You are started by `routine_run.py` with a fixed permission set and nobody to an
 - Bash runs only the plugin scripts listed in the permission set (no `curl`, no shell tricks, no other command). Write and Edit only under `<data>/runs/` and `<data>/jobs/`.
 - Never send, apply, submit, reply or create a Gmail draft. Local draft files under `jobs/<id>/` are allowed, only for postings in the `priority` band and only when `settings.json` `auto_drafts` is `priority` (check with `settings.py show`).
 - On any denial, tool failure or unreadable source: record it in the run's `<run>/source-status.json` (`failed` or `skipped`, with the source and reason) and continue with the next step. Never retry a denied call in another form.
-- Sync the board first and last (the `board` skill: pull, then push) when `<data>/board.json` exists. A routine that stops early still runs the final push.
+- Sync the board first and last when `<data>/board.json` exists: the `board` skill's Sync steps only (`db_query`, `db_list`, `db_write` and the plugin scripts). Never `publish_files` or `publish_version`; if the board artifact does not exist yet or its db fails, log it in `source-status.json` and skip. A routine that stops early still runs the final push.
+- Headless runs have no web access: WebFetch, WebSearch and `curl` are denied, and Chrome exists only in `nightly`. Read only through Djinni tools, `get_salary_stats`, Gmail and Drive reads, and the plugin scripts.
 - End by writing `<run>/routine-result.json`: `{"routine", "steps_done", "failed", "skipped"}`. `<run>` is `<data>/runs/<date>/`.
 
 ### morning
 
 1. Board pull (`board` skill).
-2. Discover (`discover` skill): Djinni and the company watchlist (no browser sources; those are `nightly`).
+2. Discover (`discover` skill): Djinni tools and `watchlist.py fetch` (the ATS job APIs). Companies the fetch lists as unresolved, and every other page read, are `nightly`; log them as `skipped`.
 3. Evaluate (`evaluate` skill) the new postings.
 4. Tailor (`tailor` skill) for each new `priority` posting, only when `auto_drafts` is `priority`; local files only.
 5. Follow-up scan: added by Tasks 30/31 (`followup.py`). Until it exists, record `skipped: follow-up (not installed)`.
-6. Salaries: when `<data>/market/salaries.json` is missing or older than 30 days, run the `salaries` skill's refresh.
+6. Salaries: when `<data>/market/salaries.json` is missing or older than 30 days, refresh from the Djinni `get_salary_stats` tool only (the `salaries` skill's first source). Web salary sources (DOU, levels.fyi, Glassdoor) are read in `nightly`; log them as `skipped` here.
 7. Board push (`board` skill).
 8. Today doc and Telegram summary: added by Tasks 30/31 (`summary.py build`, `summary.py text`, then the Telegram `reply` tool to the configured chat). Until `summary.py` exists, record `skipped: summary (not installed)`. If the Telegram `reply` is denied, log it and finish.
 
@@ -65,7 +66,7 @@ You are started by `routine_run.py` with a fixed permission set and nobody to an
 ### nightly
 
 1. Board pull.
-2. Browser sources from the queue, only sites with the owner's consent and within `browse_budget.py` limits (discover skill, `references/browser-mode.md`). A site without consent, a block, or an unavailable Chrome goes to `skipped` with the reason; never ask for consent.
+2. Browser sources from the queue, plus watchlist career pages that need a browser and web salary sources when the salaries file is stale: only hosts covered by `browse-optin.json` consent and within `browse_budget.py` limits (discover skill, `references/browser-mode.md`). A site without consent, a block, or an unavailable Chrome goes to `skipped` with the reason; never ask for consent.
 3. Evaluate the new postings.
 4. Board push.
 

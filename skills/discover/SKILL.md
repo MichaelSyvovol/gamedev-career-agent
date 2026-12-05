@@ -7,8 +7,7 @@ description: Use when the owner asks to find, collect or search for job vacancie
 
 Collect postings from sources the owner allows, normalize them to Opportunity JSON, record what each source returned or failed to return, and hand over the new postings to the `evaluate` skill. Read-only: this skill never applies, sends, replies, uploads, shares or submits anything.
 
-
-Headless runs (started by the `routines` skill): the same steps apply, but follow the `routines` skill's headless rules: absolute forward-slash paths under `<data>/runs/` or `<data>/jobs/`, no browser or consent prompts, and every denial is logged in `source-status.json` and skipped.
+Headless runs (started by the `routines` skill): the same steps apply, but follow the `routines` skill's headless rules: absolute forward-slash paths under `<data>/runs/` or `<data>/jobs/`, no consent prompts (browser sources only in `nightly`, only on consented hosts), and every denial is logged in `source-status.json` and skipped.
 
 ## Rules that always apply
 

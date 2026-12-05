@@ -554,3 +554,16 @@ def test_telegram_root_from_installed_plugins(tmp_path, monkeypatch):
     assert routine_run._telegram_root() is None
     monkeypatch.setenv("CAREER_HUNTER_TELEGRAM_PLUGIN", str(decoy))
     assert routine_run._telegram_root() == decoy
+
+
+def test_record_removed_clears_installed(tmp_path):
+    data = tmp_path / "data"
+    data.mkdir()
+    assert _cli("routines.py", data, "record", "--removed").returncode == 0  # nothing installed yet: harmless
+    assert _cli("routines.py", data, "record", "--installed").returncode == 0
+    out = _cli("routines.py", data, "record", "--removed")
+    assert out.returncode == 0, out.stderr
+    state = json.loads((data / "routines" / "state.json").read_text(encoding="utf-8"))
+    assert state["routines"] == []
+    st = json.loads(_cli("routines.py", data, "status").stdout)
+    assert st["plugin_root_changed"] is False

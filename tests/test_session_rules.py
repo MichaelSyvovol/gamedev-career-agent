@@ -22,5 +22,7 @@ def test_session_rules_routines_hint(tmp_path):
 
     assert "apply schedule" in ctx() and "old plugin version" not in ctx()
     (tmp_path / "routines").mkdir()
-    (tmp_path / "routines" / "state.json").write_text(json.dumps({"plugin_root": "/old"}), encoding="utf-8")
+    (tmp_path / "routines" / "state.json").write_text(json.dumps({"plugin_root": "/old", "routines": ["morning"]}), encoding="utf-8")
     assert "old plugin version" in ctx()
+    (tmp_path / "routines" / "state.json").write_text(json.dumps({"plugin_root": "/old", "routines": []}), encoding="utf-8")
+    assert "old plugin version" not in ctx()

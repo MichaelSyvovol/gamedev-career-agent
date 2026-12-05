@@ -35,7 +35,9 @@ def main(argv=None) -> int:
     plan = sub.add_parser("plan", help="print the commands that apply the schedule from settings.json")
     plan.add_argument("--os", choices=("windows", "cron"), default="windows" if os.name == "nt" else "cron")
     rec = sub.add_parser("record", help="note that the owner applied the printed plan")
-    rec.add_argument("--installed", action="store_true", required=True)
+    mode = rec.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--installed", action="store_true")
+    mode.add_argument("--removed", action="store_true", help="note that the owner removed the schedule")
     sub.add_parser("status")
     a = ap.parse_args(argv)
     root = a.root or resolve_data_dir()
@@ -51,6 +53,12 @@ def main(argv=None) -> int:
                 cmds = [R.cron_command(settings, PLUGIN_ROOT, os.path.abspath(claude))]
             print(json.dumps({"os": a.os, "commands": cmds, "remove": R.remove_commands(a.os)}, ensure_ascii=False,
                              indent=2))
+        elif a.cmd == "record" and a.removed:
+            state = _state(root) or {"plugin_root": str(PLUGIN_ROOT)}
+            state.update(routines=[], removed_at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+            _state_path(root).parent.mkdir(parents=True, exist_ok=True)
+            write_atomic(_state_path(root), json.dumps(state, ensure_ascii=False, indent=2))
+            print("recorded")
         elif a.cmd == "record":
             state = {"plugin_root": str(PLUGIN_ROOT), "routines": [n for n in R.ROUTINES if settings["routines"][n]["enabled"]],
                      "installed_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
@@ -62,7 +70,7 @@ def main(argv=None) -> int:
             state = _state(root)
             print(json.dumps({"installed": state, "scheduler_pending": bool(settings.get("scheduler_pending")),
                               "plugin_root": str(PLUGIN_ROOT),
-                              "plugin_root_changed": bool(state) and state.get("plugin_root") != str(PLUGIN_ROOT)},
+                              "plugin_root_changed": bool(state and state.get("routines")) and state.get("plugin_root") != str(PLUGIN_ROOT)},
                              ensure_ascii=False, indent=2))
     except (OSError, ValueError) as e:
         print(f"refused: {e}", file=sys.stderr)
