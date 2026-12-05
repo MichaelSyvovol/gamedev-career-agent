@@ -15,7 +15,7 @@ An open-source Claude Code plugin that hunts game-industry jobs for you: it find
 - Prepares accounts on job sites, but stops before every step only you may do.
 - Keeps an owner approval gate: a PreToolUse hook denies or asks before any outbound action.
 - Follows your applications (replies, interviews, rejections) from Gmail and Djinni with evidence and an undo, runs on a schedule headless without being able to send, and posts a daily summary.
-- Python standard library only at run time; 1560 tests.
+- Python standard library only at run time; counts of tests and components are under Inventory.
 
 ## Quick start
 
@@ -82,10 +82,10 @@ Counted from the repository; `tests/test_inventory.py` fails when these numbers 
 
 - Skills (`skills/`): `accounts`, `board`, `discover`, `evaluate`, `followup`, `research`, `routines`, `salaries`, `setup`, `tailor`, `tracker`, `voice`.
 - Agents (`agents/`): `account-assistant`, `company-researcher`, `cv-fact-checker`, `followup-reader`, `matcher`, `posting-auditor`, `scout`, `tailor`.
-- Hooks (`hooks/hooks.json`): 3 events. `PreToolUse` (matcher `mcp__.*|Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell`, `scripts/hook_gate.py`), `PostToolUse` (matcher `mcp__.*`, `scripts/applied_hook.py`), `SessionStart` (no matcher, `scripts/session_rules.py`).
-- Evals (`evals/`): 29 cases, one folder each with a prompt and graders.
-- Scripts: 32 command-line scripts in `scripts/*.py` (three are hook scripts, `routine_run.py` is started by the scheduler) and 31 library modules in `scripts/hunter/*.py`.
-- Tests: 47 `tests/test_*.py` files (pytest, invented fixtures).
+- Hooks (`hooks/hooks.json`): `PreToolUse` (matcher `mcp__.*|Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell`, `scripts/hook_gate.py`), `PostToolUse` (matcher `mcp__.*`, `scripts/applied_hook.py`), `SessionStart` (no matcher, `scripts/session_rules.py`).
+- Evals (`evals/`): one folder per case, each with a prompt and graders.
+- Scripts: command-line scripts in `scripts/*.py` (three are hook scripts, `routine_run.py` is started by the scheduler) and library modules in `scripts/hunter/*.py`.
+- Tests: `tests/test_*.py` files (pytest, invented fixtures).
 - MCP servers and connectors the plugin uses: Gmail (read threads and messages; send, reply and drafts are gated), Djinni (search, jobs, conversations, salary stats; writes gated), Google Drive (`get_file_metadata` and `download_file_content` for the Google Doc CV template), claude-artifacts (the board artifact and its db), browser tools (Claude in Chrome for slow browser mode and the nightly routine; Playwright and other browser servers are only gated and denied in routines), and the telegram plugin (`reply` for the daily summary).
 
 ## Features
@@ -121,7 +121,7 @@ Meta features (safety and quality of the plugin itself):
 | Session rules | Reminds the agent of the rules at session start, warns about a stale or pending schedule | hook `SessionStart`; `session_rules.py` |
 | Browse consent | Per-site consent, daily caps, gaps and block cooldowns; owner-written only | `browse_budget.py`; gate protects `browse-optin.json` |
 | Doctor | Checks Python, data folder, manifest, routines and Claude path | `doctor.py` |
-| Evals | 29 plugin eval cases (not run here) | `evals/` |
+| Evals | Plugin eval cases (not run here) | `evals/` |
 | Tests | pytest suite with invented fixtures; CI on three systems | `tests/`, `.github/workflows/ci.yml` |
 | Inventory test | Keeps the Inventory numbers true | `tests/test_inventory.py` |
 
@@ -189,7 +189,7 @@ Not covered by fixtures or automated tests: reading postings from Djinni (the co
 
 PDF: `scripts/pdf.py` prints `cv.html` to `cv.pdf` with an installed Chrome or Edge (headless, no new dependency; checked once on Windows with Chrome). Does not exist yet: apply-assist (no ATS form filling), liveness checks, follow-up drafting. Read-only ATS adapters (Greenhouse, Lever, Ashby, SmartRecruiters, Workable) exist for the company watchlist. Ukrainian drafts (for Ukrainian postings) and company research exist and are described below.
 
-Terms checked 2026-12-04: InGameJob and DOU forbid automated reading, so the plugin reads them only from text you paste. An opt-in slow browser mode exists for them at your own risk (`scripts/browse_budget.py`: owner-only opt-in, 12 s minimum gap, 40 loads a day per site, 24 h stop after any block, no login, no clicks); it lowers the chance of a block but does not make the reading allowed, and it has not been run live yet. Unverified: whether postings are still live, Ukrainian role titles in drafts. Eval suite: 29 cases now; the last full run (28 cases, before M4) scored all 28 at 1.0, but LLM-judged cases are noisy, and `tailor-agent-ukrainian`, `setup-fires` and `voice-per-language` failed in some earlier runs. A later single-case run of `tailor-agent-ukrainian` scored 6 of 6 with the plugin against 0 of 6 without it. The cause of the earlier failures was not found.
+Terms checked 2026-12-04: InGameJob and DOU forbid automated reading, so the plugin reads them only from text you paste. An opt-in slow browser mode exists for them at your own risk (`scripts/browse_budget.py`: owner-only opt-in, 12 s minimum gap, 40 loads a day per site, 24 h stop after any block, no login, no clicks); it lowers the chance of a block but does not make the reading allowed, and it has not been run live yet. Unverified: whether postings are still live, Ukrainian role titles in drafts. Eval suite: the last full run (28 cases, before M4) scored all 28 at 1.0, but LLM-judged cases are noisy, and `tailor-agent-ukrainian`, `setup-fires` and `voice-per-language` failed in some earlier runs. A later single-case run of `tailor-agent-ukrainian` scored 6 of 6 with the plugin against 0 of 6 without it. The cause of the earlier failures was not found.
 
 Skills are written against the interfaces in `scripts/`. Skill behaviour in a live Claude Code session is not covered by automated tests.
 
@@ -255,6 +255,18 @@ Not run or not covered by an automated test, as of 2026-12-05:
 - Task Scheduler `StartWhenAvailable` and the `-RepetitionInterval` repeat; the cron path on a real macOS or Linux machine.
 - Whether a project `CLAUDE.md` in an ancestor of the routine's folder widens permissions.
 - Follow-up: skill and agent text in a live session; the symlink check was skipped on the development machine.
+- PostToolUse firing for failed MCP calls (the hook also rejects error-shaped responses).
+- The Chrome `computer` key parameter name (`text` or `key`); both are accepted.
+- Follow-up: DMARC and spoofed From addresses are not checked; Djinni conversations are matched to a job only through a message_id.
+- Real UNC path access was not exercised (only the gate's decisions on those spellings are tested).
+- Env-prefixed commands (`VAR=x python "<script>" ...`) not matching the allow rule depends on Claude Code's rule matcher.
+- Whether the eval harness accepts `NOTES.md` or `input_match` in the follow-up case.
+- The CV-template and daily-summary skill flows in a live session (no test covers the skill text).
+- Word converter: the positional `Documents.Open` arguments.
+- The `claude.cmd` shim re-parsing quoted rule arguments on Windows.
+- Leftover temporary routine folders after a hard kill are never swept.
+- `--chrome` for the nightly run.
+- Known limit: the agent can run `board.py submit-intent` without a prompt. The next owner-allowed browser click or Enter within 10 minutes then moves the card to `applied`, even if it was not the real Submit; undo it on the board.
 - External review by Codex and Antigravity: not done yet.
 
 ## Tests
