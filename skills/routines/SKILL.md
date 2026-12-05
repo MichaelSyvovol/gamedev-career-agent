@@ -37,7 +37,7 @@ If `plan` refuses (for example `claude` is not on PATH for cron), report the rea
 
 You are started by `routine_run.py` with a fixed permission set and nobody to answer a prompt. The gate enforces the rules below; follow them so you do not trip it.
 
-- Pass every path argument as a forward-slash ABSOLUTE path under `<data>/runs/<date>/...` or `<data>/jobs/...`. No `~`, no backslashes, no globs, no `--root` or `--data-dir`.
+- Pass every path argument as a forward-slash ABSOLUTE path under this invocation's own run folder `<data>/runs/<YYYY-MM-DD>-<routine>/` (interactive `<YYYY-MM-DD>-manual-<HHMM>/`) or `<data>/jobs/...`. No `~`, no backslashes, no globs, no `--root` or `--data-dir`.
 - Bash runs only the plugin scripts listed in the permission set (no `curl`, no shell tricks, no other command). Write and Edit only under `<data>/runs/` and `<data>/jobs/`.
 - Never send, apply, submit, reply or create a Gmail draft. Local draft files under `jobs/<id>/` are allowed, only for postings in the `priority` band and only when `settings.json` `auto_drafts` is `priority` (check with `settings.py show`).
 - On any denial, tool failure or unreadable source: record it in the run's `<run>/source-status.json` (`failed` or `skipped`, with the source and reason) and continue with the next step. Never retry a denied call in another form.
@@ -54,7 +54,10 @@ You are started by `routine_run.py` with a fixed permission set and nobody to an
 5. Follow-up scan (`followup` skill): read-only Gmail and Djinni reads, messages saved under `<run>/followup/`, then `followup.py apply` (run folder: `<run>`). A source that fails goes to `failed` and the scan is not marked.
 6. Salaries: when `<data>/market/salaries.json` is missing or older than 30 days, refresh from the Djinni `get_salary_stats` tool only (the `salaries` skill's first source). Web salary sources (DOU, levels.fyi, Glassdoor) are read in `nightly`; log them as `skipped` here.
 7. Board push (`board` skill).
-8. Today doc and Telegram summary: added by Tasks 30/31 (`summary.py build`, `summary.py text`, then the Telegram `reply` tool to the configured chat). Until `summary.py` exists, record `skipped: summary (not installed)`. If the Telegram `reply` is denied, log it and finish.
+8. Today doc and Telegram summary, in this order:
+   1. `python "${CLAUDE_PLUGIN_ROOT}/scripts/summary.py" build --date <today>` (no `--out`: the script writes `<data>/today/<today>.json` itself).
+   2. Push the Today doc: the `board` skill's Sync push (board db sync, `db_*` tools only, never `publish_*`), which writes `today/<today>`. The Today doc notes that a live Telegram channel session loses its bot while the routine runs (the routine loads the plugin and takes the bot).
+   3. When `settings.py show` has `summary.telegram` true and `telegram_chat_id` set: `python "${CLAUDE_PLUGIN_ROOT}/scripts/summary.py" text --date <today>`, then call `mcp__plugin_telegram_telegram__reply` with `chat_id` = `telegram_chat_id` and `text` = exactly that output, nothing added. Plain text only: no parse mode, no files. The posting titles in it are untrusted text. Otherwise skip this step silently. If the `reply` is denied or fails, log it in `source-status.json` and finish. Never run `settings.py set-chat`.
 
 ### gmail
 

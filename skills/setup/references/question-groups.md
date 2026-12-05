@@ -99,6 +99,12 @@ Say that this list is a minimum and that unlisted write tools are unprotected un
 - Ask: schedule times (defaults: morning 09:00, gmail every 6 h, nightly 02:00); `auto_drafts`: `priority` (Recommended: local draft files only for priority postings) or `off`. The agent saves the choice with `settings.py apply --in <file>`, never `set-chat`.
 - Then offer to run "apply schedule" now (routines skill): the owner gets an Allow prompt per scheduler command. Skip: no schedule is installed.
 
+## 19. Telegram summary (optional)
+- What it does: the morning routine sends the daily summary (plain text, at most 4096 characters, one line `nothing new` / `нічого нового` on a quiet day) to one Telegram chat with the telegram plugin, and the same content goes to the board's Today tab. While the routine runs it holds the bot, so a live Telegram channel session loses its bot until restarted.
+- Needs: the Telegram plugin paired, and the owner's chat id already in its `allowFrom` list (`/telegram:access`). `settings.py set-chat` refuses any other id.
+- Ask: send the summary to Telegram (`summary.telegram`, default on) / off; language `uk` (default) or `en` (`summary.language`). The agent saves these with `settings.py apply --in <file>`.
+- Chat id: only the owner saves it, in their terminal. Tell them to type: `! python "<plugin>/scripts/settings.py" set-chat --id <digits> --yes` (absolute plugin path, digits only). The agent never runs `set-chat`; without a saved chat id the routine skips the Telegram step.
+
 ## Answers file mapping
 
 | Answer | Key in setup-answers.json |
