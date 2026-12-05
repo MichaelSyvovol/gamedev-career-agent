@@ -94,6 +94,11 @@ Say that this list is a minimum and that unlisted write tools are unprotected un
 - What it does: a private page (a Claude artifact) with the tracker as a kanban, salaries, sources and consents, watchlist and accounts.
 - Ask: create or open the board now (Recommended) / later. Hand off to the board skill. Never share it; it stays private to the owner.
 
+## 18. Routines (optional)
+- What it does: three scheduled headless runs: `morning` (discovery, drafts for priority postings, follow-up, summary), `gmail` (job alerts, every few hours), `nightly` (consented browser sources). They never send or apply. Times and switches are in `settings.json` (`settings.py show`, the board's Settings tab).
+- Ask: schedule times (defaults: morning 09:00, gmail every 6 h, nightly 02:00); `auto_drafts`: `priority` (Recommended: local draft files only for priority postings) or `off`. The agent saves the choice with `settings.py apply --in <file>`, never `set-chat`.
+- Then offer to run "apply schedule" now (routines skill): the owner gets an Allow prompt per scheduler command. Skip: no schedule is installed.
+
 ## Answers file mapping
 
 | Answer | Key in setup-answers.json |

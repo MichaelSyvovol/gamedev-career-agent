@@ -51,3 +51,26 @@ def test_doctor_reports_template_missing(tmp_path, capsys):
     (data / "cv-template" / "template.txt").write_text("x", encoding="utf-8")
     (data / "cv-template" / "template.json").write_text("{}", encoding="utf-8")
     assert doctor.main(["--data-dir", str(data)], plugin_root=plugin) == 0
+
+
+def _state(data, plugin_root):
+    (data / "routines").mkdir(parents=True, exist_ok=True)
+    (data / "routines" / "state.json").write_text(json.dumps({"plugin_root": str(plugin_root)}), encoding="utf-8")
+
+
+def test_doctor_flags_old_plugin_root(tmp_path, capsys):
+    data = tmp_path / "d"
+    plugin = make_plugin(tmp_path)
+    _state(data, plugin)
+    assert doctor.main(["--data-dir", str(data)], plugin_root=plugin) == 0
+    _state(data, tmp_path / "old-version")
+    assert doctor.main(["--data-dir", str(data)], plugin_root=plugin) == 1
+    assert "old plugin version" in capsys.readouterr().out
+
+
+def test_doctor_flags_scheduler_pending(tmp_path, capsys):
+    data = tmp_path / "d"
+    data.mkdir()
+    (data / "settings.json").write_text(json.dumps({"scheduler_pending": True}), encoding="utf-8")
+    assert doctor.main(["--data-dir", str(data)], plugin_root=make_plugin(tmp_path)) == 1
+    assert "apply schedule" in capsys.readouterr().out

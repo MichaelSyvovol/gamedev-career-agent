@@ -65,6 +65,35 @@ def check_template(data_dir):
     return True, "CV template imported"
 
 
+def routine_problems(data_dir, root):
+    """Schedule problems the owner fixes by saying 'apply schedule'."""
+    out = []
+    try:
+        state = json.loads((data_dir / "routines" / "state.json").read_text(encoding="utf-8"))
+        if state.get("plugin_root") != str(root):
+            out.append("schedule points at an old plugin version; say 'apply schedule'")
+    except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        if json.loads((data_dir / "settings.json").read_text(encoding="utf-8")).get("scheduler_pending") is True:
+            out.append("settings changed and the schedule is not updated; say 'apply schedule'")
+    except (OSError, ValueError, AttributeError):
+        pass
+    return out
+
+
+def check_routines(data_dir, root):
+    problems = routine_problems(data_dir, root)
+    if problems:
+        return False, "; ".join(problems)
+    return True, "routines schedule current or not installed"
+
+
+def check_claude():
+    path = shutil.which("claude")
+    return True, f"claude on PATH: {path}" if path else "claude not on PATH (routines need it; interactive use does not)"
+
+
 def main(argv=None, plugin_root=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-dir", type=Path)
@@ -73,7 +102,8 @@ def main(argv=None, plugin_root=None):
     root = plugin_root or ROOT
     data_dir = args.data_dir or resolve_data_dir()
     results = [check_python(), check_interpreter(), check_data_dir(data_dir),
-               check_manifest(root), check_hooks(root), check_template(data_dir)]
+               check_manifest(root), check_hooks(root), check_template(data_dir),
+               check_claude(), check_routines(data_dir, root)]
     for ok, msg in results:
         print(f"{'OK' if ok else 'FAIL'} {msg}")
     return 0 if all(ok for ok, _ in results) else 1
