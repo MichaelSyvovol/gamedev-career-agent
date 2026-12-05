@@ -32,10 +32,10 @@ The agent can run `board.py submit-intent` without a prompt (it is a plugin scri
 
 Follow-up moves rest on message files the agent saves under `<run>/followup/`. `followup.py` checks them against the application record (thread, recipient domain, Djinni job, dates), but it does not fetch them again from Gmail or Djinni: the files are attested by the agent, not verified. A card can move on a fabricated file. Undo the move on the board.
 
-Shell text checks in an interactive session are a speed bump. Exotic spellings (cmd.exe caret escapes, quote splitting, environment-variable or brace expansion) are not all caught. These protections hold regardless of spelling: outbound MCP tools are gated by name (ask or deny), the owner-only scripts (`approve.py`, `browse_budget.py optin`, `settings.py set-chat`) refuse without a real console, and a headless run allows only the plugin's own scripts with allowlisted arguments.
+Shell text checks in an interactive session are a speed bump. Exotic spellings (cmd.exe caret escapes, quote splitting, environment-variable or brace expansion) are not all caught. These protections do not depend on shell spelling: known outbound MCP tools and name patterns are gated by name (ask or deny; a new tool with an unusual name may pass until it is added), the owner-only scripts (`approve.py`, `browse_budget.py optin`, `settings.py set-chat`) refuse without a real console, and a headless run allows only the plugin's own scripts with allowlisted arguments.
 
 Prompt rules can be bypassed by prompt injection. The hook is text matching on tool names and commands, not a sandbox. Processes outside Claude Code hooks can edit the plugin, settings or approval records. Review `hooks/` and `scripts/` before installing.
 
 ## Reporting
 
-Open a private report to the maintainer (Michael Syvovol) through the GitHub repository's private security advisory feature (Security tab, "Report a vulnerability"). Do not open a public issue for a security problem.
+Open a private report to the maintainer (Michael Syvovol) through the GitHub repository's private security advisory feature (Security tab, "Report a vulnerability"). The repository is private for now, so this channel opens when it becomes public and private vulnerability reporting is enabled in its settings. Do not open a public issue for a security problem.
