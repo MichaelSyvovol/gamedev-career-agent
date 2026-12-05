@@ -670,7 +670,8 @@ def test_page_never_builds_markup_from_strings():
     for sink in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser",
                  "createContextualFragment", "srcdoc", "eval(", "new Function"):
         assert sink not in script, sink
-    assert all(t in page for t in ('{id:"today"', '{id:"settings"'))
+    assert all(t in page for t in ('{id:"today"', '{id:"routine-settings"'))
+    assert '{id:"settings"' not in page  # claude.ai reserves #settings and strips it from the address
     assert "telegram_chat_id" not in script  # the page never sets the chat id
 
 
