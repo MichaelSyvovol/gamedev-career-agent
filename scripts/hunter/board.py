@@ -237,10 +237,21 @@ def _settings(root: Path, page, run_dir: Path | None) -> dict:
     return {**res, "ok": True, "reason": "ignored: " + ", ".join(ignored) if ignored else "", **out}
 
 
+def _sent_domain(root: Path, id: str) -> str | None:
+    """The domain of the recipient the owner approved on the board (approved.json), or None."""
+    try:
+        rec = json.loads((job_folder(root, id) / "approved.json").read_text(encoding="utf-8"))
+        found = _addrs(rec.get("recipient")) if isinstance(rec, dict) else []
+    except (OSError, ValueError):
+        return None
+    return found[0].rpartition("@")[2] if len(found) == 1 else None
+
+
 def apply_moves(root: Path, moves: list[dict], run_dir: Path | None = None) -> list[dict]:
     """Board moves, plus `{"undo": n}` (follow-up undo) and `{"settings": {...}}` (the page's settings/current)."""
-    results = []
+    results, approved = [], None  # approved: the id of the entry just before, when it was an accepted approval
     for m in moves:
+        after, approved = approved, None
         if isinstance(m, dict) and "undo" in m:
             results.append(_undo(root, m["undo"]))
             continue
@@ -253,6 +264,11 @@ def apply_moves(root: Path, moves: list[dict], run_dir: Path | None = None) -> l
                 raise ValueError("move must be an object")
             if m.get("to") == "approved":
                 _approve(root, id, m.get("draft_hash"), m.get("recipient"))
+                approved = id
+            elif m.get("to") == "applied" and after == id and _sent_domain(root, id):
+                # the board skill pairs a page `sent` row with an applied entry right after its approval
+                tracker._to_applied(root, id, {"via": "board", "recipient_domain": _sent_domain(root, id)},
+                                    "sent from the board", keep=True)
             else:
                 tracker.owner_move(root, id, m.get("to"), "moved on the board")
             results.append({"id": id, "ok": True, "reason": ""})

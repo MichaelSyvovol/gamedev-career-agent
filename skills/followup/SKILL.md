@@ -34,4 +34,4 @@ If the owner wants a reply to a message, write the text locally to `followup-dra
 
 ## Limits
 
-Saved files are attested by the agent, not verified, and a From header is unauthenticated: the engine's ties to the application record are the only anchors. The Gmail and Djinni connector response shapes: unverified.
+Saved files are attested by the agent, not verified, and a From header is unauthenticated: the engine's ties to the application record are the only anchors. Anchors by how the card reached `applied`: a send from Claude Code records the thread and the recipient domain; a send from the board page records the recipient domain (mail from it counts only when dated after the sync that moved the card); a Djinni apply from Claude Code records the Djinni job. A card the owner moved by hand has no anchor except the employer site's domain, so a card applied on Djinni by hand never moves automatically: the owner moves it on the board. The Gmail and Djinni connector response shapes: unverified.

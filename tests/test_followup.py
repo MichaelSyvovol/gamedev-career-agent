@@ -427,3 +427,14 @@ def test_junction_out_of_run_folder_refused(data, tmp_path):
     [res] = followup.apply(data, [ev()], run)
     assert not res["ok"] and "runs" in res["reason"]
     assert state(data) == "applied"
+
+
+def test_board_send_evidence_counts_like_gmail(data, run):
+    job(data, applied={"via": "board", "recipient_domain": "acme.com"})
+    assert "from:acme.com" in followup.query(data, date(2026, 12, 1))
+    msg(run, date="2026-12-04")
+    assert followup.validate_event(data, ev(), set(), run) is None
+    msg(run, date="2026-11-30")  # before the recorded time: refused, as for gmail evidence
+    assert followup.validate_event(data, ev(), set(), run) is not None
+    job(data, "b2", applied={"via": "board", "recipient_domain": "gmail.com"})
+    assert "gmail.com" not in followup.query(data, date(2026, 12, 1))

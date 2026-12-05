@@ -407,6 +407,30 @@ def test_board_sent_move_keeps_hook_evidence(tmp_path):
     assert (ev["via"], ev["thread_id"]) == ("gmail", "t1")
 
 
+def test_board_sent_pair_writes_board_evidence_with_recipient_domain(tmp_path):
+    from datetime import date
+    from hunter import followup
+    seed(tmp_path)
+    j = fill(tmp_path)
+    moves = [{"id": "a1", "to": "approved", "draft_hash": board.draft_hash(j), "recipient": "Hire@Studio.example"},
+             {"id": "a1", "to": "applied"}]  # the page's `sent` row, as the board skill writes it
+    assert all(r["ok"] for r in board.apply_moves(tmp_path, moves))
+    ev = json.loads((tmp_path / "approvals" / "applied-a1.json").read_text(encoding="utf-8"))
+    assert (ev["via"], ev["recipient_domain"]) == ("board", "studio.example") and ev["at"]
+    assert set(ev) == {"via", "at", "recipient_domain"}
+    assert "from:studio.example" in followup.query(tmp_path, date(2026, 12, 1))
+
+
+def test_applied_without_a_preceding_approval_stays_owner_evidence(tmp_path):
+    seed(tmp_path, i="b2")
+    j = fill(tmp_path, "b2")
+    assert board.apply_moves(tmp_path, [{"id": "b2", "to": "approved", "draft_hash": board.draft_hash(j),
+                                         "recipient": "hire@studio.example"}])[0]["ok"]
+    assert board.apply_moves(tmp_path, [{"id": "b2", "to": "applied"}])[0]["ok"]  # an owner drag in a later pull
+    ev = json.loads((tmp_path / "approvals" / "applied-b2.json").read_text(encoding="utf-8"))
+    assert set(ev) == {"via", "at"} and ev["via"] == "owner"
+
+
 def test_refused_owner_move_to_applied_writes_no_evidence(tmp_path):
     seed(tmp_path)
     assert board.apply_moves(tmp_path, [{"id": "a1", "to": "rejected"}])[0]["ok"]
