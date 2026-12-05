@@ -1768,3 +1768,16 @@ def test_session_config_names_anywhere_in_data_denied(data, cache, sub):
         assert _sh(data, env, f"echo x > '{d}'") == "deny", (mode, sub)
         assert _sh(data, env, _cmd(root, "market", f"export --out {d}")) == "deny", (mode, sub)
     assert _gate(data, {"tool_name": "Write", "tool_input": {"file_path": str(data / "jobs" / "x" / "cv.md")}}, extra) == "allow"
+
+
+@pytest.mark.parametrize("url", ["java\tscript:alert(1)", "java\nscript:alert(1)", "javascript\t:alert(1)",
+                                 "\x01javascript:alert(1)", "\x00 \x1fjava\rscript:x", "d\ta\nt\ra:text/html,x",
+                                 " \tDATA:text/html,x"])
+@pytest.mark.parametrize("tool", ["mcp__claude-in-chrome__navigate", "mcp__claude-in-chrome__tabs_create_mcp",
+                                  "mcp__plugin_playwright_playwright__browser_navigate",
+                                  "mcp__plugin_chrome-devtools-mcp_chrome-devtools__navigate_page",
+                                  "mcp__plugin_chrome-devtools-mcp_chrome-devtools__new_page"])
+def test_browser_script_urls_with_whatwg_stripped_chars(data, cache, tool, url):
+    *_, extra = cache
+    assert _gate(data, {"tool_name": tool, "tool_input": {"url": url}}, extra) == "ask", repr(url)
+    assert _gate(data, {"tool_name": tool, "tool_input": {"url": url}}, {**extra, **HEADLESS}) == "deny", repr(url)

@@ -91,7 +91,7 @@ BROWSER_PREFIXES = ("mcp__claude-in-chrome__", "mcp__plugin_browser-use", "mcp__
 BROWSER_ACTION = re.compile(
     r"computer|exec|run_code|evaluate|type|fill|select|click|press_key|form_input|javascript|drag|drop|batch|dialog"
     r"|close_page|browser_close|browser_tabs|switch_browser", re.IGNORECASE)
-SCRIPT_URL = re.compile(r"\s*(?:javascript|data):", re.IGNORECASE)
+SCRIPT_URL = re.compile(r"(?:javascript|data):", re.IGNORECASE)
 FILE_TOOLS = frozenset({"Write", "Edit", "MultiEdit", "NotebookEdit"})
 SHELL_TOOLS = frozenset({"Bash", "PowerShell"})
 PATH_KEYS = ("file_path", "notebook_path", "path")
@@ -600,7 +600,7 @@ def _evaluate(raw: bytes, env, now):
         return (_decision("ask", _final_submit_call(tool, tool_input) and _final_submit(approval, datadir, env, now)
                           or "browser click, typing, script and form tools can submit; the owner must confirm each call"),
                 tool, tool_input, None)
-    if _is_browser(tool) and any(SCRIPT_URL.match(u) for u in _urls(tool_input)):
+    if _is_browser(tool) and any(_script_url(u) for u in _urls(tool_input)):
         return (_decision("ask", "a javascript: or data: address runs script or loads a page the owner has not seen"),
                 tool, tool_input, None)
     if MARK_READ_TOOL.fullmatch(tool) and isinstance(tool_input, dict) and tool_input.get("mark_as_read"):
@@ -663,6 +663,12 @@ def _urls(obj, key: str = ""):
     elif isinstance(obj, str) and ("url" in key.lower() or URL_ARG.match(obj.strip())
                                    or re.match(r"(?:javascript|data|file|about|blob|view-source):", obj.strip(), re.I)):
         yield obj
+
+
+def _script_url(url: str) -> bool:
+    """A javascript: or data: address as a browser parses it (WHATWG: tab, CR and LF removed anywhere, leading C0
+    controls and spaces dropped)."""
+    return bool(SCRIPT_URL.match(re.sub(r"[\t\r\n]", "", url).lstrip("".join(map(chr, range(0x21))))))
 
 
 def _browse_consented(tool_input, env, now) -> bool:
