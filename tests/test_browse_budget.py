@@ -22,6 +22,7 @@ def test_check_refuses_site_without_owner_optin(tmp_path):
 def test_optin_needs_a_terminal(tmp_path):
     r = run(tmp_path, "optin", "--site", "example.com")
     assert r.returncode == 2 and not (tmp_path / "browse-optin.json").exists()
+    assert r.stderr.strip() == CONSOLE_REFUSAL
 
 
 def test_yes_flag_does_not_bypass_the_terminal_check(tmp_path):
@@ -249,3 +250,7 @@ def test_optin_refuses_null_device_stdin(tmp_path):
     r = subprocess.run([sys.executable, str(SCRIPT), "optin", "--site", "a.com", "--yes", "--data-dir", str(tmp_path)],
                        capture_output=True, text=True, stdin=subprocess.DEVNULL)
     assert r.returncode == 2 and not (tmp_path / "browse-optin.json").exists()
+    assert r.stderr.strip() == CONSOLE_REFUSAL
+
+
+CONSOLE_REFUSAL = "Refused: run this in your own terminal (a separate PowerShell or Terminal window, not ! in Claude Code); the script needs a real console."

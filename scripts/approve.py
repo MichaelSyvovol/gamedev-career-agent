@@ -27,7 +27,7 @@ def main(argv=None) -> int:
     sys.stdout.reconfigure(newline="\n")
     test_mode = args.assume_tty_for_tests and os.environ.get("CAREER_HUNTER_TEST") == "1"
     if not test_mode and not datadir.real_console():
-        print("Refused: stdin is not a terminal. Run this command yourself in a terminal.", file=sys.stderr)
+        print(datadir.CONSOLE_REFUSAL, file=sys.stderr)
         return 2
     try:
         fields = json.loads(args.input_file.read_bytes().decode("utf-8"))

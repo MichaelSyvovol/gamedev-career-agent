@@ -77,8 +77,8 @@ Say that this list is a minimum and that unlisted write tools are unprotected un
 
 ## 14. Site consents (optional)
 - What it does: page reads in a browser need the owner's consent per site. Options per site: always / once / no. "Always" lasts until the owner removes it. "Once" is allowed for 24 hours, then the agent asks again. "No" changes nothing. Recommended: "once" for sites the owner wants to try, "always" only for sites they use daily, "no" is the default.
-- The agent never writes `browse-optin.json`. For each "always" or "once" it prints the exact command with the absolute path of the script (the resolved plugin root at print time) and asks the owner to run it themselves with the `!` prefix in Claude Code, or in any terminal, or to use the copy command on the board's "Sources & consents" tab:
-  `! python "<plugin root>/scripts/browse_budget.py" optin --site <host> --scope always --yes` (or `--scope once`). The GameDev preset in one go: `! python "<plugin root>/scripts/browse_budget.py" optin --preset gamedev --scope once --yes`.
+- The agent never writes `browse-optin.json`. For each "always" or "once" it prints the exact command with the absolute path of the script (the resolved plugin root at print time) and asks the owner to run it in their own terminal (a separate PowerShell or Terminal window, not `!` in Claude Code: the script refuses without a real console), or to copy the same command from the board's "Sources & consents" tab and run it there:
+  `python "<plugin root>/scripts/browse_budget.py" optin --site <host> --scope always --yes` (or `--scope once`). The GameDev preset in one go: `python "<plugin root>/scripts/browse_budget.py" optin --preset gamedev --scope once --yes`.
 - Skip: no commands printed.
 
 ## 15. LinkedIn export (optional)
@@ -103,7 +103,7 @@ Say that this list is a minimum and that unlisted write tools are unprotected un
 - What it does: the morning routine sends the daily summary (plain text, at most 4096 characters, one line `nothing new` / `нічого нового` on a quiet day) to one Telegram chat with the telegram plugin, and the same content goes to the board's Today tab. While the routine runs it holds the bot, so a live Telegram channel session loses its bot until restarted.
 - Needs: the Telegram plugin paired, and the owner's chat id already in its `allowFrom` list (`/telegram:access`). `settings.py set-chat` refuses any other id.
 - Ask: send the summary to Telegram (`summary.telegram`, default on) / off; language `uk` (default) or `en` (`summary.language`). The agent saves these with `settings.py apply --in <file>`.
-- Chat id: only the owner saves it, in their terminal. Tell them to type: `! python "<plugin>/scripts/settings.py" set-chat --id <digits> --yes` (absolute plugin path, digits only). The agent never runs `set-chat`; without a saved chat id the routine skips the Telegram step.
+- Chat id: only the owner saves it, in their own terminal (a separate PowerShell or Terminal window, not `!` in Claude Code: the script refuses without a real console). Tell them to type there: `python "<plugin>/scripts/settings.py" set-chat --id <digits> --yes` (absolute plugin path, digits only). The agent never runs `set-chat`; without a saved chat id the routine skips the Telegram step.
 
 ## Answers file mapping
 

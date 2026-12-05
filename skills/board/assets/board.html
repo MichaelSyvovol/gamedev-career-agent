@@ -335,10 +335,10 @@ function renderSources(){
  const can=!!(S.db&&S.uid),groups={};
  for(const s of list)(groups[str(s.group)||"other"]??=[]).push(s);
  const out=h("div",{});
- out.append(h("div",{class:"sheet"},h("h2",{},"How consent works"),h("p",{},"Choose per site. Always and Once let Claude read that site's public pages slowly in your browser at your own risk; Once lasts 24 hours. Claude Code applies your choices only after you run the command below once in your terminal (prefix it with ! in Claude Code)."),can?null:h("p",{class:"tag"},"Your choices can't be saved in this view; the command below still works.")));
+ out.append(h("div",{class:"sheet"},h("h2",{},"How consent works"),h("p",{},"Choose per site. Always and Once let Claude read that site's public pages slowly in your browser at your own risk; Once lasts 24 hours. Claude Code applies your choices only after you run the command below once in your own terminal (a separate PowerShell or Terminal window, not ! in Claude Code: the script refuses without a real console)."),can?null:h("p",{class:"tag"},"Your choices can't be saved in this view; the command below still works.")));
  Object.keys(groups).sort().forEach((g,gi)=>out.append(h("section",{class:"sheet","aria-label":g},h("h2",{},g.replace(/_/g," ")),groups[g].sort((a,b)=>str(a.name).localeCompare(str(b.name))).map((s,i)=>siteEl(s,gi+"-"+i,can)))));
  const cmd=h("pre",{id:"cmd"},optinCommand()||"Choose Always or Once for at least one site.");
- out.append(h("div",{class:"sheet"},h("h2",{},"Command for Claude Code"),cmd,h("button",{class:"btn",onclick:e=>copy(cmd.textContent,e.currentTarget)},"Copy command")));
+ out.append(h("div",{class:"sheet"},h("h2",{},"Command for your terminal"),cmd,h("button",{class:"btn",onclick:e=>copy(cmd.textContent,e.currentTarget)},"Copy command")));
  return out;
 }
 function siteEl(s,key,can){

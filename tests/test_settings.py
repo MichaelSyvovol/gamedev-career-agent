@@ -177,4 +177,7 @@ def test_set_chat_env_access_override(tmp_path, monkeypatch):
 def test_set_chat_refuses_null_device_stdin(tmp_path):
     r = subprocess.run([sys.executable, str(SCRIPT), "--root", str(tmp_path), "set-chat", "--id", "111", "--yes"],
                        capture_output=True, text=True, stdin=subprocess.DEVNULL)
-    assert r.returncode == 1 and "Refused" in r.stderr and not (tmp_path / "settings.json").exists()
+    assert r.returncode == 1 and r.stderr.strip() == CONSOLE_REFUSAL and not (tmp_path / "settings.json").exists()
+
+
+CONSOLE_REFUSAL = "Refused: run this in your own terminal (a separate PowerShell or Terminal window, not ! in Claude Code); the script needs a real console."

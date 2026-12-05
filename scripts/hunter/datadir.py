@@ -18,6 +18,9 @@ def resolve_data_dir(env: Mapping[str, str] | None = None) -> Path:
     return Path(override) if override else Path.home() / ".career-hunter"
 
 
+CONSOLE_REFUSAL = "Refused: run this in your own terminal (a separate PowerShell or Terminal window, not ! in Claude Code); the script needs a real console."
+
+
 def real_console() -> bool:
     """stdin is an interactive console. Windows isatty() is also True for the NUL device, so ask the console itself."""
     try:

@@ -115,7 +115,7 @@ def check(root: Path, site: str, now: float) -> tuple[int, str]:
     key = consent_key(sites, site)
     entry = sites.get(key) if key else None
     if entry is None:
-        return 2, f"{site} is not opted in; only the owner can opt in, in a terminal: browse_budget.py optin --site {site} --yes"
+        return 2, f"{site} is not opted in; only the owner can opt in, in their own terminal (not ! in Claude Code): browse_budget.py optin --site {site} --yes"
     if entry.get("scope") == "once" and now - entry.get("opted_in_at", 0) > ONCE_TTL_S:
         return 2, f"{site}: the one-time consent expired 24 h after opt-in; ask the owner to opt in again"
     site = key
@@ -176,7 +176,7 @@ def main(argv=None) -> int:
         print(f"Refused: {', '.join(bad)} is a shared suffix or a single label; opt in a specific site instead.", file=sys.stderr)
         return 1
     if not datadir.real_console():
-        print("Refused: opt-in must be typed by the owner in a terminal.", file=sys.stderr)
+        print(datadir.CONSOLE_REFUSAL, file=sys.stderr)
         return 2
     print(f"Sites: {', '.join(sites)}\nThis site's terms may forbid automated reading. Browsing it with a browser tool, even slowly, can still\n"
           f"break those terms and may get your IP blocked. Rules the plugin follows: public pages only, no login, read only, never\n"

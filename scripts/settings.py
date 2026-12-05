@@ -35,7 +35,7 @@ def main(argv=None) -> int:
             print("cleared")
         else:
             if not datadir.real_console():
-                print("Refused: set-chat must be run by the owner in a terminal.", file=sys.stderr)
+                print(datadir.CONSOLE_REFUSAL, file=sys.stderr)
                 return 1
             access = a.access_file or (Path(os.environ["CAREER_HUNTER_TELEGRAM_ACCESS"]) if os.environ.get("CAREER_HUNTER_TELEGRAM_ACCESS") else S.default_access_file())
             if not a.yes:

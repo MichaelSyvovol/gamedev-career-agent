@@ -65,7 +65,7 @@ Built by `board.py export` from the job folder: `{channel, to, subject, body, cv
 
 ## Consent rows
 
-The `self` rule stops other viewers from writing someone's consent row, but it does not stop the agent: the agent writes with the owner's identity, and a test `db_write` to `consents/<owner id>` was accepted (2026-12-05). So a consent row is not proof of the owner's choice. The agent never copies `consents/*` into `browse-optin.json`. The Sources tab instead builds the `browse_budget.py optin` command from the owner's switches, and the owner runs it once in a terminal (`!` prefix in Claude Code).
+The `self` rule stops other viewers from writing someone's consent row, but it does not stop the agent: the agent writes with the owner's identity, and a test `db_write` to `consents/<owner id>` was accepted (2026-12-05). So a consent row is not proof of the owner's choice. The agent never copies `consents/*` into `browse-optin.json`. The Sources tab instead builds the `browse_budget.py optin` command from the owner's switches, and the owner runs it once in their own terminal (a separate PowerShell or Terminal window, not `!` in Claude Code: the script refuses without a real console).
 
 ## Who may send
 

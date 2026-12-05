@@ -118,7 +118,7 @@ def test_approve_refuses_null_device_stdin(tmp_path):
     env["CAREER_HUNTER_DATA"] = str(tmp_path / "data")
     proc = subprocess.run([sys.executable, str(REPO / "scripts" / "approve.py"), "--tool", "t", "--input-file", str(path)],
                           stdin=subprocess.DEVNULL, capture_output=True, env=env)
-    assert proc.returncode == 2 and b"Refused" in proc.stderr
+    assert proc.returncode == 2 and proc.stderr.decode().strip() == CONSOLE_REFUSAL
     assert not (tmp_path / "data" / "approvals").exists()
 
 
@@ -298,3 +298,6 @@ def test_deny_reason_skips_applied_and_intent_files(root):
     ok, reason = check_and_consume(root, "t", "r", [], "c")
     assert not ok and "junk.json" in reason
     assert "applied-" not in reason and "submit-intent-" not in reason
+
+
+CONSOLE_REFUSAL = "Refused: run this in your own terminal (a separate PowerShell or Terminal window, not ! in Claude Code); the script needs a real console."
