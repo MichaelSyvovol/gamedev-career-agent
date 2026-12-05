@@ -181,6 +181,9 @@ def test_root_start_tag_and_outside_bullets_byte_identical(tmp_path):
     assert b'xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" mc:Ignorable="w14"' in after
     tail = before[before.index(b"<w:p w:rsidR=\"00A1B2C3\"><w:pPr><w:pStyle w:val=\"ListBullet\"/>"):]
     assert after.endswith(tail)
+    bullets = re.compile(rb'<w:p [^>]*><w:pPr><w:pStyle w:val="ListParagraph"/>.*?</w:p>')
+    assert bullets.sub(b"", after) == bullets.sub(b"", before)
+    assert fx.fixed("Designer, Sample Studio, 2017-2020").encode() in after
 
 
 def test_spans_cover_empty_and_text_edge_cases():
@@ -204,3 +207,38 @@ def test_dtd_refused(tmp_path):
     (tmp_path / "notes.docx").write_bytes(b"plain text")
     with pytest.raises(ValueError, match="not a DOCX"):
         dt.read_template(tmp_path / "notes.docx")
+
+
+def test_unchanged_empty_bullet_passes(tmp_path):
+    body = [fx.heading("Experience"), fx.bullet("Led a jam team"), fx.para("", "ListParagraph", num=True)]
+    src = fx.build(tmp_path / "t.docx", body)
+    t = dt.read_template(src)
+    assert t.sections[0]["blocks"][0][1] == dt.Bullet("0.0.1", "", False)
+    cv = cv_of(t)
+    assert dt.validate(t, cv) == []
+    cv["sections"][0]["blocks"][0].reverse()
+    dt.write_tailored(src, cv, tmp_path / "out.docx")
+    assert [b.text for b in dt.read_template(tmp_path / "out.docx").sections[0]["blocks"][0]] == ["", "Led a jam team"]
+    assert any("0.0.1" in p for p in dt.validate(t, cv_of(t, **{"0.0.1": "Filled in"})))
+
+
+def test_non_string_id_is_a_problem(tmp_path):
+    t = dt.read_template(fx.build(tmp_path / "t.docx"))
+    cv = cv_of(t)
+    cv["sections"][0]["blocks"][0][0]["id"] = ["x"]
+    assert dt.validate(t, cv) == ['cv: expected {"sections": [{"heading", "blocks": [[{"id", "text"}]]}]}']
+
+
+def test_custom_styles_with_numbering_or_heading_base(tmp_path):
+    body = [fx.para(fx.run("Projects"), "SectionTitle"), fx.fixed("Side work"),
+            fx.para(fx.run("Made a roguelike"), "CVBullet"), fx.para(fx.run("Ported a jam game"), "CVBullet")]
+    t = dt.read_template(fx.build(tmp_path / "t.docx", body))
+    assert t.sections[0]["heading"] == "Projects"
+    assert [b.id for b in t.sections[0]["blocks"][0]] == ["0.0.0", "0.0.1"]
+
+
+def test_oversized_part_refused(tmp_path, monkeypatch):
+    src = fx.build(tmp_path / "t.docx")
+    monkeypatch.setattr(dt, "MAX_PART", 100)
+    with pytest.raises(ValueError, match="larger than"):
+        dt.read_template(src)

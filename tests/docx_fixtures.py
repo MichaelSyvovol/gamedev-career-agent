@@ -113,6 +113,10 @@ def build(path: Path, body: list[str] | None = None) -> Path:
             '<w:pPr><w:outlineLvl w:val="0"/></w:pPr></w:style>'
             '<w:style w:type="paragraph" w:styleId="ListParagraph"><w:name w:val="List Paragraph"/></w:style>'
             '<w:style w:type="paragraph" w:styleId="ListBullet"><w:name w:val="List Bullet"/></w:style>'
+            '<w:style w:type="paragraph" w:styleId="CVBullet"><w:name w:val="CV Bullet"/>'
+            '<w:pPr><w:numPr><w:numId w:val="1"/></w:numPr></w:pPr></w:style>'
+            '<w:style w:type="paragraph" w:styleId="SectionTitle"><w:name w:val="Section Title"/>'
+            '<w:basedOn w:val="Heading1"/></w:style>'
             "</w:styles>"),
         "word/numbering.xml": (
             f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:numbering xmlns:w="{W_NS}">'

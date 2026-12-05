@@ -27,6 +27,7 @@ from xml.etree import ElementTree as ET
 from xml.parsers import expat
 
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+MAX_PART = 50 * 1024 * 1024  # zipfile reads at most the declared size, so this bounds every read
 DOC = "word/document.xml"  # shortcut: assumes the main part path Word and Google Docs write; read _rels/.rels if another producer differs
 _P, _R, _T, _RPR, _PPR = W + "p", W + "r", W + "t", W + "rPr", W + "pPr"
 _PARA_OK = {_PPR, _R, W + "proofErr", W + "bookmarkStart", W + "bookmarkEnd"}
@@ -80,7 +81,7 @@ def _xml(data: bytes) -> ET.Element:
 
 
 def _style_kinds(z: zipfile.ZipFile) -> tuple[set, set]:
-    heading, listy = set(), set()
+    heading, listy, parents = set(), set(), {}
     try:
         root = _xml(z.read("word/styles.xml"))
     except KeyError:
@@ -92,10 +93,17 @@ def _style_kinds(z: zipfile.ZipFile) -> tuple[set, set]:
         name = s.find(W + "name")
         keys = (sid, name.get(W + "val", "") if name is not None else "")
         lvl = s.find(f"{W}pPr/{W}outlineLvl")
+        num = s.find(f"{W}pPr/{W}numPr/{W}numId")
         if any(_heading_name(k) for k in keys) or (lvl is not None and lvl.get(W + "val") != "9"):
             heading.add(sid)
-        if any(k.lower().startswith("list") for k in keys):
+        if any(k.lower().startswith("list") for k in keys) or (num is not None and num.get(W + "val") != "0"):
             listy.add(sid)
+        based = s.find(W + "basedOn")
+        if based is not None:
+            parents[sid] = based.get(W + "val", "")
+    for _ in parents:  # a style inherits the kind of the style it is based on
+        heading |= {k for k, v in parents.items() if v in heading}
+        listy |= {k for k, v in parents.items() if v in listy and k not in heading}
     return heading, listy
 
 
@@ -167,10 +175,15 @@ def _scan(z: zipfile.ZipFile):
 def _open(path: Path) -> zipfile.ZipFile:
     try:
         z = zipfile.ZipFile(path)
-        z.getinfo(DOC)
-        return z
-    except (zipfile.BadZipFile, KeyError) as exc:
+    except zipfile.BadZipFile as exc:
         raise ValueError(f"not a DOCX file: {path}") from exc
+    if DOC not in z.namelist():
+        z.close()
+        raise ValueError(f"not a DOCX file: {path}")
+    if any(i.file_size > MAX_PART for i in z.infolist()):
+        z.close()
+        raise ValueError(f"refused: a part of {path} is larger than {MAX_PART} bytes")
+    return z
 
 
 def read_template(path: Path) -> Template:
@@ -189,7 +202,7 @@ def validate(t: Template, cv: dict) -> list[str]:
     secs = cv.get("sections") if isinstance(cv, dict) else None
     if not isinstance(secs, list) or not all(
             isinstance(s, dict) and isinstance(s.get("blocks"), list)
-            and all(isinstance(b, list) and all(isinstance(i, dict) for i in b) for b in s["blocks"])
+            and all(isinstance(b, list) and all(isinstance(i, dict) and isinstance(i.get("id"), str) for i in b) for b in s["blocks"])
             for s in secs):
         return ['cv: expected {"sections": [{"heading", "blocks": [[{"id", "text"}]]}]}']
     problems = []
@@ -216,10 +229,12 @@ def validate(t: Template, cv: dict) -> list[str]:
                 hs, hb, bullet = home[bid]
                 if (hs, hb) != (si, bi):
                     problems.append(f"bullet {bid}: moved across blocks (to {si}.{bi})")
-                if not isinstance(text, str) or not text.strip() or _BAD_TEXT.search(text):
-                    problems.append(f"bullet {bid}: text must be one non-empty line")
-                elif text != bullet.text and not bullet.editable:
+                if text == bullet.text:
+                    continue
+                if not bullet.editable:
                     problems.append(f"bullet {bid}: text changed on a non-editable bullet")
+                elif not isinstance(text, str) or not text.strip() or _BAD_TEXT.search(text):
+                    problems.append(f"bullet {bid}: text must be one non-empty line")
     problems += [f"bullet {bid}: missing" for bid in home if bid not in seen]
     return problems
 
