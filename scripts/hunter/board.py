@@ -15,7 +15,7 @@ from .urls import public_https
 
 DRAFT_FILES = ("cv.md", "cover-letter.txt", "email.txt")
 _APPLIED = ("applied", "replied", "interview", "offer")
-READY_KEYS = ("cv", "pdf", "cover_letter", "email", "factcheck")
+READY_KEYS = ("cv", "docx", "pdf", "cover_letter", "email", "factcheck")
 COLUMNS = (*tracker._CHAIN, "rejected", "closed", "filtered-out")
 
 
@@ -26,7 +26,15 @@ def readiness(job_dir: Path) -> dict[str, bool]:
         clean = check["verdict"] == "clean" and not check["problems"]
     except (OSError, ValueError, KeyError, TypeError):
         clean = False
-    return {"cv": has("cv.md"), "pdf": has("cv.pdf"), "cover_letter": has("cover-letter.txt"),
+    pdf = has("cv.pdf")
+    # job folders are always <root>/jobs/<name>; template mode is the same test as pdf.py and render.py
+    if pdf and (job_dir.parent.parent / "cv-template" / "template.docx").exists():
+        # only pdf.py --docx makes a PDF in template mode, and only from the current cv.docx
+        try:
+            pdf = (job_dir / "cv.pdf").stat().st_mtime >= (job_dir / "cv.docx").stat().st_mtime
+        except OSError:  # no cv.docx, or pdf.py --docx removed cv.pdf meanwhile
+            pdf = False
+    return {"cv": has("cv.md"), "docx": has("cv.docx"), "pdf": pdf, "cover_letter": has("cover-letter.txt"),
             "email": has("email.txt"), "factcheck": clean}
 
 

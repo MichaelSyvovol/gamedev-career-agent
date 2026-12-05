@@ -9,6 +9,13 @@ Status: partial. This file holds only the rules stated in the Career Hunter M2 p
 - A posting requirement absent from the CV is listed as a gap for the owner, never written into a draft.
 - Rephrase only without changing meaning. Select and reorder CV facts for the role.
 
+## CV in template mode
+
+- The owner's DOCX template fixes the layout: sections, headings, fixed lines (titles, dates, contacts), styles and fonts do not change.
+- Every template bullet stays, once, in its own block. Only the order of bullets inside a block and the text of `editable` bullets change.
+- A rewritten bullet still carries a verbatim CV quote and is not longer than its template text.
+- The tailored CV has the template's page count. When `pdf.py --docx` refuses on pages, shorten the text of editable bullets; never drop a bullet or a fact to fit.
+
 ## Cover letter and recruiter email
 
 - 5 to 7 sentences each.

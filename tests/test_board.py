@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -34,7 +35,7 @@ def test_card_fields(tmp_path):
     assert (c["score"], c["band"], c["state"], c["star"], c["applied"]) == (7.5, "good", "drafted", False, False)
     assert c["known"] is None and c["market"] is None  # no run result yet
     assert len(c["summary"].splitlines()) <= 3 and len(c["summary"]) <= 300
-    assert set(c["readiness"]) == {"cv", "pdf", "cover_letter", "email", "factcheck"}
+    assert set(c["readiness"]) == {"cv", "docx", "pdf", "cover_letter", "email", "factcheck"}
 
 
 def test_star_comes_from_the_stored_watchlist_posting(tmp_path):
@@ -57,6 +58,28 @@ def test_readiness_flags(tmp_path):
     assert board.readiness(j)["factcheck"]
     (j / "factcheck.json").write_text("{bad", encoding="utf-8")
     assert not board.readiness(j)["factcheck"]
+
+
+def test_readiness_has_docx(tmp_path):
+    j = job_dir(tmp_path, "a1")
+    assert list(board.readiness(j)) == ["cv", "docx", "pdf", "cover_letter", "email", "factcheck"]
+    assert list(board.READY_KEYS) == list(board.readiness(j))
+    (j / "cv.docx").write_bytes(b"PK")
+    assert board.readiness(j)["docx"]
+
+
+def test_readiness_template_mode_pdf_needs_docx_pdf(tmp_path):
+    j = job_dir(tmp_path, "a1")
+    (j / "cv.pdf").write_bytes(b"%PDF from cv.html")
+    assert board.readiness(j)["pdf"]  # no template: the HTML path counts
+    (tmp_path / "cv-template").mkdir()
+    (tmp_path / "cv-template" / "template.docx").write_bytes(b"PK")
+    assert not board.readiness(j)["pdf"]  # template mode: no cv.docx, so not a pdf.py --docx PDF
+    (j / "cv.docx").write_bytes(b"PK")
+    os.utime(j / "cv.pdf", (1, 1))
+    assert not board.readiness(j)["pdf"]  # older than cv.docx
+    os.utime(j / "cv.pdf", None)
+    assert board.readiness(j)["pdf"] and board.readiness(j)["docx"]
 
 
 def test_apply_moves_rejects_forbidden(tmp_path):
@@ -296,6 +319,14 @@ def test_board_finds_drafts_via_alias(tmp_path):
     _alias(tmp_path, "djinni-1", "acme-qa")
     c = board.build_cards(tmp_path)[0]
     assert c["draft_hash"] and c["readiness"]["cv"] and c["readiness"]["email"]
+
+
+def test_readiness_finds_docx_via_alias(tmp_path):
+    seed(tmp_path, i="djinni-1")
+    (fill(tmp_path, "acme-qa") / "cv.docx").write_bytes(b"PK")
+    _alias(tmp_path, "djinni-1", "acme-qa")
+    assert board.build_cards(tmp_path)[0]["readiness"]["docx"]
+    assert not board.readiness(job_dir(tmp_path, "djinni-1"))["docx"]
 
 
 def test_board_no_alias_no_drafts(tmp_path):

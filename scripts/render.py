@@ -6,6 +6,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from hunter.datadir import job_folder, resolve_data_dir  # noqa: E402
+from hunter.docx_template import read_template, validate, write_tailored  # noqa: E402
 from hunter.factcheck import content_hash  # noqa: E402
 from hunter.render import ats_warnings, message_text, to_html, to_markdown, to_text  # noqa: E402
 
@@ -27,7 +28,38 @@ def _refusal(folder: Path) -> str | None:
     return f"changed since the factcheck: {', '.join(stale)}; run factcheck.py again" if stale else None
 
 
-def _next_md(check: dict, files: list[str], root: Path) -> str:
+def _template_plan(tpl: Path, cv: dict) -> tuple[dict | None, list[str]]:
+    """cv.json items carry "bullet": "<id>"; group them into the template's blocks in cv.json order."""
+    try:
+        meta = json.loads((tpl.parent / "template.json").read_text(encoding="utf-8"))
+        if meta["sha256"] != content_hash(tpl):
+            raise ValueError
+    except (OSError, ValueError, KeyError, TypeError):
+        return None, ["json and docx differ, re-import"]  # a failed re-import can leave them mixed
+    try:
+        t = read_template(tpl)
+    except ValueError as e:
+        return None, [str(e)]
+    problems, secs = [], []
+    for si, sec in enumerate(cv["sections"]):  # shape already checked by factcheck
+        blocks = t.sections[si]["blocks"] if si < len(t.sections) else []
+        home = {b.id: bi for bi, blk in enumerate(blocks) for b in blk}
+        out = [[] for _ in blocks]
+        for j, it in enumerate(sec["items"]):
+            if it.get("bullet") in home:
+                out[home[it["bullet"]]].append({"id": it["bullet"], "text": it.get("text")})
+            else:
+                problems.append(f"sections[{si}].items[{j}]: bullet {it.get('bullet')!r} is not in section {si} of the template")
+        secs.append({"heading": sec.get("heading"), "blocks": out})
+    plan = {"sections": secs}
+    return plan, problems + validate(t, plan)
+
+
+def _next_md(check: dict, files: list[str], root: Path, docx: bool = False) -> str:
+    pdf = (f"PDF: run `python \"{(PLUGIN_ROOT / 'scripts' / 'pdf.py').as_posix()}\" --id <id> --docx` (converts cv.docx "
+           "with Word or LibreOffice and checks pages and fonts against your template); if it refuses on pages, ask "
+           "the agent to shorten the bullets, fact-check and render again." if docx else
+           f"PDF: run `python \"{(PLUGIN_ROOT / 'scripts' / 'pdf.py').as_posix()}\" --id <id>` (uses an installed Chrome or Edge, no new dependency); if it fails, open `cv.html` in a browser and print to PDF (A4).")
     approve = f'python "{(PLUGIN_ROOT / "scripts" / "approve.py").as_posix()}"'
     notes = [f"- {n['place']}: {n['problem']}" for n in check.get("notes", [])] or ["- none"]
     return "\n".join([
@@ -35,7 +67,7 @@ def _next_md(check: dict, files: list[str], root: Path) -> str:
         f"Fact-check. Verdict: {check['verdict']}",
         "Notes for the owner:", *notes, "", check.get("voice_label", ""), "",
         "Files in this folder:", *[f"- {f}" for f in files], "",
-        f"PDF: run `python \"{(PLUGIN_ROOT / 'scripts' / 'pdf.py').as_posix()}\" --id <id>` (uses an installed Chrome or Edge, no new dependency); if it fails, open `cv.html` in a browser and print to PDF (A4).", "",
+        pdf, "",
         "To send or apply: the agent does not send. Ask the agent to write the exact tool input to "
         f"`{(root / 'pending').as_posix()}/<n>.json`, then run this in your own terminal and type `yes` there:", "",
         f"    {approve} --tool <tool name> --input-file {(root / 'pending').as_posix()}/<n>.json", ""])
@@ -59,9 +91,15 @@ def main(argv=None) -> int:
         return 1
     check = json.loads((folder / "factcheck.json").read_text(encoding="utf-8"))
     load = lambda n: json.loads((folder / n).read_text(encoding="utf-8-sig"))  # noqa: E731
-    out, warnings = {}, []
+    out, warnings, plan = {}, [], None
+    tpl = root / "cv-template" / "template.docx"
     if (folder / "cv.json").is_file():
         cv = load("cv.json")
+        if tpl.exists():  # template mode: the same test as pdf.py
+            plan, problems = _template_plan(tpl, cv)
+            if problems:
+                print(f"refused: template: {'; '.join(problems)}", file=sys.stderr)
+                return 1
         try:
             p = json.loads((folder / "posting.json").read_text(encoding="utf-8-sig"))
             title = f"CV for {p['title']}, {p['company']}"
@@ -72,7 +110,11 @@ def main(argv=None) -> int:
     for src, dst in (("letter.json", "cover-letter.txt"), ("email.json", "email.txt")):
         if (folder / src).is_file():
             out[dst] = message_text(load(src))
-    out["NEXT.md"] = _next_md(check, [*out, "NEXT.md"], root)
+    out["NEXT.md"] = _next_md(check, [*out, *(["cv.docx"] if plan else []), "NEXT.md"], root, plan is not None)
+    if plan:
+        (folder / "cv.pdf").unlink(missing_ok=True)  # made from the previous cv.docx
+        write_tailored(tpl, plan, folder / "cv.docx")
+        print(folder / "cv.docx")
     for name, text in out.items():
         (folder / name).write_bytes(text.encode("utf-8"))
         print(folder / name)
