@@ -190,3 +190,54 @@ def test_queue_and_optin_leave_no_temp_files(tmp_path):
     assert run(tmp_path, "queue", "add", "--site", "example.com", "--url", "https://example.com/a").returncode == 0
     assert json.loads((tmp_path / "browse-queue.json").read_text(encoding="utf-8"))["example.com"]["pending"]
     assert [p.name for p in tmp_path.glob("*.tmp")] == []
+
+
+def _check(root, host):
+    return run(root, "check", "--site", host)
+
+
+def test_covers_helper_label_boundary():
+    bb = _load()
+    assert bb._covers("dou.ua", "jobs.dou.ua") and bb._covers("dou.ua", "dou.ua")
+    assert not bb._covers("dou.ua", "notdou.ua")
+
+
+def test_parent_consent_covers_subdomain(tmp_path):
+    optin(tmp_path, "dou.ua")
+    assert _check(tmp_path, "jobs.dou.ua").returncode == 0
+
+
+def test_child_consent_does_not_cover_parent(tmp_path):
+    optin(tmp_path, "jobs.dou.ua")
+    assert _check(tmp_path, "dou.ua").returncode == 2
+
+
+def test_no_sideways_cover(tmp_path):
+    optin(tmp_path, "jobs.dou.ua")
+    assert _check(tmp_path, "forum.dou.ua").returncode == 2
+
+
+def test_label_boundary(tmp_path):
+    optin(tmp_path, "dou.ua")
+    assert _check(tmp_path, "notdou.ua").returncode == 2
+
+
+def test_subdomain_loads_count_against_parent(tmp_path):
+    import time
+    optin(tmp_path, "dou.ua")
+    now = time.time()
+    _log(tmp_path, "jobs.dou.ua", [now - 1000 - i for i in range(40)])
+    r = _check(tmp_path, "dou.ua")
+    assert r.returncode == 3 and "daily cap" in r.stderr
+
+
+def test_record_on_subdomain_logs_matched_key(tmp_path):
+    optin(tmp_path, "dou.ua")
+    run(tmp_path, "record", "--site", "jobs.dou.ua")
+    assert json.loads((tmp_path / "browse-log.jsonl").read_text().splitlines()[0])["site"] == "dou.ua"
+
+
+def test_optin_refuses_shared_suffix_and_single_label(tmp_path, monkeypatch):
+    for s in ("com.ua", "ua"):
+        assert _optin_in_process(monkeypatch, tmp_path, "optin", "--site", s, "--yes") == 1
+    assert not (tmp_path / "browse-optin.json").exists()

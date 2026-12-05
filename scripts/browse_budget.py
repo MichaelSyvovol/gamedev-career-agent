@@ -22,6 +22,8 @@ QUEUE_FILE = "browse-queue.json"
 PRESET_FILE = Path(__file__).resolve().parent.parent / "presets" / "gamedev" / "sources.json"
 OPTIN_FILE = "browse-optin.json"
 LOG_FILE = "browse-log.jsonl"
+SHARED_SUFFIXES = frozenset({"com.ua", "org.ua", "net.ua", "co.uk", "org.uk", "com.au", "github.io", "gitlab.io", "blogspot.com",
+                             "pages.dev", "vercel.app", "netlify.app", "herokuapp.com", "web.app"})
 
 
 def _read_json(path: Path, default):
@@ -31,9 +33,23 @@ def _read_json(path: Path, default):
         return default
 
 
+def _covers(parent: str, host: str) -> bool:
+    return host == parent or host.endswith("." + parent)
+
+
+def _consentable(host: str) -> bool:
+    return "." in host and host not in SHARED_SUFFIXES
+
+
+def consent_key(sites: dict, host: str) -> str | None:
+    if host in sites:
+        return host
+    return max((k for k in sites if _consentable(k) and _covers(k, host)), key=len, default=None)
+
+
 def _canon(site: str) -> str:
     site = site.lower().removeprefix("www.")
-    return next((k for k in SITE_LIMITS if site == k or site.endswith("." + k)), site)
+    return next((k for k in SITE_LIMITS if _covers(k, site)), site)
 
 
 def preset_sites(path: Path = PRESET_FILE) -> list[str]:
@@ -76,7 +92,7 @@ def _queue(root: Path, a) -> int:
     return 0
 
 
-def _events(root: Path, site: str) -> list[dict]:
+def _events(root: Path, key: str) -> list[dict]:
     try:
         lines = (root / LOG_FILE).read_text(encoding="utf-8").splitlines()
     except OSError:
@@ -88,17 +104,20 @@ def _events(root: Path, site: str) -> list[dict]:
         except ValueError:
             continue
         t = e.get("t") if isinstance(e, dict) else None
-        if isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t) and e.get("site") == site:
+        if isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t) and isinstance(e.get("site"), str) and _covers(key, e["site"]):
             out.append(e)
     return out
 
 
 def check(root: Path, site: str, now: float) -> tuple[int, str]:
-    entry = _read_json(root / OPTIN_FILE, {}).get("sites", {}).get(site)
+    sites = _read_json(root / OPTIN_FILE, {}).get("sites", {})
+    key = consent_key(sites, site)
+    entry = sites.get(key) if key else None
     if entry is None:
         return 2, f"{site} is not opted in; only the owner can opt in, in a terminal: browse_budget.py optin --site {site} --yes"
     if entry.get("scope") == "once" and now - entry.get("opted_in_at", 0) > ONCE_TTL_S:
         return 2, f"{site}: the one-time consent expired 24 h after opt-in; ask the owner to opt in again"
+    site = key
     cap, gap = SITE_LIMITS.get(site, (DAILY_CAP, MIN_GAP_S))
     ev = _events(root, site)
     blocked = [e["t"] for e in ev if e.get("status") == "blocked"]
@@ -145,12 +164,16 @@ def main(argv=None) -> int:
     if a.action == "record":
         root.mkdir(parents=True, exist_ok=True)
         with open(root / LOG_FILE, "a", encoding="utf-8", newline="\n") as f:
-            f.write(json.dumps({"t": now, "site": site, "status": a.status}) + "\n")
+            f.write(json.dumps({"t": now, "site": consent_key(_read_json(root / OPTIN_FILE, {}).get("sites", {}), site) or site, "status": a.status}) + "\n")
         return 0
     if a.action == "status":
         print(json.dumps({"optin": _read_json(root / OPTIN_FILE, {}).get("sites", {}).get(site),
                           "events_today": check(root, site, now)[1]}, ensure_ascii=False))
         return 0
+    bad = [x for x in sites if not _consentable(x)]
+    if bad:
+        print(f"Refused: {', '.join(bad)} is a shared suffix or a single label; opt in a specific site instead.", file=sys.stderr)
+        return 1
     if not sys.stdin.isatty():
         print("Refused: opt-in must be typed by the owner in a terminal.", file=sys.stderr)
         return 2
