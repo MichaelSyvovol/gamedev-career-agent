@@ -1,6 +1,6 @@
 {
   "name": "career-hunter",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Finds, filters and scores game-development job opportunities from owner-supplied sources. Never submits anything.",
   "license": "MIT",
   "author": {
