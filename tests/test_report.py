@@ -93,7 +93,7 @@ def test_text_escapes_backslash_and_link_markup():
 
 
 def test_digest_flattens_all_line_breaks():
-    rows = [{"company": "A\r\nB C\tD", "title": "t", "band": "reserve", "score": 1}]
+    rows = [{"company": "A\r\nB\u2028C\tD", "title": "t", "band": "reserve", "score": 1}]
     assert "A B C D" in report.digest(rows)
 
 
