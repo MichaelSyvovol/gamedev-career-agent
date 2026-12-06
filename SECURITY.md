@@ -38,4 +38,4 @@ Prompt rules can be bypassed by prompt injection. The hook is text matching on t
 
 ## Reporting
 
-Open a private report to the maintainer (Michael Syvovol) through the GitHub repository's private security advisory feature (Security tab, "Report a vulnerability"). The repository is private for now, so this channel opens when it becomes public and private vulnerability reporting is enabled in its settings. Do not open a public issue for a security problem.
+Open a private report to the maintainer (Michael Syvovol) through GitHub private vulnerability reporting: the repository's Security tab, "Report a vulnerability". Do not open a public issue for a security problem.
