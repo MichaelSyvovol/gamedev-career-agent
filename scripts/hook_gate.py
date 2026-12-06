@@ -559,28 +559,7 @@ def _flatten(text: str) -> str:
         text = new
 
 
-# A heredoc fed to cat or tee under a quoted delimiter is literal file content: only the line's redirect target writes.
-# No pipe, substitution or second heredoc on that line, so the body cannot reach a command.
-CAT_HEREDOC_LINE = re.compile(r"(?:[^\n|`$()<]*?(?:&&|;)[ \t]*)?[ \t]*(?:cat|tee)\b[^\n|`$()<]*<<(-?)[ \t]*(['\"])(\w+)\2"
-                              r"[^\n|`$()<&;]*")
 HTTP_METHOD_PATCH = re.compile(r"(?<![\w-])(?:-x|--request|--method|-method)(?:\s+|=)patch\b", re.IGNORECASE)
-
-
-def _strip_cat_heredocs(text: str) -> str:
-    """Bash only: drop quoted-delimiter heredoc bodies fed to cat or tee. The body ends at the first line equal to the
-    delimiter (leading tabs removed for <<-), as bash ends it; an unterminated body is kept."""
-    lines, out, i = text.split("\n"), [], 0
-    while i < len(lines):
-        out.append(lines[i])
-        m = CAT_HEREDOC_LINE.fullmatch(lines[i])
-        i += 1
-        if not m:
-            continue
-        for j in range(i, len(lines)):
-            if (lines[j].lstrip("\t") if m.group(1) else lines[j]) == m.group(3):
-                i = j
-                break
-    return "\n".join(out)
 
 
 def _strip_data(text: str) -> str:
@@ -609,9 +588,8 @@ def _glob_hits_protected(text: str) -> bool:
     return False
 
 
-def _names_protected_shell(command: str, cwd: str, env, bash: bool = False) -> bool:
-    text = _shell_text(command, env)
-    text = _strip_data(_strip_cat_heredocs(text) if bash else text)
+def _names_protected_shell(command: str, cwd: str, env) -> bool:
+    text = _strip_data(_shell_text(command, env))
     both = text + "\n" + _flatten(text)
     if any(t in both for t in EXEC_TOKENS):
         return True
@@ -648,7 +626,7 @@ def _touches_protected(tool: str, tool_input: dict, cwd: str, env, datadir) -> b
         own = _own_script(command, env, cwd)
         if own is not None:
             return not own
-        return _names_protected_shell(command, cwd, env, bash=tool == "Bash")
+        return _names_protected_shell(command, cwd, env)
     paths = [tool_input[k] for k in PATH_KEYS if k in tool_input]
     if not paths or not all(isinstance(p, str) and p for p in paths):
         return True
