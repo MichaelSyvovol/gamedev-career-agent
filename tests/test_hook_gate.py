@@ -2202,6 +2202,17 @@ def test_headless_navigation_tools_reserve_and_bind(data, cache, tool, ti):
     assert _browse_state(data) == {"t": T0, "host": "itch.io", "tab": 3} and len(_browse_lines(data)) == 1
 
 
+@pytest.mark.parametrize("url", [["back"], ["forward"]])
+def test_headless_back_in_a_url_list_is_a_page_load(data, cache, url):
+    hl = _hl(data, cache)
+    out = _call(data, hl, NAV, {"url": url}, T0, full=True)
+    assert decision(out) == "deny" and out["permissionDecisionReason"] == READ_DENIED
+    assert _call(data, hl, NAV, {"url": "https://itch.io/jobs"}, T0) == "allow"
+    assert _call(data, hl, NAV, {"url": url}, T0 + 5) == "deny"  # inside the gap: reserved like a reload
+    assert _call(data, hl, NAV, {"url": url}, T0 + 13) == "allow"
+    assert len(_browse_lines(data)) == 2 and _browse_state(data)["t"] == T0 + 13
+
+
 def test_headless_read_with_odd_state_time_denied(data, cache):
     hl = _hl(data, cache)
     for raw in (json.dumps({"t": T0 + 10 ** 9, "host": "itch.io", "tab": None}), '{"t": NaN, "tab": null}',
@@ -2226,13 +2237,15 @@ def test_more_shell_verbs_leave_other_files_alone(data, cache):
         assert _sh(data, extra, cmd, cwd=str(data)) == "allow", cmd
 
 
-@pytest.mark.parametrize("key", ["filePath", "filename", "path", "outputPath", "savePath", "FILEPATH"])
+@pytest.mark.parametrize("key", ["filePath", "filename", "path", "outputPath", "savePath", "FILEPATH", "file_path",
+                                 "outputFile", "downloadPath"])
 def test_headless_browser_output_file_checked(data, cache, tmp_path, key):
     hl = _hl(data, cache)
     shot = DT + "take_screenshot"
     assert _call(data, hl, NAV, {"url": "https://itch.io/jobs"}, T0) == "allow"
     for target in (data / "browse-state.json", data / "browse-log.jsonl", data / "settings.json"):
-        assert _call(data, hl, shot, {key: str(target)}, T0 + 1) == "deny", target
+        for value in (str(target), [str(target)], {"p": str(target)}, {"p": [{"q": str(target)}]}):
+            assert _call(data, hl, shot, {key: value}, T0 + 1) == "deny", (target, value)
     assert _call(data, hl, shot, {key: str(tmp_path / "shot.png")}, T0 + 1) == "allow"
     *_, extra = cache
     assert _call(data, extra, shot, {key: str(data / "browse-state.json")}, T0 + 1) == "allow"  # interactive: unchanged

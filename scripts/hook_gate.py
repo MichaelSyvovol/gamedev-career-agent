@@ -203,21 +203,20 @@ COMPUTER_CLICKS = ("left_click", "double_click", "triple_click")
 # Browser actions that load the address in their `url` key; only these reserve a page load and bind page reads.
 NAVIGATION_ACTIONS = ("__navigate", "__tabs_create_mcp", "__new_page", "__navigate_page", "__browser_navigate",
                       "__puppeteer_navigate")
-OUTPUT_FILE_KEYS = frozenset({"filepath", "filename", "path", "outputpath", "savepath"})
+OUTPUT_FILE_KEYS = frozenset({"filepath", "filename", "path", "outputpath", "savepath", "file_path", "outputfile",
+                              "downloadpath"})
 
 
-def _output_paths(obj):
-    """Non-empty strings under keys that name an output file, at any depth."""
+def _output_paths(obj, named: bool = False):
+    """Non-empty strings under keys that name an output file, at any depth below such a key."""
     if isinstance(obj, dict):
         for k, v in obj.items():
-            if str(k).lower() in OUTPUT_FILE_KEYS and isinstance(v, str):
-                if v:
-                    yield v
-            else:
-                yield from _output_paths(v)
+            yield from _output_paths(v, named or str(k).lower() in OUTPUT_FILE_KEYS)
     elif isinstance(obj, list):
         for v in obj:
-            yield from _output_paths(v)
+            yield from _output_paths(v, named)
+    elif named and isinstance(obj, str) and obj:
+        yield obj
 
 
 def _final_submit_call(tool: str, tool_input) -> bool:
@@ -821,7 +820,8 @@ def _url_less_load(tool: str, tool_input) -> bool:
     """A browser call without an address that still loads a page: back, forward, reload, a reloading trace or audit."""
     ti = tool_input if isinstance(tool_input, dict) else {}
     action = tool.lower().rsplit("__", 1)[-1]
-    return (_is_navigation(tool) and ti.get("url") in ("back", "forward") or action == "navigate_page"
+    return (_is_navigation(tool) and any(u in ("back", "forward") for u in _urls(ti.get("url"), "url"))
+            or action == "navigate_page"
             or action.endswith(("navigate_back", "navigate_forward"))
             or action == "performance_start_trace" and ti.get("reload") is not False
             or action == "lighthouse_audit" and ti.get("mode") != "snapshot")

@@ -283,6 +283,14 @@ def test_redirect_to_unconsented_host_clears_state(data):
         assert _redirect(data, response) is False, response
 
 
+@pytest.mark.parametrize("text", ["[" * 100000, "[" * 5000 + "]" * 5000], ids=["open-brackets", "deep-array"])
+def test_response_that_cannot_be_checked_clears_state(data, text):
+    ok = json.dumps({"url": "https://itch.io/"})
+    for response in ([{"type": "text", "text": text}, {"type": "text", "text": ok}],
+                     {"url": "https://elsewhere.example/x", "content": [{"type": "text", "text": text}]}):
+        assert _redirect(data, response) is False
+
+
 def test_consented_response_keeps_state(data):
     assert _redirect(data, {"url": "https://jobs.itch.io/x"}) is True
     assert _redirect(data, [{"type": "text", "text": json.dumps({"url": "https://itch.io/", "x": "about:blank"})}]) is True

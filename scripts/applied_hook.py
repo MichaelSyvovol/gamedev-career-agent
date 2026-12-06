@@ -37,6 +37,8 @@ def _payload(resp):
             resp = json.loads(resp)
         except ValueError:
             return resp
+        except RecursionError:  # too deep to read: treated like an error result
+            return None
     return None if _error(resp) else resp
 
 
@@ -74,14 +76,20 @@ def handle(raw: bytes, env, now: float | None = None) -> None:
     if not isinstance(tool, str) or not isinstance(tool_input, dict):
         return
     root = datadir.resolve_data_dir(env)
-    payload, intent = _payload(resp), None
     if hook_gate._headless(env) and hook_gate._is_browser(tool):
-        # The live response shapes are unverified: only addresses the response names under url keys (or as whole
-        # values) are seen, so a redirect reported only in free text keeps the state. Error results count too.
-        landed = [u.strip() for part in [resp, *_texts(resp)] for u in hook_gate._urls(part)]
-        landed = [u for u in landed if re.match(r"https?://", u, re.IGNORECASE)]
-        if landed and not hook_gate._browse_consented({"url": landed}, env, now):
+        # The live response shapes are unverified. Addresses are read from the raw response and from each text block
+        # parsed on its own (JSON, else the raw string), error results included; only url keys and whole-value
+        # addresses are seen, so a redirect reported only in free text keeps the state. A response that cannot be
+        # checked clears it.
+        try:
+            landed = [u.strip() for part in [resp, *_texts(resp)] for u in hook_gate._urls(part)]
+            landed = [u for u in landed if re.match(r"https?://", u, re.IGNORECASE)]
+            clear = bool(landed) and not hook_gate._browse_consented({"url": landed}, env, now)
+        except Exception:
+            clear = True
+        if clear:
             (root / hook_gate.STATE_FILE).unlink(missing_ok=True)
+    payload, intent = _payload(resp), None
     if tool in hook_gate.GATED_TOOLS:
         hit = approval.board_job_for_call(root, tool, tool_input)
         if not hit or not isinstance(payload, dict):
