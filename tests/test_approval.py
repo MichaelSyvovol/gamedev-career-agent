@@ -162,8 +162,9 @@ def test_approve_escapes_control_characters(tmp_path):
 
 def test_escape_control_shows_bidi_and_zero_width():
     from approve import escape_control
-    s = "pay‮etirw​ to a b⁦c"
+    s = "pay\u202eetirw\u200b to a\u2028b\u2066c"
     assert escape_control(s) == "pay\\u202eetirw\\u200b to a\\u2028b\\u2066c"
+    assert escape_control("\U000e0041") == "\\U000e0041"
 
 
 def test_escape_control_keeps_plain_text_and_newlines():
