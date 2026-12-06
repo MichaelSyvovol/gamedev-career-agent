@@ -160,6 +160,17 @@ def test_approve_escapes_control_characters(tmp_path):
     assert b"tab\there\nnext line" in out
 
 
+def test_escape_control_shows_bidi_and_zero_width():
+    from approve import escape_control
+    s = "pay‮etirw​ to a b⁦c"
+    assert escape_control(s) == "pay\\u202eetirw\\u200b to a\\u2028b\\u2066c"
+
+
+def test_escape_control_keeps_plain_text_and_newlines():
+    from approve import escape_control
+    assert escape_control("Привіт, team\n\tok") == "Привіт, team\n\tok"
+
+
 def _board_job(root, state="approved", id="a1", url="https://x.test/a1", email="Subject: Hello\n\nBody text\n",
                source="s", text="Apply by email.", recipient=None):
     from hunter import board, store, tracker
