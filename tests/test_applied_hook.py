@@ -291,6 +291,14 @@ def test_response_that_cannot_be_checked_clears_state(data, text):
         assert _redirect(data, response) is False
 
 
+@pytest.mark.parametrize("raw", [b"{not json", b"", b"\xff\xfe"])
+def test_malformed_event_clears_state(data, raw):
+    path = data / "browse-state.json"
+    path.write_text(json.dumps({"t": time.time(), "host": "itch.io", "tab": None}), encoding="utf-8")
+    post(data, SEND, None, None, raw=raw)
+    assert not path.exists()
+
+
 def test_consented_response_keeps_state(data):
     assert _redirect(data, {"url": "https://jobs.itch.io/x"}) is True
     assert _redirect(data, [{"type": "text", "text": json.dumps({"url": "https://itch.io/", "x": "about:blank"})}]) is True

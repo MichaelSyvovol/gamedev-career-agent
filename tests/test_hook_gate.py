@@ -1698,11 +1698,13 @@ def test_final_submit_reason_needs_an_approved_card(data):
     "python -c \"from hunter import tracker; tracker.owner_move('d', 'a1', 'applied')\"",
     "python -c \"from hunter import tracker; tracker.revert('d', 'a1', 'replied', 'applied', 'followup:1')\"",
     "python -c \"import runpy; runpy.run_path('scripts/applied_hook.py')\"",
-    "python -c \"import runpy; runpy.run_module('applied_hook', run_name='__main__')\""])
+    "python -c \"import runpy; runpy.run_module('applied_hook', run_name='__main__')\"",
+    "python -c \"from hunter import board; board.apply_moves('d', [{'id': 'a1', 'to': 'applied'}])\""])
 def test_tracker_applied_paths_denied_in_shell(data, cache, command):
     root, _, extra = cache
     for tool in ("Bash", "PowerShell"):
-        assert _sh(data, extra, command, tool=tool) == "deny", (tool, command)
+        for env in (extra, {**extra, **HEADLESS}):
+            assert _sh(data, env, command, tool=tool) == "deny", (tool, command)
 
 
 @pytest.mark.parametrize("raw,want", [
@@ -2081,7 +2083,10 @@ def test_headless_other_telegram_tools_denied(data, tmp_path, name):
     _owner_chat(data, tmp_path)
     tool = "mcp__plugin_telegram_telegram__" + name
     ti = {"chat_id": "111"}
-    assert _gate(data, {"tool_name": tool, "tool_input": ti}, HEADLESS, full=True)["permissionDecision"] == "deny"
+    out = _gate(data, {"tool_name": tool, "tool_input": ti}, HEADLESS, full=True)
+    assert out["permissionDecision"] == "deny"
+    assert out["permissionDecisionReason"] == ("headless run: only the summary reply to the owner's chat is allowed "
+                                               "from the Telegram plugin")
     assert _gate(data, {"tool_name": tool, "tool_input": ti}) == "allow"
 
 
@@ -2262,6 +2267,14 @@ def test_headless_navigation_tools_reserve_and_bind(data, cache, tool, ti):
     assert _browse_state(data) == {"t": T0, "host": "itch.io", "tab": 3} and len(_browse_lines(data)) == 1
 
 
+@pytest.mark.parametrize("tool,ti", [("mcp__claude-in-chrome__tabs_create_mcp", {}),
+                                     ("mcp__claude-in-chrome__tabs_close_mcp", {"tabId": 5})])
+def test_headless_tab_management_is_not_read_bound(data, cache, tool, ti):
+    hl = _hl(data, cache)
+    assert _call(data, hl, tool, ti, T0) == "allow"
+    assert _browse_state(data) is None and _browse_lines(data) == []
+
+
 @pytest.mark.parametrize("url", [["back"], ["forward"]])
 def test_headless_back_in_a_url_list_is_a_page_load(data, cache, url):
     hl = _hl(data, cache)
@@ -2308,7 +2321,8 @@ def test_headless_browser_output_file_checked(data, cache, tmp_path, key):
             assert _call(data, hl, shot, {key: value}, T0 + 1) == "deny", (target, value)
     assert _call(data, hl, shot, {key: str(tmp_path / "shot.png")}, T0 + 1) == "allow"
     *_, extra = cache
-    assert _call(data, extra, shot, {key: str(data / "browse-state.json")}, T0 + 1) == "allow"  # interactive: unchanged
+    assert _call(data, extra, shot, {key: str(data / "browse-state.json")}, T0 + 1) == "deny"  # protected in both modes
+    assert _call(data, extra, shot, {key: str(tmp_path / "shot.png")}, T0 + 1) == "allow"
 
 
 def test_browse_budget_record_still_allowed(data, cache):

@@ -92,6 +92,12 @@ def test_text_escapes_backslash_and_link_markup():
     assert "\\[x\\](http://e)" in out and "\\<b>" in out
 
 
+def test_text_escapes_leading_list_markers():
+    for lead in ("1.", "12)"):
+        rows = [{"company": f"{lead} item", "title": "t", "band": "reserve", "score": 1}]
+        assert f"\\{lead} item" in report.digest(rows)
+
+
 def test_digest_flattens_all_line_breaks():
     rows = [{"company": "A\r\nB\u2028C\tD", "title": "t", "band": "reserve", "score": 1}]
     assert "A B C D" in report.digest(rows)

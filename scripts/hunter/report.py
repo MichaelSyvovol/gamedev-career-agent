@@ -6,7 +6,7 @@ import re
 def _text(v) -> str:
     s = re.sub(r"\s+", " ", "" if v is None else str(v)).strip()
     s = re.sub(r"[\\|`\[\]<]", lambda m: "\\" + m.group(), s)
-    return re.sub(r"^(?=[#\-+>*]|\d+\.)", "\\\\", s)
+    return re.sub(r"^(?=[#\-+>*]|\d+[.)])", "\\\\", s)
 
 
 def _name(d: dict) -> str:

@@ -111,7 +111,7 @@ BROWSE_LOG = "browse-log.jsonl"
 READ_TTL_S = 900
 EXEC_TOKENS = ("approve.py", "career_hunter_test", "hunter.approval", "hunter/approval.py",  # denied in any command
                "import approval", "applied_hook", "confirm_applied", "_to_applied", "owner_move",
-               "tracker.revert")
+               "tracker.revert", "apply_moves")
 WRITE_TOKENS = ("approvals", "hook_gate", "hooks.json", "gate-log", OPTIN_FILE, STATE_FILE, BROWSE_LOG, "plugins/cache",
                 "claude_plugin_root")
 GLOB_NAMES = ("approvals", OPTIN_FILE, STATE_FILE, BROWSE_LOG, GATE_LOG, "hook_gate.py", "hooks.json", "hooks", ".claude",
@@ -530,7 +530,7 @@ def _protected_name(path: Path) -> bool:
     for p in (path, path.resolve()):
         for part in Path(_undevice(str(p))).parts:
             n = _bare(part)
-            if (n.startswith(".claude") or n in (".mcp.json", "approvals", OPTIN_FILE, GATE_LOG)
+            if (n.startswith(".claude") or n in (".mcp.json", "approvals", OPTIN_FILE, GATE_LOG, STATE_FILE, BROWSE_LOG)
                     or fnmatch.fnmatch(n, "claude*.md") or fnmatch.fnmatch(n, "settings*.json")):
                 return True
     return False
@@ -694,12 +694,14 @@ def _evaluate(raw: bytes, env, now):
         return None, tool, tool_input, None
     if (_headless(env) and tool.startswith(TELEGRAM_PREFIX)
             and not (tool == TELEGRAM_REPLY and _owner_chat_text(tool_input, datadir.resolve_data_dir(env)))):
-        return _deny("headless run: the summary goes only to the owner's configured chat, as text"), tool, tool_input, None
+        why = ("the summary goes only to the owner's configured chat, as text" if tool == TELEGRAM_REPLY else
+               "only the summary reply to the owner's chat is allowed from the Telegram plugin")
+        return _deny("headless run: " + why), tool, tool_input, None
     if _is_gated(tool, env):  # before the ask-only branches, so a gated tool always needs an approval
         return _gated(approval, datadir, tool, tool_input, env, now), tool, tool_input, None
-    if _headless(env) and _is_browser(tool) and any(_touches_protected("Write", {"file_path": p}, cwd, env, datadir)
-                                                    for p in _output_paths(tool_input)):
-        return (_deny("headless run: a browser output file may not replace a protected file"),
+    if _is_browser(tool) and any(_touches_protected("Write", {"file_path": p}, cwd, env, datadir)
+                                 for p in _output_paths(tool_input)):
+        return (_deny("a browser output file may not replace a protected file"),
                 tool, tool_input, None)
     if _headless(env) and _is_browser(tool) and not _browse_consented(tool_input, env, now):
         return (_deny("headless run: this browser address is not covered by the owner's browse consent"),
@@ -872,7 +874,7 @@ def _reserve_browse(tool: str, tool_input, env, now) -> str | None:
     if keys:
         tab = ti.get("tabId")
         state = {"t": now, "host": keys[-1], "tab": tab if isinstance(tab, (int, str)) and not isinstance(tab, bool) else None}
-    elif tool.endswith("tabs_context_mcp"):
+    elif tool.endswith(("tabs_context_mcp", "tabs_close_mcp")) or tool.endswith("tabs_create_mcp") and not ti.get("url"):
         return None
     elif not _read_bound(tool_input, root, now):
         return "page reads need a consented page load in this tab first"

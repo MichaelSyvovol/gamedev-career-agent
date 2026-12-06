@@ -31,7 +31,7 @@ Scheduled routines run `claude -p` through `scripts/routine_run.py`, which build
 
 - `board.py pull`: a pull that would mark items approved or applied asks interactively and is denied headless.
 - Browse budget: the gate reserves each page load in `browse-log.jsonl` against the daily cap, the minimum gap and the block cooldown. Navigation actions count as page loads: navigate, new page or tab, back, forward, reload, reloading traces and non-snapshot Lighthouse audits.
-- Page-bound browser calls: every other headless browser call must belong to the last consented navigation (`browse-state.json`, valid 900 s, same tab where the tool reports one); `tabs_context_mcp` is exempt. A check after each response clears that binding when an address field in the response names a site that is not opted in, or when the response cannot be parsed.
+- Page-bound browser calls: every other headless browser call must belong to the last consented navigation (`browse-state.json`, valid 900 s, same tab where the tool reports one); `tabs_context_mcp` is exempt. A check after each response clears that binding when an address field in the response names a site that is not opted in, or when the check itself fails. `tabs_close_mcp` and `tabs_create_mcp` without an address are exempt too.
 - Gate-owned files: `browse-state.json` and `browse-log.jsonl` cannot be written by the agent, and a browser tool's output-file argument cannot target a protected file.
 - Telegram: every call to the Telegram plugin is denied except the summary `reply`, which goes only to the configured `telegram_chat_id` with no files.
 

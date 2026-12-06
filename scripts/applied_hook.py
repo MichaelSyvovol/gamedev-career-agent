@@ -77,10 +77,8 @@ def handle(raw: bytes, env, now: float | None = None) -> None:
         return
     root = datadir.resolve_data_dir(env)
     if hook_gate._headless(env) and hook_gate._is_browser(tool):
-        # The live response shapes are unverified. Addresses are read from the raw response and from each text block
-        # parsed on its own (JSON, else the raw string), error results included; only url keys and whole-value
-        # addresses are seen, so a redirect reported only in free text keeps the state. A response that cannot be
-        # checked clears it.
+        # Address fields are read from the raw response and from each text block (parsed JSON, else the raw string).
+        # The page binding clears when one names a host without the owner's consent, or when the check fails.
         try:
             landed = [u.strip() for part in [resp, *_texts(resp)] for u in hook_gate._urls(part)]
             landed = [u for u in landed if re.match(r"https?://", u, re.IGNORECASE)]
@@ -125,8 +123,12 @@ def handle(raw: bytes, env, now: float | None = None) -> None:
 def main() -> int:
     try:
         handle(sys.stdin.buffer.read(), os.environ)
-    except BaseException:  # PostToolUse cannot block; a failure must stay silent and write nothing
-        pass
+    except BaseException:  # PostToolUse cannot block; a failure stays silent, writes nothing and drops the page binding
+        try:
+            from hunter import datadir
+            (datadir.resolve_data_dir(os.environ) / "browse-state.json").unlink(missing_ok=True)
+        except BaseException:
+            pass
     return 0
 
 
