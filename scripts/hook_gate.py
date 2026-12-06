@@ -1,5 +1,7 @@
+import contextlib
 import fnmatch
 import hashlib
+import io
 import json
 import os
 import re
@@ -375,19 +377,35 @@ def _arg_tokens(raw: str):
     return out
 
 
-def _owner_moves(command, cwd) -> "list[str] | None":
+def _board_parser():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_board_cli", Path(__file__).resolve().parent / "board.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.build_parser()
+
+
+def _owner_moves(command, cwd, env) -> "list[str] | None":
     """[] when the command is not `board.py pull`; else a label per approved/applied move in its --in file, or None
-    when that file cannot be read."""
-    m = re.search(r"[\\/]board\.py[\"']?[ \t]+(.*)", str(command), re.DOTALL)
-    tokens = _arg_tokens(m.group(1)) if m else None
-    if not tokens or tokens[0][0] != "pull":
+    when the arguments or the file cannot be read. The arguments go through the script's own parser."""
+    m = re.fullmatch(r"[ \t]*(?:python(?:3(?:\.\d+)?)?|py -3(?:\.\d+)?)[ \t]+[\"']?[^\"']*?[\\/]board\.py[\"']?"
+                     r"(?:[ \t]+(.*))?", str(command), re.DOTALL | re.IGNORECASE)
+    if not m:
         return []
-    vals = [t for t, _ in tokens[1:]]
-    path = next((vals[i + 1] for i, t in enumerate(vals[:-1]) if t == "--in"),
-                next((t[5:] for t in vals if t.startswith("--in=")), None))
+    tokens = _arg_tokens(m.group(1) or "")
+    if tokens is None:
+        return None
     try:
-        moves = json.loads((Path(cwd) / path).read_text(encoding="utf-8"))
-    except (OSError, ValueError, TypeError):
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            ns = _board_parser().parse_args([t for t, _ in tokens])
+    except (SystemExit, Exception):
+        return None
+    if ns.cmd != "pull":
+        return []
+    path = _arg_path(str(ns.path), _home(env), cwd)
+    try:
+        moves = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, AttributeError):
         return None
     if not isinstance(moves, list):
         return None
@@ -616,7 +634,7 @@ def _evaluate(raw: bytes, env, now):
             return (_decision("ask", "this command changes the operating system scheduler; the owner must allow it"),
                     tool, tool_input, None)
         if tool in SHELL_TOOLS and _is_own_script(tool_input.get("command"), env, cwd):
-            moves = _owner_moves(tool_input.get("command"), cwd)
+            moves = _owner_moves(tool_input.get("command"), cwd, env)
             if moves is None or moves:
                 if _headless(env):
                     return (_deny("headless run: approvals and sent marks from the board wait for the owner's next "

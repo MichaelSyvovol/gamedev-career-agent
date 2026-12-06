@@ -1287,6 +1287,32 @@ def test_board_pull_with_approval_asks_owner_interactive(data, cache):
     assert "approved: j1" in out["hookSpecificOutput"]["permissionDecisionReason"]
 
 
+@pytest.mark.parametrize("name,args", [
+    ("board", 'pull --in "{p}" --in "{a}"'), ("board", 'pull --in "{p}" --i "{a}"'), ("board", "pull --in={a}"),
+    ("board", 'pull --in "{p}" --in={a}'), ("Board", 'pull --in "{a}"'), ("board", '--root "{d}" pull --in "{a}"'),
+    ("board", "--data-dir={d} pull --in {a}")])
+def test_board_pull_forms_with_approval_gated(data, cache, name, args):
+    root, _, extra = cache
+    p = _moves(data, [{"id": "j1", "to": "rejected"}], "plain.json")
+    a = _moves(data, [{"id": "j2", "to": "approved"}], "appr.json")
+    cmd = _cmd(root, name, args.format(p=p, a=a, d=data.as_posix()))
+    assert _both(data, extra, cmd) == ("ask", "deny"), cmd
+
+
+def test_board_pull_label_forms(data, cache):
+    import hook_gate
+    root, _, extra = cache
+    many = _moves(data, [{"id": f"j{i}", "to": "approved"} for i in range(7)] + [{"id": "k", "to": "applied"}, {"undo": 1}])
+    cmd = _cmd(root, "board", f'pull --in "{many}"')
+    reason = hook_gate._owner_moves(cmd, str(data), _env(data, extra))
+    assert reason[0] == "approved: j0" and reason[-1] == "applied: k" and len(reason) == 8
+    out = hook_gate.decide(json.dumps({"cwd": str(data), "tool_name": "Bash", "tool_input": {"command": cmd}}).encode(),
+                           _env(data, extra))
+    text = out["hookSpecificOutput"]["permissionDecisionReason"]
+    assert text.endswith(" (+3 more)") and "approved: j4" in text and "j5" not in text
+    assert hook_gate._owner_moves(_cmd(root, "board", f'pull --in "{_moves(data, {})}"'), str(data), _env(data, extra)) is None
+
+
 def test_board_pull_with_applied_denied_headless(data, cache):
     assert _pull(cache, data, [{"id": "j1", "to": "applied"}])[1] == "deny"
 
