@@ -951,6 +951,37 @@ def test_owner_daily_commands_have_no_decision(data, cache, command):
         assert _sh(data, extra, command, tool=tool) == "allow", (tool, command)
 
 
+@pytest.mark.parametrize("command,expected", [
+    ("cd /d/work/x && cat >> .superpowers/progress.md <<'EOF'\nruling: _owner_moves(cmd), approve.py, hook_gate\nEOF",
+     "allow"),
+    ("cat > notes.md <<'EOF'\nsee scripts/approve.py and ~/.claude/settings.json\nEOF\ngit status", "allow"),
+    ("tee -a notes.md <<-'EOF'\n\tapprovals, hooks.json and gate-log\n\tEOF", "allow"),
+    ("sed -i 's|\\[A-Za-z /\\]+|[A-Za-z /-]+|' parse_ideas.py", "allow"),
+    ("gh api -X PATCH repos/x/y -F a=b; ls -d .claude-plugin; cat .claude-plugin/plugin.json", "ask")])
+def test_text_heuristics_ignore_heredoc_data_regex_escapes_and_http_verbs(data, cache, command, expected):
+    *_, extra = cache
+    assert _sh(data, extra, command) == expected
+
+
+@pytest.mark.parametrize("command", [
+    "cat > approvals/x.json <<'EOF'\n{}\nEOF", "cat > x <<EOF\n$(rm approvals/x)\nEOF",
+    "cat > x <<'EOF'\nhi\nEOF\nrm approvals/x", "cat > x <<-'EOF'\nhi\n\tEOF\nrm approvals/x\nEOF",
+    "cat <<'EOF' | python -\nimport approval\nEOF", "x=$(cat <<'EOF'\napprove.py\nEOF\n)",
+    "python - <<'EOF'\nfrom hunter import approval\nEOF", "cat > x <<'EOF' && rm approvals/x\nhi\nEOF",
+    "patch -p1 .claude/settings.json d.diff", "cd a && patch .claude/settings.json < d.diff",
+    "curl -X PATCH https://x.test; rm approvals/x"])
+def test_text_heuristic_narrowing_keeps_real_writes(data, cache, command):
+    *_, extra = cache
+    assert _sh(data, extra, command) == "deny"
+
+
+def test_heredoc_body_is_data_only_for_bash(data, cache):
+    *_, extra = cache
+    command = "cat > x <<'EOF'\nRemove-Item approvals/x\nEOF"
+    assert _sh(data, extra, command) == "allow"
+    assert _sh(data, extra, command, tool="PowerShell") == "deny"  # no heredocs: every line is a statement
+
+
 def test_powershell_null_redirect_is_not_a_write(data, cache):
     *_, extra = cache
     assert _sh(data, extra, "ls ~/.claude-personal >$null", tool="PowerShell") == "allow"
