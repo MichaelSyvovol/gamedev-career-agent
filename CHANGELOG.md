@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/MichaelSyvovol/gamedev-career-agent/compare/career-hunter--v0.2.0...career-hunter--v0.3.0) (2026-12-06)
+
+
+### Features
+
+* **tailor:** ask which CV file the owner will send, DOCX or PDF ([#5](https://github.com/MichaelSyvovol/gamedev-career-agent/issues/5)) ([fd9c5c7](https://github.com/MichaelSyvovol/gamedev-career-agent/commit/fd9c5c774adba60ae414a436ac9d85e26bb6726d))
+
 ## [0.2.0](https://github.com/MichaelSyvovol/gamedev-career-agent/compare/v0.1.0...v0.2.0) (2026-12-05)
 
 
