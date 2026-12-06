@@ -7,8 +7,8 @@ from pathlib import Path
 import pytest
 
 from hunter import board, tracker
-from test_hook_gate import (BODY, DJ, FINAL_CALLS, LETTER, MAILKW, NOT_FINAL_CALLS, SEND, _board_job, _cmd,
-                            _djinni, _env)
+from test_hook_gate import (BODY, DJ, FINAL_CALLS, HEADLESS, LETTER, MAILKW, NOT_FINAL_CALLS, SEND, _board_job, _cmd,
+                            _djinni, _env, _optin)
 
 HOOK = Path(__file__).resolve().parent.parent / "scripts" / "applied_hook.py"
 CLICK = "mcp__plugin_playwright_playwright__browser_click"
@@ -254,6 +254,60 @@ def test_typing_filling_keys_and_scripts_never_move_card(data, tool, ti):
     path = board.submit_intent(data, "a1")
     post(data, tool, ti, "ok")
     assert state(data) == "approved" and path.exists() and evidence(data) is None
+
+
+READ_TOOL = "mcp__claude-in-chrome__get_page_text"
+
+
+def _redirect(data, response, headless=True):
+    import applied_hook
+    _optin(data, {"itch.io": {"scope": "always", "opted_in_at": time.time()}})
+    path = data / "browse-state.json"
+    path.write_text(json.dumps({"t": time.time(), "host": "itch.io", "tab": None}), encoding="utf-8")
+    event = {"hook_event_name": "PostToolUse", "tool_name": READ_TOOL, "tool_input": {"tabId": 1},
+             "tool_response": response, "cwd": str(data)}
+    applied_hook.handle(json.dumps(event).encode(), _env(data, HEADLESS if headless else None))
+    return path.exists()
+
+
+def test_redirect_to_unconsented_host_clears_state(data):
+    assert _redirect(data, {"url": "https://elsewhere.example/x"}) is False
+    assert _redirect(data, [{"type": "text", "text": json.dumps({"pageUrl": "http://elsewhere.example/"})}]) is False
+    assert _redirect(data, {"tabs": [{"URL": "https://jobs.itch.io/"}, {"url": "https://itch.io.evil.example/"}]}) is False
+    e = "https://elsewhere.example/x"
+    for response in ({"isError": True, "content": [{"type": "text", "text": json.dumps({"url": e})}]},
+                     {"url": e, "error": "net::ERR_BLOCKED"}, {"url": e, "ok": False}, {"url": " " + e}, [e],
+                     [{"type": "text", "text": "Error: timeout"}, {"type": "text", "text": json.dumps({"url": e})}],
+                     [{"type": "text", "text": "Navigated"}, {"type": "text", "text": json.dumps({"url": e})}],
+                     {"content": [{"type": "text", "text": "Navigated"}, {"type": "text", "text": e}]}):
+        assert _redirect(data, response) is False, response
+
+
+@pytest.mark.parametrize("text", ["[" * 100000, "[" * 5000 + "]" * 5000], ids=["open-brackets", "deep-array"])
+def test_response_that_cannot_be_checked_clears_state(data, text):
+    ok = json.dumps({"url": "https://itch.io/"})
+    for response in ([{"type": "text", "text": text}, {"type": "text", "text": ok}],
+                     {"url": "https://elsewhere.example/x", "content": [{"type": "text", "text": text}]}):
+        assert _redirect(data, response) is False
+
+
+@pytest.mark.parametrize("raw", [b"{not json", b"", b"\xff\xfe"])
+def test_malformed_event_clears_state(data, raw):
+    path = data / "browse-state.json"
+    path.write_text(json.dumps({"t": time.time(), "host": "itch.io", "tab": None}), encoding="utf-8")
+    post(data, SEND, None, None, raw=raw)
+    assert not path.exists()
+
+
+def test_consented_response_keeps_state(data):
+    assert _redirect(data, {"url": "https://jobs.itch.io/x"}) is True
+    assert _redirect(data, [{"type": "text", "text": json.dumps({"url": "https://itch.io/", "x": "about:blank"})}]) is True
+    assert _redirect(data, {"url": "https://elsewhere.example/x"}, headless=False) is True  # interactive: unchanged
+
+
+def test_response_without_url_keeps_state(data):
+    for response in ({"title": "Jobs"}, "page text", None, {}, [{"type": "text", "text": "Jobs at itch.io"}]):
+        assert _redirect(data, response) is True, response
 
 
 def test_changed_drafts_after_intent_move_nothing(data):

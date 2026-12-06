@@ -2,6 +2,7 @@ import argparse
 import json
 import os
 import sys
+import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -11,9 +12,19 @@ from hunter import datadir  # noqa: E402
 from hunter.datadir import ensure_layout, resolve_data_dir  # noqa: E402
 
 
+def _escape_char(c: str) -> str:
+    n = ord(c)
+    if c in "\n\t":
+        return c
+    if n < 32 or 0x7F <= n <= 0x9F:
+        return f"\\x{n:02x}"
+    if unicodedata.category(c) in ("Cf", "Zl", "Zp", "Co", "Cs", "Cn"):
+        return f"\\u{n:04x}" if n <= 0xFFFF else f"\\U{n:08x}"
+    return c
+
+
 def escape_control(text: str) -> str:
-    return "".join(
-        c if c in "\n\t" or not (ord(c) < 32 or 0x7F <= ord(c) <= 0x9F) else f"\\x{ord(c):02x}" for c in text)
+    return "".join(map(_escape_char, text))
 
 
 def main(argv=None) -> int:

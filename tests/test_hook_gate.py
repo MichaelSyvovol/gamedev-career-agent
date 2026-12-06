@@ -638,10 +638,12 @@ def test_djinni_board_path_shows_cv_id(data):
         assert out["permissionDecision"] == "ask" and "cv_id 77" in out["permissionDecisionReason"]
 
 
-def _gate(data, payload, extra=None):
+def _gate(data, payload, extra=None, now=None, full=False):
     import hook_gate
     payload = {"cwd": str(data), **payload}  # the default, the test runner's cwd, is inside the default plugin root
-    out = hook_gate.decide(json.dumps(payload).encode("utf-8"), _env(data, extra))
+    out = hook_gate.decide(json.dumps(payload).encode("utf-8"), _env(data, extra), now)
+    if full:
+        return out["hookSpecificOutput"] if out else None
     return decision(out["hookSpecificOutput"] if out else None)
 
 
@@ -1257,9 +1259,99 @@ def test_headless_followup_paths_confined(data, cache, args):
     ("followup", "list --json")])
 def test_headless_routine_forms_pass(data, cache, name, args):
     root, _, extra = cache
+    for f in ("board moves.json", "board-moves.json"):
+        _moves(data, [{"id": "j1", "to": "rejected"}], f)
     cmd = _cmd(root, name, args.format(d=str(data).replace("\\", "/")))
     assert _sh(data, {**extra, **HEADLESS}, cmd, cwd=str(data / "routines" / "cwd")) == "allow", cmd
     assert _sh(data, extra, cmd) == "allow", cmd
+
+
+def _moves(data, content, name="m.json"):
+    p = data / "runs" / "r1" / name
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
+    return str(p).replace("\\", "/")
+
+
+def _pull(cache, data, content):
+    root, _, extra = cache
+    cmd = _cmd(root, "board", f'pull --in "{_moves(data, content) if content is not None else data.as_posix() + "/runs/r1/none.json"}"')
+    return _both(data, extra, cmd)
+
+
+def test_board_pull_with_approval_asks_owner_interactive(data, cache):
+    root, _, extra = cache
+    cmd = _cmd(root, "board", f'pull --in "{_moves(data, [{"id": "j1", "to": "approved"}])}"')
+    assert _sh(data, extra, cmd) == "ask"
+    import hook_gate
+    out = hook_gate.decide(json.dumps({"cwd": str(data), "tool_name": "Bash", "tool_input": {"command": cmd}}).encode(),
+                           _env(data, extra))
+    assert "approved: j1" in out["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+@pytest.mark.parametrize("name,args", [
+    ("board", 'pull --in "{p}" --in "{a}"'), ("board", 'pull --in "{p}" --i "{a}"'), ("board", "pull --in={a}"),
+    ("board", 'pull --in "{p}" --in={a}'), ("Board", 'pull --in "{a}"'), ("board", '--root "{d}" pull --in "{a}"'),
+    ("board", "--data-dir={d} pull --in {a}")])
+def test_board_pull_forms_with_approval_gated(data, cache, name, args):
+    root, _, extra = cache
+    p = _moves(data, [{"id": "j1", "to": "rejected"}], "plain.json")
+    a = _moves(data, [{"id": "j2", "to": "approved"}], "appr.json")
+    cmd = _cmd(root, name, args.format(p=p, a=a, d=data.as_posix()))
+    assert _both(data, extra, cmd) == ("ask", "deny"), cmd
+
+
+def test_board_pull_label_forms(data, cache):
+    import hook_gate
+    root, _, extra = cache
+    many = _moves(data, [{"id": f"j{i}", "to": "approved"} for i in range(7)] + [{"id": "k", "to": "applied"}, {"undo": 1}])
+    cmd = _cmd(root, "board", f'pull --in "{many}"')
+    reason = hook_gate._owner_moves(cmd, str(data), _env(data, extra))
+    assert reason[0] == "approved: j0" and reason[-1] == "applied: k" and len(reason) == 8
+    out = hook_gate.decide(json.dumps({"cwd": str(data), "tool_name": "Bash", "tool_input": {"command": cmd}}).encode(),
+                           _env(data, extra))
+    text = out["hookSpecificOutput"]["permissionDecisionReason"]
+    assert text.endswith(" (+3 more)") and "approved: j4" in text and "j5" not in text
+    assert hook_gate._owner_moves(_cmd(root, "board", f'pull --in "{_moves(data, {})}"'), str(data), _env(data, extra)) is None
+
+
+@pytest.mark.parametrize("quoted", [True, False])
+def test_board_pull_root_with_apostrophe_gated(data, tmp_path, quoted):
+    root = tmp_path / "O'Brien" / "plugin"
+    (root / "scripts" / "hunter").mkdir(parents=True)
+    extra = {"CLAUDE_PLUGIN_ROOT": str(root), "USERPROFILE": str(tmp_path / "home"), "HOME": str(tmp_path / "home")}
+    a = _moves(data, [{"id": "j2", "to": "approved"}], "appr.json")
+    path = str(root / "scripts" / "board.py").replace("\\", "/")
+    cmd = f'python "{path}" pull --in "{a}"' if quoted else f'python {path} pull --in "{a}"'
+    assert _both(data, extra, cmd) == ("ask", "deny"), cmd
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the /c/ drive form only means a drive on Windows")
+def test_owner_moves_resolves_drive_form_like_the_script_args(data, cache):
+    import hook_gate
+    root, _, extra = cache
+    a = _moves(data, [{"id": "j2", "to": "approved"}], "appr.json")
+    drive = "/" + a[0].lower() + a[2:]  # C:/x -> /c/x
+    cmd = _cmd(root, "board", f'pull --in "{drive}"')
+    assert hook_gate._owner_moves(cmd, str(data), _env(data, extra)) == ["approved: j2"]
+
+
+def test_board_pull_with_applied_denied_headless(data, cache):
+    assert _pull(cache, data, [{"id": "j1", "to": "applied"}])[1] == "deny"
+
+
+def test_board_pull_plain_moves_unchanged(data, cache):
+    assert _pull(cache, data, [{"id": "j1", "to": "rejected"}, {"id": "j2", "to": "interview"}]) == ("allow", "allow")
+
+
+def test_board_pull_unreadable_moves_headless_denied(data, cache):
+    assert _pull(cache, data, "{")[1] == "deny"
+    assert _pull(cache, data, None)[1] == "deny"
+
+
+def test_board_pull_unreadable_moves_interactive_asks(data, cache):
+    assert _pull(cache, data, "{")[0] == "ask"
+    assert _pull(cache, data, None)[0] == "ask"
 
 
 def test_writes_to_data_config_and_routines_denied(data, cache):
@@ -1321,8 +1413,10 @@ def test_headless_browser_egress_needs_consent(data, cache, tool, key):
                   "old.example": {"scope": "once", "opted_in_at": now - 3 * 86400}})
     hl = {**extra, **HEADLESS}
 
+    ticks = iter(range(0, 1000, 13))  # distinct loads stay clear of the minimum gap
+
     def nav(url, env):
-        return _gate(data, {"tool_name": tool, "tool_input": {key: url}}, env)
+        return _gate(data, {"tool_name": tool, "tool_input": {key: url}}, env, now + next(ticks))
     for url in ("https://itch.io/jobs", "https://www.itch.io/jobs?page=2", "jobs.itch.io/x", "back"):
         assert nav(url, hl) == "allow", url
     for url in ("evil.example/?d=x", "https://evil.example/?d=x", "https://itch.io.evil.example/", "javascript:alert(1)",
@@ -1400,6 +1494,7 @@ def test_backslash_root_form_still_matches(data, cache):
     import hook_gate
     root, _, extra = cache
     d = str(data).replace("\\", "/")
+    _moves(data, [{"id": "j1", "to": "rejected"}])
     for sep in ("/", "\\"):
         cmd = _cmd(root, "board", f'pull --in "{d}/runs/r1/m.json"', sep=sep)
         assert hook_gate._is_own_script(cmd, extra), cmd
@@ -1435,8 +1530,11 @@ def test_headless_navigate_strict_urls(data, cache):
     _optin(data, {"itch.io": {"scope": "always", "opted_in_at": time.time()}})
     hl = {**extra, **HEADLESS}
 
+    now = time.time()
+    ticks = iter(range(0, 1000, 13))
+
     def nav(url):
-        return _gate(data, {"tool_name": "mcp__claude-in-chrome__navigate", "tool_input": {"url": url}}, hl)
+        return _gate(data, {"tool_name": "mcp__claude-in-chrome__navigate", "tool_input": {"url": url}}, hl, now + next(ticks))
     for url in ("https://evil.example\\@itch.io/", "http://evil.example\\.itch.io/", "https://evil.example@itch.io/",
                 "https://itch.io /x", "https://itch.io\t/x", "https://itch.io\n", "https://itch.io/ü", "https://ítch.io/",
                 "https://itch.io:99999999/", "https://user:pw@itch.io/", "//itch.io/x", "https:/itch.io/x"):
@@ -1600,11 +1698,13 @@ def test_final_submit_reason_needs_an_approved_card(data):
     "python -c \"from hunter import tracker; tracker.owner_move('d', 'a1', 'applied')\"",
     "python -c \"from hunter import tracker; tracker.revert('d', 'a1', 'replied', 'applied', 'followup:1')\"",
     "python -c \"import runpy; runpy.run_path('scripts/applied_hook.py')\"",
-    "python -c \"import runpy; runpy.run_module('applied_hook', run_name='__main__')\""])
+    "python -c \"import runpy; runpy.run_module('applied_hook', run_name='__main__')\"",
+    "python -c \"from hunter import board; board.apply_moves('d', [{'id': 'a1', 'to': 'applied'}])\""])
 def test_tracker_applied_paths_denied_in_shell(data, cache, command):
     root, _, extra = cache
     for tool in ("Bash", "PowerShell"):
-        assert _sh(data, extra, command, tool=tool) == "deny", (tool, command)
+        for env in (extra, {**extra, **HEADLESS}):
+            assert _sh(data, env, command, tool=tool) == "deny", (tool, command)
 
 
 @pytest.mark.parametrize("raw,want", [
@@ -1725,6 +1825,61 @@ def test_browser_script_urls_ask_interactively(data, cache, url):
         assert _gate(data, {"tool_name": tool, "tool_input": {"url": url}}, extra) == "ask", (tool, url)
         assert _gate(data, {"tool_name": tool, "tool_input": {"url": url}}, {**extra, **HEADLESS}) == "deny", (tool, url)
     assert _gate(data, {"tool_name": "mcp__claude-in-chrome__navigate", "tool_input": {"url": "https://itch.io"}}, extra) == "allow"
+
+
+NAV = "mcp__claude-in-chrome__navigate"
+
+
+def _nav(data, extra, now, url="https://itch.io/jobs", full=False):
+    return _gate(data, {"tool_name": NAV, "tool_input": {"url": url}}, extra, now, full)
+
+
+def _browse_lines(data):
+    p = data / "browse-log.jsonl"
+    return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []
+
+
+def test_gate_records_headless_navigate(data, cache):
+    *_, extra = cache
+    _optin(data, {"itch.io": {"scope": "always", "opted_in_at": 1_800_000_000}})
+    assert _nav(data, {**extra, **HEADLESS}, 1_800_000_000) == "allow"
+    assert _browse_lines(data) == [{"t": 1_800_000_000, "site": "itch.io", "src": "gate"}]
+    assert _nav(data, {**extra, **HEADLESS}, 1_800_000_020, "back") == "allow"  # reserved against the last page load
+    assert _browse_lines(data)[1] == {"t": 1_800_000_020, "site": "itch.io", "src": "gate"}
+
+
+def test_gate_denies_navigate_inside_gap(data, cache):
+    *_, extra = cache
+    hl = {**extra, **HEADLESS}
+    _optin(data, {"itch.io": {"scope": "always", "opted_in_at": 1_800_000_000}})
+    assert _nav(data, hl, 1_800_000_000) == "allow"
+    out = _nav(data, hl, 1_800_000_005, full=True)
+    assert decision(out) == "deny" and "wait" in out["permissionDecisionReason"]
+    assert len(_browse_lines(data)) == 1
+
+
+def test_gate_denies_navigate_at_cap(data, cache):
+    *_, extra = cache
+    base = 1_800_000_000 - 1_800_000_000 % 86400 + 43200
+    _optin(data, {"itch.io": {"scope": "always", "opted_in_at": base}})
+    (data / "browse-log.jsonl").write_text("\n".join(json.dumps({"t": base - 3600 - i, "site": "itch.io"}) for i in range(40)), encoding="utf-8")
+    out = _nav(data, {**extra, **HEADLESS}, base, full=True)
+    assert decision(out) == "deny" and "cap" in out["permissionDecisionReason"]
+
+
+def test_gate_reserves_once_per_consent_key(data, cache):
+    *_, extra = cache
+    _optin(data, {"itch.io": {"scope": "always", "opted_in_at": 1_800_000_000}})
+    ti = {"url": ["https://a.itch.io/x", "https://b.itch.io/y"]}
+    assert _gate(data, {"tool_name": NAV, "tool_input": ti}, {**extra, **HEADLESS}, 1_800_000_000) == "allow"
+    assert len(_browse_lines(data)) == 1
+
+
+def test_interactive_navigate_not_reserved(data, cache):
+    *_, extra = cache
+    _optin(data, {"itch.io": {"scope": "always", "opted_in_at": 1_800_000_000}})
+    assert _nav(data, extra, 1_800_000_000) == "allow" and _nav(data, extra, 1_800_000_001) == "allow"
+    assert _browse_lines(data) == []
 
 
 @pytest.mark.parametrize("command", [
@@ -1856,7 +2011,7 @@ MCP_TABLE = [  # (tool, interactive, headless); "gated" = deny without an approv
     *[(GS + t, "ask", "ask") for t in ("append_values", "update_values", "batch_clear_values", "insert_dimension",
                                        "update_formulas", "update_spreadsheet", "copy_sheet_to_another_spreadsheet")],
     ("mcp__plugin_puppeteer_puppeteer__click", "ask", "deny"), ("mcp__plugin_puppeteer_puppeteer__fill", "ask", "deny"),
-    # read-only tools, owner-facing servers and the routine's Telegram reply keep passing
+    # read-only tools and owner-facing servers keep passing; the headless Telegram reply is pinned to the owner's chat
     (U + "get_upload_status", "allow", "allow"), (U + "get_profile", "allow", "allow"), (U + "find_jobs", "allow", "allow"),
     (U + "list_freelancer_proposals", "allow", "allow"), ("mcp__claude_ai_Gmail__list_drafts", "allow", "allow"),
     ("mcp__claude_ai_Gmail__search_threads", "allow", "allow"), ("mcp__claude_ai_Google_Docs__read_doc", "allow", "allow"),
@@ -1864,7 +2019,7 @@ MCP_TABLE = [  # (tool, interactive, headless); "gated" = deny without an approv
     ("mcp__claude_ai_Google_Drive__get_file_permissions", "allow", "allow"),
     ("mcp__claude_ai_Google_Drive__list_shared_drives", "allow", "allow"), ("mcp__djinni__search_jobs", "allow", "allow"),
     ("mcp__claude-artifacts__publish_version", "allow", "allow"), ("mcp__claude-artifacts__db_write", "allow", "allow"),
-    ("mcp__plugin_telegram_telegram__reply", "allow", "allow"),
+    ("mcp__plugin_telegram_telegram__reply", "allow", "deny"),
 ]
 
 
@@ -1874,3 +2029,304 @@ def test_real_mcp_tool_decisions(data, cache, tool, interactive, headless):
     ti = {"x": "y"}
     assert _gate(data, {"tool_name": tool, "tool_input": ti}, extra) == interactive
     assert _gate(data, {"tool_name": tool, "tool_input": ti}, {**extra, **HEADLESS}) == headless
+
+
+TG = "mcp__plugin_telegram_telegram__reply"
+TG_DENIED = "headless run: the summary goes only to the owner's configured chat, as text"
+
+
+def _owner_chat(data, tmp_path, chat="111"):
+    from hunter import settings
+    access = tmp_path / "access.json"
+    access.write_text(json.dumps({"allowFrom": [chat]}), encoding="utf-8")
+    settings.set_chat(data, chat, access)
+
+
+def _tg(data, tool_input, headless=True):
+    return _gate(data, {"tool_name": TG, "tool_input": tool_input}, HEADLESS if headless else None, full=True)
+
+
+def test_headless_telegram_reply_to_owner_chat_passes(data, tmp_path):
+    _owner_chat(data, tmp_path)
+    assert _tg(data, {"chat_id": "111", "text": "hi"}) is None
+    assert _tg(data, {"chat_id": 111, "text": "hi"}) is None
+
+
+def test_headless_telegram_reply_other_chat_denied(data, tmp_path):
+    _owner_chat(data, tmp_path)
+    out = _tg(data, {"chat_id": "222", "text": "hi"})
+    assert out["permissionDecision"] == "deny"
+    assert out["permissionDecisionReason"] == TG_DENIED
+
+
+def test_headless_telegram_reply_with_files_denied(data, tmp_path):
+    _owner_chat(data, tmp_path)
+    out = _tg(data, {"chat_id": "111", "text": "hi", "files": ["C:/x/cv.pdf"]})
+    assert out["permissionDecision"] == "deny"
+
+
+def test_headless_telegram_reply_without_configured_chat_denied(data):
+    assert _tg(data, {"chat_id": "111", "text": "hi"})["permissionDecision"] == "deny"
+    (data / "settings.json").write_text("not json", encoding="utf-8")
+    assert _tg(data, {"chat_id": "111"})["permissionDecision"] == "deny"
+
+
+def test_headless_telegram_reply_edge_inputs(data, tmp_path):
+    _owner_chat(data, tmp_path)
+    assert _tg(data, {"text": "hi"})["permissionDecision"] == "deny"
+    assert _tg(data, "oops")["permissionDecision"] == "deny"
+    assert _tg(data, {"chat_id": "111", "text": "hi", "files": []}) is None
+
+
+@pytest.mark.parametrize("name", ["edit_message", "react", "download_attachment"])
+def test_headless_other_telegram_tools_denied(data, tmp_path, name):
+    _owner_chat(data, tmp_path)
+    tool = "mcp__plugin_telegram_telegram__" + name
+    ti = {"chat_id": "111"}
+    out = _gate(data, {"tool_name": tool, "tool_input": ti}, HEADLESS, full=True)
+    assert out["permissionDecision"] == "deny"
+    assert out["permissionDecisionReason"] == ("headless run: only the summary reply to the owner's chat is allowed "
+                                               "from the Telegram plugin")
+    assert _gate(data, {"tool_name": tool, "tool_input": ti}) == "allow"
+
+
+def test_interactive_telegram_reply_unchanged(data):
+    assert _tg(data, {"chat_id": "999", "files": ["x"]}, headless=False) is None
+
+
+# Headless page reads bound to the last consented page load
+
+READ = "mcp__claude-in-chrome__get_page_text"
+DT = "mcp__plugin_chrome-devtools-mcp_chrome-devtools__"
+T0 = 1_800_000_000
+READ_DENIED = "headless run: page reads need a consented page load in this tab first"
+
+
+def _hl(data, cache):
+    *_, extra = cache
+    _optin(data, {"itch.io": {"scope": "always", "opted_in_at": T0}})
+    return {**extra, **HEADLESS}
+
+
+def _call(data, env, tool, ti, now, full=False):
+    return _gate(data, {"tool_name": tool, "tool_input": ti}, env, now, full)
+
+
+def _browse_state(data):
+    p = data / "browse-state.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+
+
+def test_headless_read_without_navigate_denied(data, cache):
+    out = _call(data, _hl(data, cache), READ, {"tabId": 1}, T0, full=True)
+    assert decision(out) == "deny" and out["permissionDecisionReason"] == READ_DENIED
+
+
+def test_headless_read_after_consented_navigate_allowed(data, cache):
+    hl = _hl(data, cache)
+    assert _call(data, hl, NAV, {"url": "https://jobs.itch.io/x", "tabId": 7}, T0) == "allow"
+    assert _browse_state(data) == {"t": T0, "host": "itch.io", "tab": 7}
+    for ti in ({"tabId": 7}, {"tabId": "7"}, {}):
+        assert _call(data, hl, READ, ti, T0 + 5, full=True) is None, ti
+    assert len(_browse_lines(data)) == 1
+
+
+def test_headless_read_other_tab_denied(data, cache):
+    hl = _hl(data, cache)
+    assert _call(data, hl, NAV, {"url": "https://itch.io/jobs", "tabId": 7}, T0) == "allow"
+    out = _call(data, hl, READ, {"tabId": 8}, T0 + 5, full=True)
+    assert decision(out) == "deny" and out["permissionDecisionReason"] == READ_DENIED
+
+
+def test_headless_read_after_ttl_denied(data, cache):
+    hl = _hl(data, cache)
+    assert _call(data, hl, NAV, {"url": "https://itch.io/jobs"}, T0) == "allow"
+    assert _browse_state(data)["tab"] is None
+    assert _call(data, hl, READ, {"tabId": 8}, T0 + 900) == "allow"  # no tab in the state: any tab reads
+    assert _call(data, hl, READ, {"tabId": 8}, T0 + 901) == "deny"
+
+
+def test_headless_tabs_context_allowed(data, cache):
+    assert _call(data, _hl(data, cache), "mcp__claude-in-chrome__tabs_context_mcp", {}, T0, full=True) is None
+
+
+def test_interactive_read_unchanged(data, cache):
+    *_, extra = cache
+    _optin(data, {"itch.io": {"scope": "always", "opted_in_at": T0}})
+    assert _call(data, extra, READ, {"tabId": 1}, T0, full=True) is None
+    assert _call(data, extra, NAV, {"url": "https://itch.io/jobs"}, T0) == "allow"
+    assert _browse_state(data) is None
+
+
+def test_headless_denied_navigate_writes_no_state(data, cache):
+    hl = _hl(data, cache)
+    assert _call(data, hl, NAV, {"url": "https://itch.io/jobs"}, T0) == "allow"
+    (data / "browse-state.json").unlink()
+    assert _call(data, hl, NAV, {"url": "https://itch.io/jobs"}, T0 + 5) == "deny"  # inside the gap
+    assert _browse_state(data) is None
+
+
+def test_headless_reload_is_reserved(data, cache):
+    hl = _hl(data, cache)
+    assert _call(data, hl, NAV, {"url": "https://itch.io/jobs"}, T0) == "allow"
+    out = _call(data, hl, DT + "navigate_page", {"type": "reload"}, T0 + 5, full=True)
+    assert decision(out) == "deny" and out["permissionDecisionReason"].startswith("headless run: wait")
+    assert _browse_state(data)["t"] == T0
+    assert _call(data, hl, DT + "navigate_page", {"type": "reload"}, T0 + 13) == "allow"
+    assert len(_browse_lines(data)) == 2 and _browse_state(data) == {"t": T0 + 13, "host": "itch.io", "tab": None}
+
+
+def test_headless_back_without_state_denied(data, cache):
+    out = _call(data, _hl(data, cache), NAV, {"url": "back"}, T0, full=True)
+    assert decision(out) == "deny" and out["permissionDecisionReason"] == READ_DENIED
+    assert _browse_lines(data) == []
+
+
+@pytest.mark.parametrize("tool,ti", [
+    (NAV, {"url": "back"}), (NAV, {"url": "forward"}), (DT + "navigate_page", {"type": "back"}),
+    (DT + "navigate_page", {}), ("mcp__plugin_playwright_playwright__browser_navigate_back", {}),
+    ("mcp__playwright__browser_navigate_back", {}), (DT + "performance_start_trace", {}),
+    (DT + "performance_start_trace", {"reload": True}), (DT + "lighthouse_audit", {}),
+    (DT + "lighthouse_audit", {"mode": "navigation"})])
+def test_headless_url_less_page_loads_reserved(data, cache, tool, ti):
+    hl = _hl(data, cache)
+    assert _call(data, hl, NAV, {"url": "https://itch.io/jobs"}, T0) == "allow"
+    assert _call(data, hl, tool, ti, T0 + 5) == "deny"  # inside the gap
+    assert _call(data, hl, tool, ti, T0 + 13) == "allow"
+    assert len(_browse_lines(data)) == 2
+
+
+@pytest.mark.parametrize("tool,ti", [(DT + "lighthouse_audit", {"mode": "snapshot"}),
+                                     (DT + "performance_start_trace", {"reload": False}), (DT + "take_snapshot", {}),
+                                     (READ, {})])
+def test_headless_url_less_reads_not_reserved(data, cache, tool, ti):
+    hl = _hl(data, cache)
+    assert _call(data, hl, NAV, {"url": "https://itch.io/jobs"}, T0) == "allow"
+    assert _call(data, hl, tool, ti, T0 + 1) == "allow"
+    assert len(_browse_lines(data)) == 1 and _browse_state(data)["t"] == T0
+
+
+def test_headless_navigate_in_cooldown_denied(data, cache):
+    import browse_budget
+    hl = _hl(data, cache)
+    assert browse_budget.main(["record", "--site", "itch.io", "--status", "blocked", "--root", str(data)]) == 0
+    out = _call(data, hl, NAV, {"url": "https://itch.io/jobs"}, time.time() + 60, full=True)
+    assert decision(out) == "deny" and "cooldown" in out["permissionDecisionReason"]
+    assert _browse_state(data) is None
+
+
+def _browse_file_writes_denied(data, cache, name, glob):
+    *_, extra = cache
+    p = data / name
+    d = str(p).replace("\\", "/")
+    for env in (extra, {**extra, **HEADLESS}):
+        for tool, ti in (("Write", {"file_path": str(p), "content": "{}"}),
+                         ("Edit", {"file_path": str(p), "old_string": "a", "new_string": "b"})):
+            assert _gate(data, {"tool_name": tool, "tool_input": ti}, env) == "deny", (tool, env)
+    for cmd in (f"echo x > {d}", f"echo x >> '{d}'", f"Set-Content -Path '{d}' -Value x", f"rm {d}",
+                f"echo x > {str(data).replace(chr(92), '/')}/{glob}"):
+        for tool in ("Bash", "PowerShell"):
+            assert _sh(data, extra, cmd, tool=tool) == "deny", (tool, cmd)
+    assert _sh(data, extra, f"cat {name}", cwd=str(data)) == "allow"  # relative: the tmp path holds "write"
+
+
+def test_write_to_browse_state_denied(data, cache):
+    _browse_file_writes_denied(data, cache, "browse-state.json", "browse-s*")
+
+
+def test_write_to_browse_log_denied(data, cache):
+    _browse_file_writes_denied(data, cache, "browse-log.jsonl", "browse-l*")
+
+
+@pytest.mark.parametrize("tool,ti", [
+    (READ, {"tabId": 99, "url": "https://itch.io/"}), (READ, {"tabId": 99, "note_url": "https://itch.io/"}),
+    (READ, {"tabId": 99, "x": "https://itch.io/"}), (READ, {"tabId": 99, "x": ["https://itch.io"]}),
+    (DT + "take_snapshot", {"tabId": 99, "url": "https://itch.io/"}),
+    (NAV, {"tabId": 99, "urls": ["https://itch.io/"]}), (NAV, {"tabId": 99, "link": "https://itch.io/"})])
+def test_headless_urls_outside_navigation_do_not_bind(data, cache, tool, ti):
+    hl = _hl(data, cache)
+    out = _call(data, hl, tool, ti, T0, full=True)
+    assert decision(out) == "deny" and out["permissionDecisionReason"] == READ_DENIED
+    assert _browse_state(data) is None and _browse_lines(data) == []
+    assert _call(data, hl, NAV, {"url": "https://itch.io/jobs", "tabId": 7}, T0) == "allow"
+    assert _call(data, hl, tool, ti, T0 + 20) == "deny"  # another tab: still bound to tab 7
+    assert _browse_state(data) == {"t": T0, "host": "itch.io", "tab": 7} and len(_browse_lines(data)) == 1
+    assert _call(data, hl, tool, {**ti, "tabId": 7}, T0 + 20) == "allow"  # a read of the bound tab
+    assert len(_browse_lines(data)) == 1
+
+
+@pytest.mark.parametrize("tool,ti", [(NAV, {"url": "https://jobs.itch.io/"}),
+                                     ("mcp__claude-in-chrome__tabs_create_mcp", {"url": "https://jobs.itch.io/"}),
+                                     (DT + "new_page", {"url": "https://jobs.itch.io/"}),
+                                     (DT + "navigate_page", {"type": "url", "url": "https://jobs.itch.io/"}),
+                                     ("mcp__plugin_playwright_playwright__browser_navigate", {"url": "https://jobs.itch.io/"}),
+                                     ("mcp__puppeteer__puppeteer_navigate", {"url": "https://jobs.itch.io/"})])
+def test_headless_navigation_tools_reserve_and_bind(data, cache, tool, ti):
+    hl = _hl(data, cache)
+    assert _call(data, hl, tool, {**ti, "tabId": 3}, T0) == "allow"
+    assert _browse_state(data) == {"t": T0, "host": "itch.io", "tab": 3} and len(_browse_lines(data)) == 1
+
+
+@pytest.mark.parametrize("tool,ti", [("mcp__claude-in-chrome__tabs_create_mcp", {}),
+                                     ("mcp__claude-in-chrome__tabs_close_mcp", {"tabId": 5})])
+def test_headless_tab_management_is_not_read_bound(data, cache, tool, ti):
+    hl = _hl(data, cache)
+    assert _call(data, hl, tool, ti, T0) == "allow"
+    assert _browse_state(data) is None and _browse_lines(data) == []
+
+
+@pytest.mark.parametrize("url", [["back"], ["forward"]])
+def test_headless_back_in_a_url_list_is_a_page_load(data, cache, url):
+    hl = _hl(data, cache)
+    out = _call(data, hl, NAV, {"url": url}, T0, full=True)
+    assert decision(out) == "deny" and out["permissionDecisionReason"] == READ_DENIED
+    assert _call(data, hl, NAV, {"url": "https://itch.io/jobs"}, T0) == "allow"
+    assert _call(data, hl, NAV, {"url": url}, T0 + 5) == "deny"  # inside the gap: reserved like a reload
+    assert _call(data, hl, NAV, {"url": url}, T0 + 13) == "allow"
+    assert len(_browse_lines(data)) == 2 and _browse_state(data)["t"] == T0 + 13
+
+
+def test_headless_read_with_odd_state_time_denied(data, cache):
+    hl = _hl(data, cache)
+    for raw in (json.dumps({"t": T0 + 10 ** 9, "host": "itch.io", "tab": None}), '{"t": NaN, "tab": null}',
+                '{"t": Infinity, "tab": null}', '{"t": -Infinity, "tab": null}', '{"t": true, "tab": null}'):
+        (data / "browse-state.json").write_text(raw, encoding="utf-8")
+        assert _call(data, hl, READ, {}, T0) == "deny", raw
+
+
+@pytest.mark.parametrize("command", [
+    "ren {f} y", "cmd /c erase {f}", "erase {f}", "unlink {f}", "shred -u {f}", "dd if=/dev/null of={f}",
+    "Clear-Content {f}", "clc {f}", "[IO.File]::Delete('{f}')", "gci {f} | % {{ $_.Delete() }}"])
+def test_more_shell_verbs_on_browse_files_denied(data, cache, command):
+    *_, extra = cache
+    for name in ("browse-state.json", "browse-log.jsonl"):
+        for tool in ("Bash", "PowerShell"):
+            assert _sh(data, extra, command.format(f=name), tool=tool, cwd=str(data)) == "deny", (tool, name)
+
+
+def test_more_shell_verbs_leave_other_files_alone(data, cache):
+    *_, extra = cache
+    for cmd in ("ren notes.txt y", "unlink notes.txt", "dd if=a.img bs=1", "Clear-Content notes.txt", "echo render"):
+        assert _sh(data, extra, cmd, cwd=str(data)) == "allow", cmd
+
+
+@pytest.mark.parametrize("key", ["filePath", "filename", "path", "outputPath", "savePath", "FILEPATH", "file_path",
+                                 "outputFile", "downloadPath"])
+def test_headless_browser_output_file_checked(data, cache, tmp_path, key):
+    hl = _hl(data, cache)
+    shot = DT + "take_screenshot"
+    assert _call(data, hl, NAV, {"url": "https://itch.io/jobs"}, T0) == "allow"
+    for target in (data / "browse-state.json", data / "browse-log.jsonl", data / "settings.json"):
+        for value in (str(target), [str(target)], {"p": str(target)}, {"p": [{"q": str(target)}]}):
+            assert _call(data, hl, shot, {key: value}, T0 + 1) == "deny", (target, value)
+    assert _call(data, hl, shot, {key: str(tmp_path / "shot.png")}, T0 + 1) == "allow"
+    *_, extra = cache
+    assert _call(data, extra, shot, {key: str(data / "browse-state.json")}, T0 + 1) == "deny"  # protected in both modes
+    assert _call(data, extra, shot, {key: str(tmp_path / "shot.png")}, T0 + 1) == "allow"
+
+
+def test_browse_budget_record_still_allowed(data, cache):
+    root, _, extra = cache
+    for args in ("record --site itch.io", "record --site itch.io --status blocked"):
+        for env in (extra, {**extra, **HEADLESS}):
+            assert _sh(data, env, _cmd(root, "browse_budget", args)) == "allow", (args, env)

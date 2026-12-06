@@ -1,5 +1,7 @@
+import contextlib
 import fnmatch
 import hashlib
+import io
 import json
 import os
 import re
@@ -104,12 +106,16 @@ SHELL_TOOLS = frozenset({"Bash", "PowerShell"})
 PATH_KEYS = ("file_path", "notebook_path", "path")
 GATE_LOG = "gate-log.jsonl"
 OPTIN_FILE = "browse-optin.json"
+STATE_FILE = "browse-state.json"
+BROWSE_LOG = "browse-log.jsonl"
+READ_TTL_S = 900
 EXEC_TOKENS = ("approve.py", "career_hunter_test", "hunter.approval", "hunter/approval.py",  # denied in any command
                "import approval", "applied_hook", "confirm_applied", "_to_applied", "owner_move",
-               "tracker.revert")
-WRITE_TOKENS = ("approvals", "hook_gate", "hooks.json", "gate-log", OPTIN_FILE, "plugins/cache", "claude_plugin_root")
-GLOB_NAMES = ("approvals", OPTIN_FILE, GATE_LOG, "hook_gate.py", "hooks.json", "hooks", ".claude", ".claude-personal",
-              "settings.json")
+               "tracker.revert", "apply_moves")
+WRITE_TOKENS = ("approvals", "hook_gate", "hooks.json", "gate-log", OPTIN_FILE, STATE_FILE, BROWSE_LOG, "plugins/cache",
+                "claude_plugin_root")
+GLOB_NAMES = ("approvals", OPTIN_FILE, STATE_FILE, BROWSE_LOG, GATE_LOG, "hook_gate.py", "hooks.json", "hooks", ".claude",
+              ".claude-personal", "settings.json")
 PROTECTED_SHELL_WRITE = re.compile(
     r"\.claude[\w-]*/(?:settings|hooks|plugins|[^/\s]*[*?\[{])|\.claude[\w-]*/?(?=[\s\"']|$)")
 # Not writes: fd duplication (2>&1, >&2) and redirects to the null device.
@@ -120,7 +126,8 @@ COMMIT_MESSAGE = re.compile(rf"(\s(?:-m|--message)(?:=|\s+))({_Q})", re.IGNORECA
 COMMIT_HEREDOC = re.compile(r"(\bgit\b[^\n]*\bcommit\b[^\n]*<<-?\s*(['\"])(\w+)\2[^\n]*\n).*?\n(\3[ \t]*(?:\n|$))",
                             re.IGNORECASE | re.DOTALL)
 SHELL_MUTATION = re.compile(
-    r">|\b(rm|del|mv|move|cp|copy|tee|ni|si|sc|ln|chmod|patch|truncate|rename|install|tar|unzip|expand-archive)\b|"
+    r">|\b(rm|del|mv|move|cp|copy|tee|ni|si|sc|ln|chmod|patch|truncate|rename|install|tar|unzip|expand-archive|ren"
+    r"|erase|unlink|shred|clear-content|clc)\b|\bdd\b[^\n;&|]*\bof=|[.:]delete\(|"
     r"sed\s+-i|set-content|add-content|out-file|remove-item|new-item|move-item|copy-item|rename-item|open\(|write|"
     r"git\s+(checkout|apply|restore)", re.IGNORECASE)
 OWN_SCRIPTS = ("pipeline", "tracker", "queries", "plaintext", "setup_profile", "doctor", "factcheck", "render", "voice", "research", "telegram_import", "pdf", "browse_budget", "store", "board", "accounts", "telegram_jobs_import", "linkedin_import", "gmail_alerts", "watchlist", "market", "backfill", "cv_template", "settings", "routines", "followup", "summary")
@@ -193,6 +200,23 @@ BROWSER_SERVERS = frozenset({"claude-in-chrome", "playwright", "plugin_playwrigh
                              "chrome-devtools", "plugin_chrome-devtools-mcp_chrome-devtools", "browser-use",
                              "plugin_browser-use_browser-use", "plugin_puppeteer_puppeteer"})
 COMPUTER_CLICKS = ("left_click", "double_click", "triple_click")
+# Browser actions that load the address in their `url` key; only these reserve a page load and bind page reads.
+NAVIGATION_ACTIONS = ("__navigate", "__tabs_create_mcp", "__new_page", "__navigate_page", "__browser_navigate",
+                      "__puppeteer_navigate")
+OUTPUT_FILE_KEYS = frozenset({"filepath", "filename", "path", "outputpath", "savepath", "file_path", "outputfile",
+                              "downloadpath"})
+
+
+def _output_paths(obj, named: bool = False):
+    """Non-empty strings under keys that name an output file, at any depth below such a key."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            yield from _output_paths(v, named or str(k).lower() in OUTPUT_FILE_KEYS)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _output_paths(v, named)
+    elif named and isinstance(obj, str) and obj:
+        yield obj
 
 
 def _final_submit_call(tool: str, tool_input) -> bool:
@@ -291,7 +315,7 @@ def _data_config(path: Path, env) -> bool:
 
 def _protected_one(path: Path, env) -> bool:
     name = _bare(path.name)
-    if _under(path, _plugin_root(env)) or name in (GATE_LOG, OPTIN_FILE):
+    if _under(path, _plugin_root(env)) or name in (GATE_LOG, OPTIN_FILE, STATE_FILE, BROWSE_LOG):
         return True
     # Interactive Write/Edit/shell to ~/.claude* config keep the owner's own permission prompt; headless nobody sees one
     if _data_config(path, env) or _headless(env) and _claude_home(path, env):
@@ -325,9 +349,9 @@ def _shell_text(command: str, env=None) -> str:
     return text
 
 
-def _own_script(command, env, cwd=None):
-    """None: not a plugin-script call; True: an allowed call; False: a plugin-script call with unsafe arguments
-    (headless: also any argument outside the allowlist)."""
+def _own_script_match(command, env):
+    """(script name, raw argument string, plugin root) of a command that runs a plugin script by its exact installed
+    path, else None."""
     if not isinstance(command, str):
         return None
     root = _shell_text(str(_plugin_root(env))).rstrip("/")
@@ -338,7 +362,16 @@ def _own_script(command, env, cwd=None):
                      r"(?:[ \t]+(.*))?", command, re.DOTALL | re.IGNORECASE)
     if not m or (not m.group(1) and re.search(r"\s", root)):
         return None
-    raw = m.group(3) or ""
+    return m.group(2), m.group(3) or "", root
+
+
+def _own_script(command, env, cwd=None):
+    """None: not a plugin-script call; True: an allowed call; False: a plugin-script call with unsafe arguments
+    (headless: also any argument outside the allowlist)."""
+    found = _own_script_match(command, env)
+    if not found:
+        return None
+    _, raw, root = found
     args = _shell_text(raw)
     flat = _flatten(args)
     if (UNSAFE_ARG_CHARS.search(args) or root in args or root in flat
@@ -373,6 +406,41 @@ def _arg_tokens(raw: str):
     if raw[pos:].strip():
         return None
     return out
+
+
+def _board_parser():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_board_cli", Path(__file__).resolve().parent / "board.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod.build_parser()
+
+
+def _owner_moves(command, cwd, env) -> "list[str] | None":
+    """[] when the command is not `board.py pull`; else a label per approved/applied move in its --in file, or None
+    when the arguments or the file cannot be read. The arguments go through the script's own parser."""
+    found = _own_script_match(command, env)
+    if not found or found[0].lower() != "board":
+        return []
+    tokens = _arg_tokens(found[1])
+    if tokens is None:
+        return None
+    try:
+        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            ns = _board_parser().parse_args([t for t, _ in tokens])
+    except (SystemExit, Exception):
+        return None
+    if ns.cmd != "pull":
+        return []
+    path = _arg_path(ns.path.as_posix(), _home(env), cwd)
+    try:
+        moves = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, AttributeError):
+        return None
+    if not isinstance(moves, list):
+        return None
+    return [f"{x['to']}: {_label(x.get('id'))}" for x in moves
+            if isinstance(x, dict) and x.get("to") in ("approved", "applied")]
 
 
 def _headless(env) -> bool:
@@ -462,7 +530,7 @@ def _protected_name(path: Path) -> bool:
     for p in (path, path.resolve()):
         for part in Path(_undevice(str(p))).parts:
             n = _bare(part)
-            if (n.startswith(".claude") or n in (".mcp.json", "approvals", OPTIN_FILE, GATE_LOG)
+            if (n.startswith(".claude") or n in (".mcp.json", "approvals", OPTIN_FILE, GATE_LOG, STATE_FILE, BROWSE_LOG)
                     or fnmatch.fnmatch(n, "claude*.md") or fnmatch.fnmatch(n, "settings*.json")):
                 return True
     return False
@@ -574,6 +642,20 @@ def _touches_protected(tool: str, tool_input: dict, cwd: str, env, datadir) -> b
     return False
 
 
+TELEGRAM_PREFIX = "mcp__plugin_telegram_telegram__"
+TELEGRAM_REPLY = TELEGRAM_PREFIX + "reply"
+
+
+def _owner_chat_text(tool_input, root) -> bool:
+    """The reply targets the chat the owner configured and attaches no files; any failure is a refusal."""
+    try:
+        from hunter import settings
+        chat = settings.load(root)["telegram_chat_id"]
+        return chat is not None and str(tool_input.get("chat_id")) == chat and not tool_input.get("files")
+    except Exception:
+        return False
+
+
 def _evaluate(raw: bytes, env, now):
     """Return (result, tool, tool_input, pass_note); pass_note marks a logged passthrough (no decision returned)."""
     approval, datadir = _hunter()
@@ -596,16 +678,38 @@ def _evaluate(raw: bytes, env, now):
             return (_decision("ask", "this command changes the operating system scheduler; the owner must allow it"),
                     tool, tool_input, None)
         if tool in SHELL_TOOLS and _is_own_script(tool_input.get("command"), env, cwd):
+            moves = _owner_moves(tool_input.get("command"), cwd, env)
+            if moves is None or moves:
+                if _headless(env):
+                    return (_deny("headless run: approvals and sent marks from the board wait for the owner's next "
+                                  "interactive sync"), tool, tool_input, None)
+                reason = ("the board moves file could not be read; the owner must confirm this pull" if moves is None else
+                          "the owner confirms these board moves came from their page: " + "; ".join(moves[:5])
+                          + (f" (+{len(moves) - 5} more)" if len(moves) > 5 else ""))
+                return _decision("ask", reason), tool, tool_input, None
             return None, tool, tool_input, "plugin script run by its exact installed path"
         if tool in SHELL_TOOLS and _outbound_shell(str(tool_input.get("command", "")), tool):
             return (_decision("ask", "this command can send data off this machine; the owner must confirm it"),
                     tool, tool_input, None)
         return None, tool, tool_input, None
+    if (_headless(env) and tool.startswith(TELEGRAM_PREFIX)
+            and not (tool == TELEGRAM_REPLY and _owner_chat_text(tool_input, datadir.resolve_data_dir(env)))):
+        why = ("the summary goes only to the owner's configured chat, as text" if tool == TELEGRAM_REPLY else
+               "only the summary reply to the owner's chat is allowed from the Telegram plugin")
+        return _deny("headless run: " + why), tool, tool_input, None
     if _is_gated(tool, env):  # before the ask-only branches, so a gated tool always needs an approval
         return _gated(approval, datadir, tool, tool_input, env, now), tool, tool_input, None
+    if _is_browser(tool) and any(_touches_protected("Write", {"file_path": p}, cwd, env, datadir)
+                                 for p in _output_paths(tool_input)):
+        return (_deny("a browser output file may not replace a protected file"),
+                tool, tool_input, None)
     if _headless(env) and _is_browser(tool) and not _browse_consented(tool_input, env, now):
         return (_deny("headless run: this browser address is not covered by the owner's browse consent"),
                 tool, tool_input, None)
+    if _headless(env) and _is_browser(tool) and not _is_browser_submit(tool):
+        refusal = _reserve_browse(tool, tool_input, env, now)
+        if refusal:
+            return _deny("headless run: " + refusal), tool, tool_input, None
     if _is_browser_submit(tool):
         if _headless(env):
             return _deny("headless run: browser clicks, typing, scripts and dialogs need the owner"), tool, tool_input, None
@@ -711,6 +815,83 @@ def _browse_consented(tool_input, env, now) -> bool:
         if entry.get("scope") == "once" and now - entry.get("opted_in_at", 0) > browse_budget.ONCE_TTL_S:
             return False
     return True
+
+
+def _browse_state(root: Path):
+    try:
+        state = json.loads((root / STATE_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return state if isinstance(state, dict) else None
+
+
+def _read_bound(tool_input, root: Path, now) -> bool:
+    """The call reads the page of the last consented, reserved page load: fresh, and in the same tab when both name one."""
+    state = _browse_state(root)
+    t = state.get("t") if state else None
+    if not isinstance(t, (int, float)) or isinstance(t, bool) or not 0 <= now - t <= READ_TTL_S:  # NaN, ±inf fail
+        return False
+    tab, call_tab = state.get("tab"), tool_input.get("tabId") if isinstance(tool_input, dict) else None
+    return tab is None or call_tab is None or str(call_tab) == str(tab)
+
+
+def _url_less_load(tool: str, tool_input) -> bool:
+    """A browser call without an address that still loads a page: back, forward, reload, a reloading trace or audit."""
+    ti = tool_input if isinstance(tool_input, dict) else {}
+    action = tool.lower().rsplit("__", 1)[-1]
+    return (_is_navigation(tool) and any(u in ("back", "forward") for u in _urls(ti.get("url"), "url"))
+            or action == "navigate_page"
+            or action.endswith(("navigate_back", "navigate_forward"))
+            or action == "performance_start_trace" and ti.get("reload") is not False
+            or action == "lighthouse_audit" and ti.get("mode") != "snapshot")
+
+
+def _is_navigation(tool: str) -> bool:
+    return tool.lower().endswith(NAVIGATION_ACTIONS)
+
+
+def _reserve_browse(tool: str, tool_input, env, now) -> str | None:
+    """A consented headless navigation reserves one page load per distinct consent key of its `url` and binds page
+    reads to it; any other call must read or reload that page. The refusal message, or None."""
+    import browse_budget
+    datadir = _hunter()[1]
+    root = datadir.resolve_data_dir(env)
+    try:
+        sites = json.loads((root / OPTIN_FILE).read_text(encoding="utf-8")).get("sites")
+    except (OSError, ValueError, AttributeError):
+        sites = None
+    sites = sites if isinstance(sites, dict) else {}
+    now = time.time() if now is None else now
+    ti = tool_input if isinstance(tool_input, dict) else {}
+    keys = []
+    for url in (_urls(ti.get("url"), "url") if _is_navigation(tool) else ()):
+        if url in ("back", "forward"):
+            continue
+        u = url if re.match(r"[a-z][a-z0-9+.-]*:", url, re.IGNORECASE) else "https://" + url
+        key = browse_budget.consent_key(sites, CONSENT_URL.match(u).group(1).lower())
+        if key not in keys:
+            keys.append(key)
+    if keys:
+        tab = ti.get("tabId")
+        state = {"t": now, "host": keys[-1], "tab": tab if isinstance(tab, (int, str)) and not isinstance(tab, bool) else None}
+    elif tool.endswith(("tabs_context_mcp", "tabs_close_mcp")) or tool.endswith("tabs_create_mcp") and not ti.get("url"):
+        return None
+    elif not _read_bound(tool_input, root, now):
+        return "page reads need a consented page load in this tab first"
+    elif _url_less_load(tool, tool_input):
+        state = _browse_state(root)
+        keys = [state.get("host")]
+        if not isinstance(keys[0], str):
+            return "page reads need a consented page load in this tab first"
+        state["t"] = now
+    else:
+        return None
+    for key in keys:
+        code, msg = browse_budget.reserve(root, key, now)
+        if code:
+            return msg
+    datadir.write_atomic(root / STATE_FILE, json.dumps(state))
+    return None
 
 
 def _scheduler_shell(command: str) -> bool:

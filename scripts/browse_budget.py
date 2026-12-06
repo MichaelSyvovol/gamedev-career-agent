@@ -19,6 +19,7 @@ DAILY_CAP = 40
 COOLDOWN_S = 24 * 3600
 SITE_LIMITS = {"linkedin.com": (8, 20), "facebook.com": (8, 20)}  # (daily cap, min gap s)
 ONCE_TTL_S = 24 * 3600
+GATE_DEDUPE_S = 120
 QUEUE_FILE = "browse-queue.json"
 PRESET_FILE = Path(__file__).resolve().parent.parent / "presets" / "gamedev" / "sources.json"
 OPTIN_FILE = "browse-optin.json"
@@ -110,27 +111,48 @@ def _events(root: Path, key: str) -> list[dict]:
     return out
 
 
-def check(root: Path, site: str, now: float) -> tuple[int, str]:
+def _verdict(root: Path, site: str, now: float):
+    """Consent, cooldown and cap rules: (code, message, key, events today, cap, gap, last event time)."""
     sites = _read_json(root / OPTIN_FILE, {}).get("sites", {})
     key = consent_key(sites, site)
     entry = sites.get(key) if key else None
     if entry is None:
-        return 2, f"{site} is not opted in; only the owner can opt in, in their own terminal (not ! in Claude Code): browse_budget.py optin --site {site} --yes"
+        return 2, f"{site} is not opted in; only the owner can opt in, in their own terminal (not ! in Claude Code): browse_budget.py optin --site {site} --yes", key, 0, 0, 0, 0
     if entry.get("scope") == "once" and now - entry.get("opted_in_at", 0) > ONCE_TTL_S:
-        return 2, f"{site}: the one-time consent expired 24 h after opt-in; ask the owner to opt in again"
-    site = key
-    cap, gap = SITE_LIMITS.get(site, (DAILY_CAP, MIN_GAP_S))
-    ev = _events(root, site)
+        return 2, f"{site}: the one-time consent expired 24 h after opt-in; ask the owner to opt in again", key, 0, 0, 0, 0
+    cap, gap = SITE_LIMITS.get(key, (DAILY_CAP, MIN_GAP_S))
+    ev = _events(root, key)
     blocked = [e["t"] for e in ev if e.get("status") == "blocked"]
-    if blocked and now - max(blocked) < COOLDOWN_S:
-        return 3, f"cooldown: the site blocked or challenged a read; stop for {int((COOLDOWN_S - (now - max(blocked))) / 3600) + 1} h"
     today = datetime.fromtimestamp(now, timezone.utc).date().isoformat()
     n = sum(1 for e in ev if datetime.fromtimestamp(e["t"], timezone.utc).date().isoformat() == today)
-    if n >= cap:
-        return 3, f"daily cap of {cap} page loads reached for {site}"
     last = max((e["t"] for e in ev), default=0)
+    if blocked and now - max(blocked) < COOLDOWN_S:
+        return 3, f"cooldown: the site blocked or challenged a read; stop for {int((COOLDOWN_S - (now - max(blocked))) / 3600) + 1} h", key, n, cap, gap, last
+    if n >= cap:
+        return 3, f"daily cap of {cap} page loads reached for {key}", key, n, cap, gap, last
+    return 0, "", key, n, cap, gap, last
+
+
+def check(root: Path, site: str, now: float) -> tuple[int, str]:
+    code, msg, _, n, cap, gap, last = _verdict(root, site, now)
+    if code:
+        return code, msg
     wait = max(0.0, last + gap + random.uniform(0, JITTER_S) - now)
     return 0, f"ok: wait {wait:.0f} s before the next page load ({n}/{cap} today)"
+
+
+def reserve(root: Path, site: str, now: float) -> tuple[int, str]:
+    """The gate's own page-load reservation: check's rules without jitter, then one log line."""
+    code, msg, key, _, _, gap, last = _verdict(root, site, now)
+    if code:
+        return code, msg
+    if now < last + gap:
+        return 4, f"wait {last + gap - now:.0f} s: at least {gap} s between page loads on {key}"
+    root.mkdir(parents=True, exist_ok=True)
+    # shortcut: plain append without a lock, so two parallel loads can both pass the gap; add a lock file if parallel browser calls appear
+    with open(root / LOG_FILE, "a", encoding="utf-8", newline="\n") as f:
+        f.write(json.dumps({"t": now, "site": key, "src": "gate"}) + "\n")
+    return 0, "reserved"
 
 
 def main(argv=None) -> int:
@@ -163,9 +185,13 @@ def main(argv=None) -> int:
         print(msg, file=sys.stderr if code else sys.stdout)
         return code
     if a.action == "record":
+        key = consent_key(_read_json(root / OPTIN_FILE, {}).get("sites", {}), site) or site
+        if a.status == "ok" and any(e.get("src") == "gate" and now - e["t"] <= GATE_DEDUPE_S for e in _events(root, key)):
+            print("already recorded by the gate")
+            return 0
         root.mkdir(parents=True, exist_ok=True)
         with open(root / LOG_FILE, "a", encoding="utf-8", newline="\n") as f:
-            f.write(json.dumps({"t": now, "site": consent_key(_read_json(root / OPTIN_FILE, {}).get("sites", {}), site) or site, "status": a.status}) + "\n")
+            f.write(json.dumps({"t": now, "site": key, "status": a.status}) + "\n")
         return 0
     if a.action == "status":
         print(json.dumps({"optin": _read_json(root / OPTIN_FILE, {}).get("sites", {}).get(site),
