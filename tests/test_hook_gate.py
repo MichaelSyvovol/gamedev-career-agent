@@ -1257,9 +1257,52 @@ def test_headless_followup_paths_confined(data, cache, args):
     ("followup", "list --json")])
 def test_headless_routine_forms_pass(data, cache, name, args):
     root, _, extra = cache
+    for f in ("board moves.json", "board-moves.json"):
+        _moves(data, [{"id": "j1", "to": "rejected"}], f)
     cmd = _cmd(root, name, args.format(d=str(data).replace("\\", "/")))
     assert _sh(data, {**extra, **HEADLESS}, cmd, cwd=str(data / "routines" / "cwd")) == "allow", cmd
     assert _sh(data, extra, cmd) == "allow", cmd
+
+
+def _moves(data, content, name="m.json"):
+    p = data / "runs" / "r1" / name
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
+    return str(p).replace("\\", "/")
+
+
+def _pull(cache, data, content):
+    root, _, extra = cache
+    cmd = _cmd(root, "board", f'pull --in "{_moves(data, content) if content is not None else data.as_posix() + "/runs/r1/none.json"}"')
+    return _both(data, extra, cmd)
+
+
+def test_board_pull_with_approval_asks_owner_interactive(data, cache):
+    root, _, extra = cache
+    cmd = _cmd(root, "board", f'pull --in "{_moves(data, [{"id": "j1", "to": "approved"}])}"')
+    assert _sh(data, extra, cmd) == "ask"
+    import hook_gate
+    out = hook_gate.decide(json.dumps({"cwd": str(data), "tool_name": "Bash", "tool_input": {"command": cmd}}).encode(),
+                           _env(data, extra))
+    assert "approved: j1" in out["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+def test_board_pull_with_applied_denied_headless(data, cache):
+    assert _pull(cache, data, [{"id": "j1", "to": "applied"}])[1] == "deny"
+
+
+def test_board_pull_plain_moves_unchanged(data, cache):
+    assert _pull(cache, data, [{"id": "j1", "to": "rejected"}, {"id": "j2", "to": "interview"}]) == ("allow", "allow")
+
+
+def test_board_pull_unreadable_moves_headless_denied(data, cache):
+    assert _pull(cache, data, "{")[1] == "deny"
+    assert _pull(cache, data, None)[1] == "deny"
+
+
+def test_board_pull_unreadable_moves_interactive_asks(data, cache):
+    assert _pull(cache, data, "{")[0] == "ask"
+    assert _pull(cache, data, None)[0] == "ask"
 
 
 def test_writes_to_data_config_and_routines_denied(data, cache):
@@ -1400,6 +1443,7 @@ def test_backslash_root_form_still_matches(data, cache):
     import hook_gate
     root, _, extra = cache
     d = str(data).replace("\\", "/")
+    _moves(data, [{"id": "j1", "to": "rejected"}])
     for sep in ("/", "\\"):
         cmd = _cmd(root, "board", f'pull --in "{d}/runs/r1/m.json"', sep=sep)
         assert hook_gate._is_own_script(cmd, extra), cmd

@@ -375,6 +375,26 @@ def _arg_tokens(raw: str):
     return out
 
 
+def _owner_moves(command, cwd) -> "list[str] | None":
+    """[] when the command is not `board.py pull`; else a label per approved/applied move in its --in file, or None
+    when that file cannot be read."""
+    m = re.search(r"[\\/]board\.py[\"']?[ \t]+(.*)", str(command), re.DOTALL)
+    tokens = _arg_tokens(m.group(1)) if m else None
+    if not tokens or tokens[0][0] != "pull":
+        return []
+    vals = [t for t, _ in tokens[1:]]
+    path = next((vals[i + 1] for i, t in enumerate(vals[:-1]) if t == "--in"),
+                next((t[5:] for t in vals if t.startswith("--in=")), None))
+    try:
+        moves = json.loads((Path(cwd) / path).read_text(encoding="utf-8"))
+    except (OSError, ValueError, TypeError):
+        return None
+    if not isinstance(moves, list):
+        return None
+    return [f"{x['to']}: {_label(x.get('id'))}" for x in moves
+            if isinstance(x, dict) and x.get("to") in ("approved", "applied")]
+
+
 def _headless(env) -> bool:
     return env.get(HEADLESS_ENV) == "1"
 
@@ -596,6 +616,15 @@ def _evaluate(raw: bytes, env, now):
             return (_decision("ask", "this command changes the operating system scheduler; the owner must allow it"),
                     tool, tool_input, None)
         if tool in SHELL_TOOLS and _is_own_script(tool_input.get("command"), env, cwd):
+            moves = _owner_moves(tool_input.get("command"), cwd)
+            if moves is None or moves:
+                if _headless(env):
+                    return (_deny("headless run: approvals and sent marks from the board wait for the owner's next "
+                                  "interactive sync"), tool, tool_input, None)
+                reason = ("the board moves file could not be read; the owner must confirm this pull" if moves is None else
+                          "the owner confirms these board moves came from their page: " + "; ".join(moves[:5])
+                          + (f" (+{len(moves) - 5} more)" if len(moves) > 5 else ""))
+                return _decision("ask", reason), tool, tool_input, None
             return None, tool, tool_input, "plugin script run by its exact installed path"
         if tool in SHELL_TOOLS and _outbound_shell(str(tool_input.get("command", "")), tool):
             return (_decision("ask", "this command can send data off this machine; the owner must confirm it"),
