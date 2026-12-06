@@ -64,3 +64,22 @@ def test_digest_table_has_sources_and_published_columns():
     assert lines[0] == "| # | Score | Band | Company | Title | Sources | Published |"
     assert lines[2].endswith("| djinni;dou | 2026-11-30 |")
     assert lines[3].endswith("|  | date not stated |")
+
+
+def test_digest_external_text_cannot_add_headings_or_rows():
+    rows = [{"company": "A\n## Fake", "title": "T\n| x | y |", "band": "reserve", "score": 1,
+             "reason": "r\n# H"}]
+    out = report.digest(rows, sources_read=[{"source": "s\n## S", "count": 1}])
+    assert "\n## Fake" not in out and "\n# H" not in out and "\n## S" not in out
+    assert "A \\#\\# Fake" not in out  # only a leading marker is escaped
+    assert "A ## Fake" in out
+
+
+def test_digest_flattens_all_line_breaks():
+    rows = [{"company": "A\r\nB C\tD", "title": "t", "band": "reserve", "score": 1}]
+    assert "A B C D" in report.digest(rows)
+
+
+def test_coverage_escapes_leading_markdown():
+    out = report.coverage([{"source": "# big"}], [{"source": "x", "error": "- item"}], [])
+    assert "- \\# big: ? postings" in out and "- x: \\- item" in out
