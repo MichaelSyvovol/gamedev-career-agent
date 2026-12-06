@@ -71,8 +71,25 @@ def test_digest_external_text_cannot_add_headings_or_rows():
              "reason": "r\n# H"}]
     out = report.digest(rows, sources_read=[{"source": "s\n## S", "count": 1}])
     assert "\n## Fake" not in out and "\n# H" not in out and "\n## S" not in out
-    assert "A \\#\\# Fake" not in out  # only a leading marker is escaped
     assert "A ## Fake" in out
+
+
+def test_digest_table_and_needs_verification_resist_injection():
+    rows = [{"company": "P\n## T", "title": "t\n| x | y |", "band": "priority", "score": 90},
+            {"company": "U\n## V", "title": "u\n- item", "band": "check", "score": None}]
+    out = report.digest(rows)
+    assert "\n## T" not in out and "\n## V" not in out and "\n- item" not in out
+    row = [l for l in out.splitlines() if l.startswith("| 1 |")][0]
+    assert row.replace("\\|", "").count("|") == 8
+    assert "- U ## V - u - item: no score" in out
+
+
+def test_text_escapes_backslash_and_link_markup():
+    rows = [{"company": "c", "title": "a\\|b", "band": "priority", "score": 90},
+            {"company": "[x](http://e)", "title": "<b>", "band": "prepare", "score": 80}]
+    out = report.digest(rows)
+    assert "a\\\\\\|b" in out
+    assert "\\[x\\](http://e)" in out and "\\<b>" in out
 
 
 def test_digest_flattens_all_line_breaks():
