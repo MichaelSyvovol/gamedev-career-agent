@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/MichaelSyvovol/gamedev-career-agent/compare/career-hunter--v0.3.0...career-hunter--v0.3.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **gate:** harden headless browsing, approval display and board sync ([#10](https://github.com/MichaelSyvovol/gamedev-career-agent/issues/10)) ([4df3605](https://github.com/MichaelSyvovol/gamedev-career-agent/commit/4df3605951b88ca33c3b3e31691416b4f3a69211))
+
 ## [0.3.0](https://github.com/MichaelSyvovol/gamedev-career-agent/compare/career-hunter--v0.2.0...career-hunter--v0.3.0) (2026-12-06)
 
 
