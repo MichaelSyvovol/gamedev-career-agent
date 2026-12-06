@@ -12,7 +12,6 @@ GMAIL_START = (3, 0)
 TASK_PATH = "\\CareerHunter\\"
 CRON_START = "# >>> career-hunter >>>"
 CRON_END = "# <<< career-hunter <<<"
-TELEGRAM_REPLY = "mcp__plugin_telegram_telegram__reply"
 
 # The whole headless permission set. Task 27's live check may amend the rule syntax here, in one place.
 # {data} and {root} are absolute rule paths (//c/Users/... on Windows); {script} is the quoted script path as typed.
@@ -79,6 +78,7 @@ def allowed_tools(routine: str, plugin_root: Path, data_dir: Path, telegram: boo
     if routine == "nightly":
         tools += RULES["nightly"]
     if routine == "morning" and telegram:
+        from hook_gate import TELEGRAM_REPLY
         tools.append(TELEGRAM_REPLY)
     return tools + list(RULES["agents"])
 

@@ -9,7 +9,7 @@ from hunter import board  # noqa: E402
 from hunter.datadir import resolve_data_dir  # noqa: E402
 
 
-def main(argv=None) -> int:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="Board data, owner moves and the static HTML fallback.")
     ap.add_argument("--root", "--data-dir", dest="root", type=Path, default=None)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -21,7 +21,11 @@ def main(argv=None) -> int:
                       help="the db's settings/current record as JSON (null when absent)")
     sub.add_parser("submit-intent", help="run right before the final Submit click of a board-approved job").add_argument(
         "--id", required=True)
-    a = ap.parse_args(argv)
+    return ap
+
+
+def main(argv=None) -> int:
+    a = build_parser().parse_args(argv)
     root = a.root or resolve_data_dir()
     sys.stdout.reconfigure(encoding="utf-8")
     if a.cmd == "submit-intent":

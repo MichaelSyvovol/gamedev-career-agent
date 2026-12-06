@@ -64,3 +64,45 @@ def test_digest_table_has_sources_and_published_columns():
     assert lines[0] == "| # | Score | Band | Company | Title | Sources | Published |"
     assert lines[2].endswith("| djinni;dou | 2026-11-30 |")
     assert lines[3].endswith("|  | date not stated |")
+
+
+def test_digest_external_text_cannot_add_headings_or_rows():
+    rows = [{"company": "A\n## Fake", "title": "T\n| x | y |", "band": "reserve", "score": 1,
+             "reason": "r\n# H"}]
+    out = report.digest(rows, sources_read=[{"source": "s\n## S", "count": 1}])
+    assert "\n## Fake" not in out and "\n# H" not in out and "\n## S" not in out
+    assert "A ## Fake" in out
+
+
+def test_digest_table_and_needs_verification_resist_injection():
+    rows = [{"company": "P\n## T", "title": "t\n| x | y |", "band": "priority", "score": 90},
+            {"company": "U\n## V", "title": "u\n- item", "band": "check", "score": None}]
+    out = report.digest(rows)
+    assert "\n## T" not in out and "\n## V" not in out and "\n- item" not in out
+    row = [l for l in out.splitlines() if l.startswith("| 1 |")][0]
+    assert row.replace("\\|", "").count("|") == 8
+    assert "- U ## V - u - item: no score" in out
+
+
+def test_text_escapes_backslash_and_link_markup():
+    rows = [{"company": "c", "title": "a\\|b", "band": "priority", "score": 90},
+            {"company": "[x](http://e)", "title": "<b>", "band": "prepare", "score": 80}]
+    out = report.digest(rows)
+    assert "a\\\\\\|b" in out
+    assert "\\[x\\](http://e)" in out and "\\<b>" in out
+
+
+def test_text_escapes_leading_list_markers():
+    for lead in ("1.", "12)"):
+        rows = [{"company": f"{lead} item", "title": "t", "band": "reserve", "score": 1}]
+        assert f"\\{lead} item" in report.digest(rows)
+
+
+def test_digest_flattens_all_line_breaks():
+    rows = [{"company": "A\r\nB\u2028C\tD", "title": "t", "band": "reserve", "score": 1}]
+    assert "A B C D" in report.digest(rows)
+
+
+def test_coverage_escapes_leading_markdown():
+    out = report.coverage([{"source": "# big"}], [{"source": "x", "error": "- item"}], [])
+    assert "- \\# big: ? postings" in out and "- x: \\- item" in out

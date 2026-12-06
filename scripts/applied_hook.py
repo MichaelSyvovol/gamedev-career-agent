@@ -37,7 +37,22 @@ def _payload(resp):
             resp = json.loads(resp)
         except ValueError:
             return resp
+        except RecursionError:  # too deep to read: treated like an error result
+            return None
     return None if _error(resp) else resp
+
+
+def _texts(resp) -> list:
+    """Each MCP text block on its own: parsed JSON, or the raw string."""
+    blocks = resp.get("content") if isinstance(resp, dict) else resp
+    out = []
+    for b in blocks if isinstance(blocks, list) else ():
+        if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str):
+            try:
+                out.append(json.loads(b["text"]))
+            except ValueError:
+                out.append(b["text"])
+    return out
 
 
 def _id(payload, *keys) -> str | None:
@@ -61,6 +76,17 @@ def handle(raw: bytes, env, now: float | None = None) -> None:
     if not isinstance(tool, str) or not isinstance(tool_input, dict):
         return
     root = datadir.resolve_data_dir(env)
+    if hook_gate._headless(env) and hook_gate._is_browser(tool):
+        # Address fields are read from the raw response and from each text block (parsed JSON, else the raw string).
+        # The page binding clears when one names a host without the owner's consent, or when the check fails.
+        try:
+            landed = [u.strip() for part in [resp, *_texts(resp)] for u in hook_gate._urls(part)]
+            landed = [u for u in landed if re.match(r"https?://", u, re.IGNORECASE)]
+            clear = bool(landed) and not hook_gate._browse_consented({"url": landed}, env, now)
+        except Exception:
+            clear = True
+        if clear:
+            (root / hook_gate.STATE_FILE).unlink(missing_ok=True)
     payload, intent = _payload(resp), None
     if tool in hook_gate.GATED_TOOLS:
         hit = approval.board_job_for_call(root, tool, tool_input)
@@ -97,8 +123,12 @@ def handle(raw: bytes, env, now: float | None = None) -> None:
 def main() -> int:
     try:
         handle(sys.stdin.buffer.read(), os.environ)
-    except BaseException:  # PostToolUse cannot block; a failure must stay silent and write nothing
-        pass
+    except BaseException:  # PostToolUse cannot block; a failure stays silent, writes nothing and drops the page binding
+        try:
+            from hunter import datadir
+            (datadir.resolve_data_dir(os.environ) / "browse-state.json").unlink(missing_ok=True)
+        except BaseException:
+            pass
     return 0
 
 
