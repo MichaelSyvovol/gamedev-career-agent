@@ -327,9 +327,9 @@ def _shell_text(command: str, env=None) -> str:
     return text
 
 
-def _own_script(command, env, cwd=None):
-    """None: not a plugin-script call; True: an allowed call; False: a plugin-script call with unsafe arguments
-    (headless: also any argument outside the allowlist)."""
+def _own_script_match(command, env):
+    """(script name, raw argument string, plugin root) of a command that runs a plugin script by its exact installed
+    path, else None."""
     if not isinstance(command, str):
         return None
     root = _shell_text(str(_plugin_root(env))).rstrip("/")
@@ -340,7 +340,16 @@ def _own_script(command, env, cwd=None):
                      r"(?:[ \t]+(.*))?", command, re.DOTALL | re.IGNORECASE)
     if not m or (not m.group(1) and re.search(r"\s", root)):
         return None
-    raw = m.group(3) or ""
+    return m.group(2), m.group(3) or "", root
+
+
+def _own_script(command, env, cwd=None):
+    """None: not a plugin-script call; True: an allowed call; False: a plugin-script call with unsafe arguments
+    (headless: also any argument outside the allowlist)."""
+    found = _own_script_match(command, env)
+    if not found:
+        return None
+    _, raw, root = found
     args = _shell_text(raw)
     flat = _flatten(args)
     if (UNSAFE_ARG_CHARS.search(args) or root in args or root in flat
@@ -388,11 +397,10 @@ def _board_parser():
 def _owner_moves(command, cwd, env) -> "list[str] | None":
     """[] when the command is not `board.py pull`; else a label per approved/applied move in its --in file, or None
     when the arguments or the file cannot be read. The arguments go through the script's own parser."""
-    m = re.fullmatch(r"[ \t]*(?:python(?:3(?:\.\d+)?)?|py -3(?:\.\d+)?)[ \t]+[\"']?[^\"']*?[\\/]board\.py[\"']?"
-                     r"(?:[ \t]+(.*))?", str(command), re.DOTALL | re.IGNORECASE)
-    if not m:
+    found = _own_script_match(command, env)
+    if not found or found[0].lower() != "board":
         return []
-    tokens = _arg_tokens(m.group(1) or "")
+    tokens = _arg_tokens(found[1])
     if tokens is None:
         return None
     try:
@@ -402,7 +410,7 @@ def _owner_moves(command, cwd, env) -> "list[str] | None":
         return None
     if ns.cmd != "pull":
         return []
-    path = _arg_path(str(ns.path), _home(env), cwd)
+    path = _arg_path(ns.path.as_posix(), _home(env), cwd)
     try:
         moves = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, AttributeError):

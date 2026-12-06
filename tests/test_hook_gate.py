@@ -1313,6 +1313,27 @@ def test_board_pull_label_forms(data, cache):
     assert hook_gate._owner_moves(_cmd(root, "board", f'pull --in "{_moves(data, {})}"'), str(data), _env(data, extra)) is None
 
 
+@pytest.mark.parametrize("quoted", [True, False])
+def test_board_pull_root_with_apostrophe_gated(data, tmp_path, quoted):
+    root = tmp_path / "O'Brien" / "plugin"
+    (root / "scripts" / "hunter").mkdir(parents=True)
+    extra = {"CLAUDE_PLUGIN_ROOT": str(root), "USERPROFILE": str(tmp_path / "home"), "HOME": str(tmp_path / "home")}
+    a = _moves(data, [{"id": "j2", "to": "approved"}], "appr.json")
+    path = str(root / "scripts" / "board.py").replace("\\", "/")
+    cmd = f'python "{path}" pull --in "{a}"' if quoted else f'python {path} pull --in "{a}"'
+    assert _both(data, extra, cmd) == ("ask", "deny"), cmd
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the /c/ drive form only means a drive on Windows")
+def test_owner_moves_resolves_drive_form_like_the_script_args(data, cache):
+    import hook_gate
+    root, _, extra = cache
+    a = _moves(data, [{"id": "j2", "to": "approved"}], "appr.json")
+    drive = "/" + a[0].lower() + a[2:]  # C:/x -> /c/x
+    cmd = _cmd(root, "board", f'pull --in "{drive}"')
+    assert hook_gate._owner_moves(cmd, str(data), _env(data, extra)) == ["approved: j2"]
+
+
 def test_board_pull_with_applied_denied_headless(data, cache):
     assert _pull(cache, data, [{"id": "j1", "to": "applied"}])[1] == "deny"
 
