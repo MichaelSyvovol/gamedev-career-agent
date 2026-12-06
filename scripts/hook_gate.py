@@ -642,6 +642,19 @@ def _touches_protected(tool: str, tool_input: dict, cwd: str, env, datadir) -> b
     return False
 
 
+TELEGRAM_REPLY = "mcp__plugin_telegram_telegram__reply"
+
+
+def _owner_chat_text(tool_input, root) -> bool:
+    """The reply targets the chat the owner configured and attaches no files; any failure is a refusal."""
+    try:
+        from hunter import settings
+        chat = settings.load(root)["telegram_chat_id"]
+        return chat is not None and str(tool_input.get("chat_id")) == chat and not tool_input.get("files")
+    except Exception:
+        return False
+
+
 def _evaluate(raw: bytes, env, now):
     """Return (result, tool, tool_input, pass_note); pass_note marks a logged passthrough (no decision returned)."""
     approval, datadir = _hunter()
@@ -678,6 +691,8 @@ def _evaluate(raw: bytes, env, now):
             return (_decision("ask", "this command can send data off this machine; the owner must confirm it"),
                     tool, tool_input, None)
         return None, tool, tool_input, None
+    if _headless(env) and tool == TELEGRAM_REPLY and not _owner_chat_text(tool_input, datadir.resolve_data_dir(env)):
+        return _deny("headless run: the summary goes only to the owner's configured chat, as text"), tool, tool_input, None
     if _is_gated(tool, env):  # before the ask-only branches, so a gated tool always needs an approval
         return _gated(approval, datadir, tool, tool_input, env, now), tool, tool_input, None
     if _headless(env) and _is_browser(tool) and any(_touches_protected("Write", {"file_path": p}, cwd, env, datadir)

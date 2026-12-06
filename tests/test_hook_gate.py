@@ -2017,7 +2017,7 @@ MCP_TABLE = [  # (tool, interactive, headless); "gated" = deny without an approv
     ("mcp__claude_ai_Google_Drive__get_file_permissions", "allow", "allow"),
     ("mcp__claude_ai_Google_Drive__list_shared_drives", "allow", "allow"), ("mcp__djinni__search_jobs", "allow", "allow"),
     ("mcp__claude-artifacts__publish_version", "allow", "allow"), ("mcp__claude-artifacts__db_write", "allow", "allow"),
-    ("mcp__plugin_telegram_telegram__reply", "allow", "allow"),
+    ("mcp__plugin_telegram_telegram__reply", "allow", "deny"),
 ]
 
 
@@ -2027,6 +2027,50 @@ def test_real_mcp_tool_decisions(data, cache, tool, interactive, headless):
     ti = {"x": "y"}
     assert _gate(data, {"tool_name": tool, "tool_input": ti}, extra) == interactive
     assert _gate(data, {"tool_name": tool, "tool_input": ti}, {**extra, **HEADLESS}) == headless
+
+
+TG = "mcp__plugin_telegram_telegram__reply"
+TG_DENIED = "headless run: the summary goes only to the owner's configured chat, as text"
+
+
+def _owner_chat(data, tmp_path, chat="111"):
+    from hunter import settings
+    access = tmp_path / "access.json"
+    access.write_text(json.dumps({"allowFrom": [chat]}), encoding="utf-8")
+    settings.set_chat(data, chat, access)
+
+
+def _tg(data, tool_input, headless=True):
+    return _gate(data, {"tool_name": TG, "tool_input": tool_input}, HEADLESS if headless else None, full=True)
+
+
+def test_headless_telegram_reply_to_owner_chat_passes(data, tmp_path):
+    _owner_chat(data, tmp_path)
+    assert _tg(data, {"chat_id": "111", "text": "hi"}) is None
+    assert _tg(data, {"chat_id": 111, "text": "hi"}) is None
+
+
+def test_headless_telegram_reply_other_chat_denied(data, tmp_path):
+    _owner_chat(data, tmp_path)
+    out = _tg(data, {"chat_id": "222", "text": "hi"})
+    assert out["permissionDecision"] == "deny"
+    assert out["permissionDecisionReason"] == TG_DENIED
+
+
+def test_headless_telegram_reply_with_files_denied(data, tmp_path):
+    _owner_chat(data, tmp_path)
+    out = _tg(data, {"chat_id": "111", "text": "hi", "files": ["C:/x/cv.pdf"]})
+    assert out["permissionDecision"] == "deny"
+
+
+def test_headless_telegram_reply_without_configured_chat_denied(data):
+    assert _tg(data, {"chat_id": "111", "text": "hi"})["permissionDecision"] == "deny"
+    (data / "settings.json").write_text("not json", encoding="utf-8")
+    assert _tg(data, {"chat_id": "111"})["permissionDecision"] == "deny"
+
+
+def test_interactive_telegram_reply_unchanged(data):
+    assert _tg(data, {"chat_id": "999", "files": ["x"]}, headless=False) is None
 
 
 # Headless page reads bound to the last consented page load
