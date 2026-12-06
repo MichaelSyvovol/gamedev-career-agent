@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/MichaelSyvovol/gamedev-career-agent/compare/career-hunter--v0.3.1...career-hunter--v0.3.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **gate:** treat heredoc file content, regex escapes and HTTP verbs as data ([#44](https://github.com/MichaelSyvovol/gamedev-career-agent/issues/44)) ([c71396a](https://github.com/MichaelSyvovol/gamedev-career-agent/commit/c71396a12cea56a06c8d78b991efaaa4939c9e21))
+
 ## [0.3.1](https://github.com/MichaelSyvovol/gamedev-career-agent/compare/career-hunter--v0.3.0...career-hunter--v0.3.1) (2026-12-06)
 
 
