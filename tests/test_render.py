@@ -147,7 +147,9 @@ def test_render_writes_docx_in_template_mode(tdata):
         [["Wrote the level style guide", "Designed ten arena levels for co-op play", "Ran weekly playtests"],
          ["Built puzzle prototypes", "Tuned enemy placement"]],
         [["Unreal Engine, Blueprints"]]]
-    assert (folder / "cv.md").is_file() and "--docx" in (folder / "NEXT.md").read_text(encoding="utf-8")
+    nxt = (folder / "NEXT.md").read_text(encoding="utf-8")
+    assert (folder / "cv.md").is_file() and "--docx" in nxt and "`cv.docx` for an ATS upload form" in nxt
+    assert not board._EMAIL_APPLY.search(nxt)  # NEXT.md wording must not turn the board channel into email
 
 
 def test_render_keeps_signature(tdata):
@@ -293,14 +295,14 @@ def test_factcheck_and_render_unchanged_empty_bullet(tmp_path):
 
 QA_POSTING = {"id": "fable-1", "title": "Senior QA Engineer", "company": "Fable Studio",
               "text": "Senior QA Engineer at Fable Studio. We are building a co-op action game on Unity. Remote within Europe."}
-# sha256 of each output from the pre-template render.py; paths replaced by <PLUGIN> and <DATA>.
+# sha256 of each output from the pre-template render.py (NEXT.md: plus its "Which file to use" line); paths replaced by <PLUGIN> and <DATA>.
 GOLDEN = {
     "cv.md": "6f39223b795f9791ee560011dc19210bfaf9774b38a4d16393dd8c29d4205959",
     "cv.txt": "4506a0a0fe8c1eb4db77ee5b20dbe697708140d8f6b6a1ac1dfb9fbd14b8a4fd",
     "cv.html": "14ff021b294f60e244416a24625a52c0aff39267b18a11f37d70c9f9c29afadf",
     "cover-letter.txt": "d215575912a07c9e2bce383f010e227a8eb83b767f30129999b3aba7458d2c3f",
     "email.txt": "e3e25ec895ddc6056e4322f440d58062519a1d853109a8478be852641668ebd2",
-    "NEXT.md": "2052f4994aecd4f0e06cca5da892209cec5b953e20a53273919858f30fa87a21",
+    "NEXT.md": "3d1713ae3432d30af1c59237c511488fbd8ab1788f6547cb122fd8110c7bba27",
 }
 
 
@@ -323,3 +325,5 @@ def test_render_without_template_unchanged(tmp_path):
         text = (folder / n).read_text(encoding="utf-8").replace(ROOT.as_posix(), "<PLUGIN>").replace(data.as_posix(), "<DATA>")
         got[n] = hashlib.sha256(text.encode("utf-8")).hexdigest()
     assert got == GOLDEN
+    nxt = (folder / "NEXT.md").read_text(encoding="utf-8")
+    assert "a DOCX needs your own CV template" in nxt and not board._EMAIL_APPLY.search(nxt)
