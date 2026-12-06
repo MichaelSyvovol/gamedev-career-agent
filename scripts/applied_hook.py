@@ -62,6 +62,12 @@ def handle(raw: bytes, env, now: float | None = None) -> None:
         return
     root = datadir.resolve_data_dir(env)
     payload, intent = _payload(resp), None
+    if hook_gate._headless(env) and hook_gate._is_browser(tool):
+        # The live response shapes are unverified: only addresses the response names under url keys (or as whole
+        # values) are seen, so a redirect reported only in free text keeps the state.
+        landed = [u for u in hook_gate._urls(payload) if re.match(r"https?://", u, re.IGNORECASE)]
+        if landed and not hook_gate._browse_consented({"url": landed}, env, now):
+            (root / hook_gate.STATE_FILE).unlink(missing_ok=True)
     if tool in hook_gate.GATED_TOOLS:
         hit = approval.board_job_for_call(root, tool, tool_input)
         if not hit or not isinstance(payload, dict):

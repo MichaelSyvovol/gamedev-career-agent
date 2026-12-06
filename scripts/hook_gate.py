@@ -106,12 +106,16 @@ SHELL_TOOLS = frozenset({"Bash", "PowerShell"})
 PATH_KEYS = ("file_path", "notebook_path", "path")
 GATE_LOG = "gate-log.jsonl"
 OPTIN_FILE = "browse-optin.json"
+STATE_FILE = "browse-state.json"
+BROWSE_LOG = "browse-log.jsonl"
+READ_TTL_S = 900
 EXEC_TOKENS = ("approve.py", "career_hunter_test", "hunter.approval", "hunter/approval.py",  # denied in any command
                "import approval", "applied_hook", "confirm_applied", "_to_applied", "owner_move",
                "tracker.revert")
-WRITE_TOKENS = ("approvals", "hook_gate", "hooks.json", "gate-log", OPTIN_FILE, "plugins/cache", "claude_plugin_root")
-GLOB_NAMES = ("approvals", OPTIN_FILE, GATE_LOG, "hook_gate.py", "hooks.json", "hooks", ".claude", ".claude-personal",
-              "settings.json")
+WRITE_TOKENS = ("approvals", "hook_gate", "hooks.json", "gate-log", OPTIN_FILE, STATE_FILE, BROWSE_LOG, "plugins/cache",
+                "claude_plugin_root")
+GLOB_NAMES = ("approvals", OPTIN_FILE, STATE_FILE, BROWSE_LOG, GATE_LOG, "hook_gate.py", "hooks.json", "hooks", ".claude",
+              ".claude-personal", "settings.json")
 PROTECTED_SHELL_WRITE = re.compile(
     r"\.claude[\w-]*/(?:settings|hooks|plugins|[^/\s]*[*?\[{])|\.claude[\w-]*/?(?=[\s\"']|$)")
 # Not writes: fd duplication (2>&1, >&2) and redirects to the null device.
@@ -293,7 +297,7 @@ def _data_config(path: Path, env) -> bool:
 
 def _protected_one(path: Path, env) -> bool:
     name = _bare(path.name)
-    if _under(path, _plugin_root(env)) or name in (GATE_LOG, OPTIN_FILE):
+    if _under(path, _plugin_root(env)) or name in (GATE_LOG, OPTIN_FILE, STATE_FILE, BROWSE_LOG):
         return True
     # Interactive Write/Edit/shell to ~/.claude* config keep the owner's own permission prompt; headless nobody sees one
     if _data_config(path, env) or _headless(env) and _claude_home(path, env):
@@ -662,7 +666,7 @@ def _evaluate(raw: bytes, env, now):
         return (_deny("headless run: this browser address is not covered by the owner's browse consent"),
                 tool, tool_input, None)
     if _headless(env) and _is_browser(tool) and not _is_browser_submit(tool):
-        refusal = _reserve_browse(tool_input, env, now)
+        refusal = _reserve_browse(tool, tool_input, env, now)
         if refusal:
             return _deny("headless run: " + refusal), tool, tool_input, None
     if _is_browser_submit(tool):
@@ -772,10 +776,40 @@ def _browse_consented(tool_input, env, now) -> bool:
     return True
 
 
-def _reserve_browse(tool_input, env, now) -> str | None:
-    """Reserve one page load per distinct consent key in a consented headless call; the refusal message, or None."""
+def _browse_state(root: Path):
+    try:
+        state = json.loads((root / STATE_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return state if isinstance(state, dict) else None
+
+
+def _read_bound(tool_input, root: Path, now) -> bool:
+    """The call reads the page of the last consented, reserved page load: fresh, and in the same tab when both name one."""
+    state = _browse_state(root)
+    t = state.get("t") if state else None
+    if not isinstance(t, (int, float)) or isinstance(t, bool) or not now - t <= READ_TTL_S:
+        return False
+    tab, call_tab = state.get("tab"), tool_input.get("tabId") if isinstance(tool_input, dict) else None
+    return tab is None or call_tab is None or str(call_tab) == str(tab)
+
+
+def _url_less_load(tool: str, tool_input) -> bool:
+    """A browser call without an address that still loads a page: back, forward, reload, a reloading trace or audit."""
+    ti = tool_input if isinstance(tool_input, dict) else {}
+    action = tool.lower().rsplit("__", 1)[-1]
+    return (any(u in ("back", "forward") for u in _urls(ti)) or action == "navigate_page"
+            or action.endswith(("navigate_back", "navigate_forward"))
+            or action == "performance_start_trace" and ti.get("reload") is not False
+            or action == "lighthouse_audit" and ti.get("mode") != "snapshot")
+
+
+def _reserve_browse(tool: str, tool_input, env, now) -> str | None:
+    """Reserve one page load per distinct consent key in a consented headless call and record it as the page reads
+    are bound to; a call without an address must read or reload that page. The refusal message, or None."""
     import browse_budget
-    root = _hunter()[1].resolve_data_dir(env)
+    datadir = _hunter()[1]
+    root = datadir.resolve_data_dir(env)
     try:
         sites = json.loads((root / OPTIN_FILE).read_text(encoding="utf-8")).get("sites")
     except (OSError, ValueError, AttributeError):
@@ -790,10 +824,26 @@ def _reserve_browse(tool_input, env, now) -> str | None:
         key = browse_budget.consent_key(sites, CONSENT_URL.match(u).group(1).lower())
         if key not in keys:
             keys.append(key)
+    if keys:
+        tab = tool_input.get("tabId") if isinstance(tool_input, dict) else None
+        state = {"t": now, "host": keys[-1], "tab": tab if isinstance(tab, (int, str)) and not isinstance(tab, bool) else None}
+    elif tool.endswith("tabs_context_mcp"):
+        return None
+    elif not _read_bound(tool_input, root, now):
+        return "page reads need a consented page load in this tab first"
+    elif _url_less_load(tool, tool_input):
+        state = _browse_state(root)
+        keys = [state.get("host")]
+        if not isinstance(keys[0], str):
+            return "page reads need a consented page load in this tab first"
+        state["t"] = now
+    else:
+        return None
     for key in keys:
         code, msg = browse_budget.reserve(root, key, now)
         if code:
             return msg
+    datadir.write_atomic(root / STATE_FILE, json.dumps(state))
     return None
 
 

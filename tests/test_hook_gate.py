@@ -1842,8 +1842,8 @@ def test_gate_records_headless_navigate(data, cache):
     _optin(data, {"itch.io": {"scope": "always", "opted_in_at": 1_800_000_000}})
     assert _nav(data, {**extra, **HEADLESS}, 1_800_000_000) == "allow"
     assert _browse_lines(data) == [{"t": 1_800_000_000, "site": "itch.io", "src": "gate"}]
-    assert _nav(data, {**extra, **HEADLESS}, 1_800_000_020, "back") == "allow"  # no URL to reserve
-    assert len(_browse_lines(data)) == 1
+    assert _nav(data, {**extra, **HEADLESS}, 1_800_000_020, "back") == "allow"  # reserved against the last page load
+    assert _browse_lines(data)[1] == {"t": 1_800_000_020, "site": "itch.io", "src": "gate"}
 
 
 def test_gate_denies_navigate_inside_gap(data, cache):
@@ -2027,3 +2027,154 @@ def test_real_mcp_tool_decisions(data, cache, tool, interactive, headless):
     ti = {"x": "y"}
     assert _gate(data, {"tool_name": tool, "tool_input": ti}, extra) == interactive
     assert _gate(data, {"tool_name": tool, "tool_input": ti}, {**extra, **HEADLESS}) == headless
+
+
+# Headless page reads bound to the last consented page load
+
+READ = "mcp__claude-in-chrome__get_page_text"
+DT = "mcp__plugin_chrome-devtools-mcp_chrome-devtools__"
+T0 = 1_800_000_000
+READ_DENIED = "headless run: page reads need a consented page load in this tab first"
+
+
+def _hl(data, cache):
+    *_, extra = cache
+    _optin(data, {"itch.io": {"scope": "always", "opted_in_at": T0}})
+    return {**extra, **HEADLESS}
+
+
+def _call(data, env, tool, ti, now, full=False):
+    return _gate(data, {"tool_name": tool, "tool_input": ti}, env, now, full)
+
+
+def _browse_state(data):
+    p = data / "browse-state.json"
+    return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+
+
+def test_headless_read_without_navigate_denied(data, cache):
+    out = _call(data, _hl(data, cache), READ, {"tabId": 1}, T0, full=True)
+    assert decision(out) == "deny" and out["permissionDecisionReason"] == READ_DENIED
+
+
+def test_headless_read_after_consented_navigate_allowed(data, cache):
+    hl = _hl(data, cache)
+    assert _call(data, hl, NAV, {"url": "https://jobs.itch.io/x", "tabId": 7}, T0) == "allow"
+    assert _browse_state(data) == {"t": T0, "host": "itch.io", "tab": 7}
+    for ti in ({"tabId": 7}, {"tabId": "7"}, {}):
+        assert _call(data, hl, READ, ti, T0 + 5, full=True) is None, ti
+    assert len(_browse_lines(data)) == 1
+
+
+def test_headless_read_other_tab_denied(data, cache):
+    hl = _hl(data, cache)
+    assert _call(data, hl, NAV, {"url": "https://itch.io/jobs", "tabId": 7}, T0) == "allow"
+    out = _call(data, hl, READ, {"tabId": 8}, T0 + 5, full=True)
+    assert decision(out) == "deny" and out["permissionDecisionReason"] == READ_DENIED
+
+
+def test_headless_read_after_ttl_denied(data, cache):
+    hl = _hl(data, cache)
+    assert _call(data, hl, NAV, {"url": "https://itch.io/jobs"}, T0) == "allow"
+    assert _browse_state(data)["tab"] is None
+    assert _call(data, hl, READ, {"tabId": 8}, T0 + 900) == "allow"  # no tab in the state: any tab reads
+    assert _call(data, hl, READ, {"tabId": 8}, T0 + 901) == "deny"
+
+
+def test_headless_tabs_context_allowed(data, cache):
+    assert _call(data, _hl(data, cache), "mcp__claude-in-chrome__tabs_context_mcp", {}, T0, full=True) is None
+
+
+def test_interactive_read_unchanged(data, cache):
+    *_, extra = cache
+    _optin(data, {"itch.io": {"scope": "always", "opted_in_at": T0}})
+    assert _call(data, extra, READ, {"tabId": 1}, T0, full=True) is None
+    assert _call(data, extra, NAV, {"url": "https://itch.io/jobs"}, T0) == "allow"
+    assert _browse_state(data) is None
+
+
+def test_headless_denied_navigate_writes_no_state(data, cache):
+    hl = _hl(data, cache)
+    assert _call(data, hl, NAV, {"url": "https://itch.io/jobs"}, T0) == "allow"
+    (data / "browse-state.json").unlink()
+    assert _call(data, hl, NAV, {"url": "https://itch.io/jobs"}, T0 + 5) == "deny"  # inside the gap
+    assert _browse_state(data) is None
+
+
+def test_headless_reload_is_reserved(data, cache):
+    hl = _hl(data, cache)
+    assert _call(data, hl, NAV, {"url": "https://itch.io/jobs"}, T0) == "allow"
+    out = _call(data, hl, DT + "navigate_page", {"type": "reload"}, T0 + 5, full=True)
+    assert decision(out) == "deny" and out["permissionDecisionReason"].startswith("headless run: wait")
+    assert _browse_state(data)["t"] == T0
+    assert _call(data, hl, DT + "navigate_page", {"type": "reload"}, T0 + 13) == "allow"
+    assert len(_browse_lines(data)) == 2 and _browse_state(data) == {"t": T0 + 13, "host": "itch.io", "tab": None}
+
+
+def test_headless_back_without_state_denied(data, cache):
+    out = _call(data, _hl(data, cache), NAV, {"url": "back"}, T0, full=True)
+    assert decision(out) == "deny" and out["permissionDecisionReason"] == READ_DENIED
+    assert _browse_lines(data) == []
+
+
+@pytest.mark.parametrize("tool,ti", [
+    (NAV, {"url": "back"}), (NAV, {"url": "forward"}), (DT + "navigate_page", {"type": "back"}),
+    (DT + "navigate_page", {}), ("mcp__plugin_playwright_playwright__browser_navigate_back", {}),
+    ("mcp__playwright__browser_navigate_back", {}), (DT + "performance_start_trace", {}),
+    (DT + "performance_start_trace", {"reload": True}), (DT + "lighthouse_audit", {}),
+    (DT + "lighthouse_audit", {"mode": "navigation"})])
+def test_headless_url_less_page_loads_reserved(data, cache, tool, ti):
+    hl = _hl(data, cache)
+    assert _call(data, hl, NAV, {"url": "https://itch.io/jobs"}, T0) == "allow"
+    assert _call(data, hl, tool, ti, T0 + 5) == "deny"  # inside the gap
+    assert _call(data, hl, tool, ti, T0 + 13) == "allow"
+    assert len(_browse_lines(data)) == 2
+
+
+@pytest.mark.parametrize("tool,ti", [(DT + "lighthouse_audit", {"mode": "snapshot"}),
+                                     (DT + "performance_start_trace", {"reload": False}), (DT + "take_snapshot", {}),
+                                     (READ, {})])
+def test_headless_url_less_reads_not_reserved(data, cache, tool, ti):
+    hl = _hl(data, cache)
+    assert _call(data, hl, NAV, {"url": "https://itch.io/jobs"}, T0) == "allow"
+    assert _call(data, hl, tool, ti, T0 + 1) == "allow"
+    assert len(_browse_lines(data)) == 1 and _browse_state(data)["t"] == T0
+
+
+def test_headless_navigate_in_cooldown_denied(data, cache):
+    import browse_budget
+    hl = _hl(data, cache)
+    assert browse_budget.main(["record", "--site", "itch.io", "--status", "blocked", "--root", str(data)]) == 0
+    out = _call(data, hl, NAV, {"url": "https://itch.io/jobs"}, time.time() + 60, full=True)
+    assert decision(out) == "deny" and "cooldown" in out["permissionDecisionReason"]
+    assert _browse_state(data) is None
+
+
+def _browse_file_writes_denied(data, cache, name, glob):
+    *_, extra = cache
+    p = data / name
+    d = str(p).replace("\\", "/")
+    for env in (extra, {**extra, **HEADLESS}):
+        for tool, ti in (("Write", {"file_path": str(p), "content": "{}"}),
+                         ("Edit", {"file_path": str(p), "old_string": "a", "new_string": "b"})):
+            assert _gate(data, {"tool_name": tool, "tool_input": ti}, env) == "deny", (tool, env)
+    for cmd in (f"echo x > {d}", f"echo x >> '{d}'", f"Set-Content -Path '{d}' -Value x", f"rm {d}",
+                f"echo x > {str(data).replace(chr(92), '/')}/{glob}"):
+        for tool in ("Bash", "PowerShell"):
+            assert _sh(data, extra, cmd, tool=tool) == "deny", (tool, cmd)
+    assert _sh(data, extra, f"cat {name}", cwd=str(data)) == "allow"  # relative: the tmp path holds "write"
+
+
+def test_write_to_browse_state_denied(data, cache):
+    _browse_file_writes_denied(data, cache, "browse-state.json", "browse-s*")
+
+
+def test_write_to_browse_log_denied(data, cache):
+    _browse_file_writes_denied(data, cache, "browse-log.jsonl", "browse-l*")
+
+
+def test_browse_budget_record_still_allowed(data, cache):
+    root, _, extra = cache
+    for args in ("record --site itch.io", "record --site itch.io --status blocked"):
+        for env in (extra, {**extra, **HEADLESS}):
+            assert _sh(data, env, _cmd(root, "browse_budget", args)) == "allow", (args, env)
