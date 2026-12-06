@@ -1,11 +1,20 @@
 {
-  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "simple",
+  "bump-minor-pre-major": true,
+  "bootstrap-sha": "eb44848da978b0c35cf632789051812036ded863",
   "packages": {
     ".": {
-      "release-type": "simple",
+      "package-name": "career-hunter",
       "extra-files": [
-        {"type": "json", "path": ".claude-plugin/plugin.json", "jsonpath": "$.version"}
-      ]
+        {
+          "type": "json",
+          "path": ".claude-plugin/plugin.json",
+          "jsonpath": "$.version"
+        }
+      ],
+      "include-component-in-tag": true,
+      "component": "career-hunter",
+      "tag-separator": "--"
     }
   }
 }

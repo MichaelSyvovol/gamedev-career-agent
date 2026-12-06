@@ -13,5 +13,12 @@ Career Hunter: a Claude Code plugin that finds and scores game-development job o
 
 - `main` is protected: never commit or push to it directly. Start every change on a branch from the latest `main` (`feat/...`, `fix/...`, `docs/...`, `ci/...`, `chore/...`) and open a pull request.
 - PRs are squash-merged, so the PR title becomes the commit on `main`. Write it as a Conventional Commit (`feat: ...`, `fix: ...`, `docs: ...`; `feat!: ...` or a `BREAKING CHANGE:` footer for a breaking change). The `pr-title` check enforces this.
-- Versions follow SemVer and are cut by release-please: after a merge it opens or updates a release PR that bumps `.release-please-manifest.json`, `version.txt`, `.claude-plugin/plugin.json` and `CHANGELOG.md`. Merging that PR tags `vX.Y.Z` and publishes a GitHub Release. Never edit versions, tags or `CHANGELOG.md` by hand.
+- Versions follow SemVer and are cut by release-please: after a merge it opens or updates a release PR that bumps `.release-please-manifest.json`, `.claude-plugin/plugin.json` and `CHANGELOG.md`. Merging that PR tags `career-hunter--vX.Y.Z` (releases up to 0.2.0 used `vX.Y.Z`) and publishes a GitHub Release. Never edit versions, tags or `CHANGELOG.md` by hand.
 - CI (`ci.yml`) runs only on pull requests. Merging is the owner's decision; do not merge PRs yourself.
+
+## Versioning
+
+- PR titles are Conventional Commits (`feat:`, `fix:`, `feat!:`); PRs are squash-merged, so the title becomes the commit release-please reads.
+- Never edit version fields, released `CHANGELOG.md` sections or release tags by hand; release-please writes them.
+- Releases go through the `release-steward:release` skill; the owner merges the release PR.
+- Scheme and reasons: `docs/adr/0001-versioning-scheme.md`.
