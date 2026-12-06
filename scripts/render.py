@@ -65,6 +65,11 @@ def _next_md(check: dict, files: list[str], root: Path, docx: bool = False) -> s
            "with Word or LibreOffice and checks pages and fonts against your template); if it refuses on pages, ask "
            "the agent to shorten the bullets, fact-check and render again." if docx else
            f"PDF: run `python \"{(PLUGIN_ROOT / 'scripts' / 'pdf.py').as_posix()}\" --id <id>` (uses an installed Chrome or Edge, no new dependency); if it fails, open `cv.html` in a browser and print to PDF (A4).")
+    # wording: board.py reads NEXT.md for its email-channel phrases (hunter.board._EMAIL_APPLY)
+    use = ("Which file to use: `cv.docx` for an ATS upload form (parsers read DOCX text and headings more reliably "
+           "than PDF); `cv.pdf` for a person who opens the file, or when the posting asks for a PDF." if docx else
+           "Which file to use: a PDF for a person who opens the file. ATS upload forms read DOCX more reliably; a DOCX "
+           "needs your own CV template (ask the agent to run setup, group 6). Until then paste `cv.txt` into the form fields.")
     approve = f'python "{(PLUGIN_ROOT / "scripts" / "approve.py").as_posix()}"'
     notes = [f"- {n['place']}: {n['problem']}" for n in check.get("notes", [])] or ["- none"]
     return "\n".join([
@@ -72,7 +77,7 @@ def _next_md(check: dict, files: list[str], root: Path, docx: bool = False) -> s
         f"Fact-check. Verdict: {check['verdict']}",
         "Notes for the owner:", *notes, "", check.get("voice_label", ""), "",
         "Files in this folder:", *[f"- {f}" for f in files], "",
-        pdf, "",
+        use, "", pdf, "",
         "To send or apply: the agent does not send. Ask the agent to write the exact tool input to "
         f"`{(root / 'pending').as_posix()}/<n>.json`, then run this in your own terminal and type `yes` there:", "",
         f"    {approve} --tool <tool name> --input-file {(root / 'pending').as_posix()}/<n>.json", ""])

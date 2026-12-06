@@ -44,7 +44,7 @@ Times and switches live in `<data>/settings.json` (`python scripts/settings.py s
 
 ## CV template
 
-Setup group 6 asks for your own CV as a Google Doc link (default) or a local DOCX path. `scripts/cv_template.py import` stores `<data>/cv-template/template.docx` plus the detected structure (`template.json`) and the CV text (`template.txt`). A tailored CV then follows the template exactly: only the order of bullets inside their own block and the text of editable bullets change; headings, other paragraphs, styles, fonts, headers, footers and media stay byte-identical. `render.py` writes `cv.docx`; `pdf.py --docx` converts it and the template with Microsoft Word (Windows, PowerShell COM) or LibreOffice (`soffice --headless`) and refuses unless the page counts are equal and the template's fonts are present. With neither installed there is no PDF and the page count is reported as unverified. A Google Doc template is re-exported when its `modifiedTime` is newer; a headless run stops drafting instead and tells you.
+Setup group 6 asks for your own CV as a Google Doc link (default) or a local DOCX path. `scripts/cv_template.py import` stores `<data>/cv-template/template.docx` plus the detected structure (`template.json`) and the CV text (`template.txt`). A tailored CV then follows the template exactly: only the order of bullets inside their own block and the text of editable bullets change; headings, other paragraphs, styles, fonts, headers, footers and media stay byte-identical. `render.py` writes `cv.docx`; `pdf.py --docx` converts it and the template with Microsoft Word (Windows, PowerShell COM) or LibreOffice (`soffice --headless`) and refuses unless the page counts are equal and the template's fonts are present. With neither installed there is no PDF and the page count is reported as unverified. A Google Doc template is re-exported when its `modifiedTime` is newer; a headless run stops drafting instead and tells you. After the render the tailor skill asks which file you will send: DOCX for an ATS upload form, where parsers read it more reliably, or PDF for a person who opens the file. In an interactive run the PDF is converted only when you ask for it; a headless run always converts it. `NEXT.md` repeats the advice.
 
 ## Follow-up
 
@@ -262,6 +262,7 @@ Not run or not covered by an automated test, as of 2026-12-05:
 - Env-prefixed commands (`VAR=x python "<script>" ...`) not matching the allow rule depends on Claude Code's rule matcher.
 - Whether the eval harness accepts `NOTES.md` or `input_match` in the follow-up case.
 - The CV-template and daily-summary skill flows in a live session (no test covers the skill text).
+- The output-format question in the tailor skill (added 2026-12-06): skill text, read on paper by fresh agents (template, no template, headless, format already named; one read each), never run in a live tailor session and not covered by an eval.
 - Word converter: the positional `Documents.Open` arguments.
 - The `claude.cmd` shim re-parsing quoted rule arguments on Windows.
 - Leftover temporary routine folders after a hard kill are never swept.
