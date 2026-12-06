@@ -661,6 +661,10 @@ def _evaluate(raw: bytes, env, now):
     if _headless(env) and _is_browser(tool) and not _browse_consented(tool_input, env, now):
         return (_deny("headless run: this browser address is not covered by the owner's browse consent"),
                 tool, tool_input, None)
+    if _headless(env) and _is_browser(tool) and not _is_browser_submit(tool):
+        refusal = _reserve_browse(tool_input, env, now)
+        if refusal:
+            return _deny("headless run: " + refusal), tool, tool_input, None
     if _is_browser_submit(tool):
         if _headless(env):
             return _deny("headless run: browser clicks, typing, scripts and dialogs need the owner"), tool, tool_input, None
@@ -766,6 +770,31 @@ def _browse_consented(tool_input, env, now) -> bool:
         if entry.get("scope") == "once" and now - entry.get("opted_in_at", 0) > browse_budget.ONCE_TTL_S:
             return False
     return True
+
+
+def _reserve_browse(tool_input, env, now) -> str | None:
+    """Reserve one page load per distinct consent key in a consented headless call; the refusal message, or None."""
+    import browse_budget
+    root = _hunter()[1].resolve_data_dir(env)
+    try:
+        sites = json.loads((root / OPTIN_FILE).read_text(encoding="utf-8")).get("sites")
+    except (OSError, ValueError, AttributeError):
+        sites = None
+    sites = sites if isinstance(sites, dict) else {}
+    now = time.time() if now is None else now
+    keys = []
+    for url in _urls(tool_input):
+        if url in ("back", "forward"):
+            continue
+        u = url if re.match(r"[a-z][a-z0-9+.-]*:", url, re.IGNORECASE) else "https://" + url
+        key = browse_budget.consent_key(sites, CONSENT_URL.match(u).group(1).lower())
+        if key not in keys:
+            keys.append(key)
+    for key in keys:
+        code, msg = browse_budget.reserve(root, key, now)
+        if code:
+            return msg
+    return None
 
 
 def _scheduler_shell(command: str) -> bool:

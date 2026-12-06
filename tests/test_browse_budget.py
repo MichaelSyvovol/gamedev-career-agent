@@ -254,3 +254,65 @@ def test_optin_refuses_null_device_stdin(tmp_path):
 
 
 CONSOLE_REFUSAL = "Refused: run this in your own terminal (a separate PowerShell or Terminal window, not ! in Claude Code); the script needs a real console."
+
+
+# The gate's reservation
+NOON = 1_800_000_000 - 1_800_000_000 % 86400 + 43200
+
+
+def _reserve(root, now):
+    sys.path.insert(0, str(SCRIPT.parent))
+    import browse_budget
+    return browse_budget.reserve(root, "example.com", now)
+
+
+def _lines(root):
+    return [json.loads(x) for x in (root / "browse-log.jsonl").read_text(encoding="utf-8").splitlines()]
+
+
+def test_reserve_records_gate_event(tmp_path):
+    optin(tmp_path)
+    assert _reserve(tmp_path, NOON)[0] == 0
+    assert _lines(tmp_path) == [{"t": NOON, "site": "example.com", "src": "gate"}]
+
+
+def test_reserve_refuses_inside_gap(tmp_path):
+    optin(tmp_path)
+    _reserve(tmp_path, NOON)
+    code, msg = _reserve(tmp_path, NOON + 5)
+    assert code == 4 and msg.startswith("wait 7 s: at least 12 s between page loads on example.com")
+    assert _reserve(tmp_path, NOON + 12)[0] == 0 and len(_lines(tmp_path)) == 2
+
+
+def test_reserve_refuses_at_daily_cap(tmp_path):
+    optin(tmp_path)
+    _log(tmp_path, "example.com", [NOON - 3600 - i for i in range(40)])
+    code, msg = _reserve(tmp_path, NOON)
+    assert code == 3 and "cap" in msg and len(_lines(tmp_path)) == 40
+
+
+def test_reserve_refuses_in_cooldown(tmp_path):
+    optin(tmp_path)
+    (tmp_path / "browse-log.jsonl").write_text(json.dumps({"t": NOON - 3600, "site": "example.com", "status": "blocked"}), encoding="utf-8")
+    assert _reserve(tmp_path, NOON)[0] == 3
+
+
+def test_reserve_refuses_site_without_optin(tmp_path):
+    assert _reserve(tmp_path, NOON)[0] == 2 and not (tmp_path / "browse-log.jsonl").exists()
+
+
+def test_record_after_gate_reservation_not_double_counted(tmp_path):
+    import time
+    optin(tmp_path)
+    assert _reserve(tmp_path, time.time())[0] == 0
+    r = run(tmp_path, "record", "--site", "example.com")
+    assert r.returncode == 0 and "already recorded by the gate" in r.stdout
+    assert len(_lines(tmp_path)) == 1
+
+
+def test_record_blocked_always_written(tmp_path):
+    import time
+    optin(tmp_path)
+    _reserve(tmp_path, time.time())
+    assert run(tmp_path, "record", "--site", "example.com", "--status", "blocked").returncode == 0
+    assert [e.get("status") for e in _lines(tmp_path)] == [None, "blocked"]

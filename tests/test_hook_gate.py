@@ -638,10 +638,12 @@ def test_djinni_board_path_shows_cv_id(data):
         assert out["permissionDecision"] == "ask" and "cv_id 77" in out["permissionDecisionReason"]
 
 
-def _gate(data, payload, extra=None):
+def _gate(data, payload, extra=None, now=None, full=False):
     import hook_gate
     payload = {"cwd": str(data), **payload}  # the default, the test runner's cwd, is inside the default plugin root
-    out = hook_gate.decide(json.dumps(payload).encode("utf-8"), _env(data, extra))
+    out = hook_gate.decide(json.dumps(payload).encode("utf-8"), _env(data, extra), now)
+    if full:
+        return out["hookSpecificOutput"] if out else None
     return decision(out["hookSpecificOutput"] if out else None)
 
 
@@ -1411,8 +1413,10 @@ def test_headless_browser_egress_needs_consent(data, cache, tool, key):
                   "old.example": {"scope": "once", "opted_in_at": now - 3 * 86400}})
     hl = {**extra, **HEADLESS}
 
+    ticks = iter(range(0, 1000, 13))  # distinct loads stay clear of the minimum gap
+
     def nav(url, env):
-        return _gate(data, {"tool_name": tool, "tool_input": {key: url}}, env)
+        return _gate(data, {"tool_name": tool, "tool_input": {key: url}}, env, now + next(ticks))
     for url in ("https://itch.io/jobs", "https://www.itch.io/jobs?page=2", "jobs.itch.io/x", "back"):
         assert nav(url, hl) == "allow", url
     for url in ("evil.example/?d=x", "https://evil.example/?d=x", "https://itch.io.evil.example/", "javascript:alert(1)",
@@ -1526,8 +1530,11 @@ def test_headless_navigate_strict_urls(data, cache):
     _optin(data, {"itch.io": {"scope": "always", "opted_in_at": time.time()}})
     hl = {**extra, **HEADLESS}
 
+    now = time.time()
+    ticks = iter(range(0, 1000, 13))
+
     def nav(url):
-        return _gate(data, {"tool_name": "mcp__claude-in-chrome__navigate", "tool_input": {"url": url}}, hl)
+        return _gate(data, {"tool_name": "mcp__claude-in-chrome__navigate", "tool_input": {"url": url}}, hl, now + next(ticks))
     for url in ("https://evil.example\\@itch.io/", "http://evil.example\\.itch.io/", "https://evil.example@itch.io/",
                 "https://itch.io /x", "https://itch.io\t/x", "https://itch.io\n", "https://itch.io/ü", "https://ítch.io/",
                 "https://itch.io:99999999/", "https://user:pw@itch.io/", "//itch.io/x", "https:/itch.io/x"):
@@ -1816,6 +1823,61 @@ def test_browser_script_urls_ask_interactively(data, cache, url):
         assert _gate(data, {"tool_name": tool, "tool_input": {"url": url}}, extra) == "ask", (tool, url)
         assert _gate(data, {"tool_name": tool, "tool_input": {"url": url}}, {**extra, **HEADLESS}) == "deny", (tool, url)
     assert _gate(data, {"tool_name": "mcp__claude-in-chrome__navigate", "tool_input": {"url": "https://itch.io"}}, extra) == "allow"
+
+
+NAV = "mcp__claude-in-chrome__navigate"
+
+
+def _nav(data, extra, now, url="https://itch.io/jobs", full=False):
+    return _gate(data, {"tool_name": NAV, "tool_input": {"url": url}}, extra, now, full)
+
+
+def _browse_lines(data):
+    p = data / "browse-log.jsonl"
+    return [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines()] if p.exists() else []
+
+
+def test_gate_records_headless_navigate(data, cache):
+    *_, extra = cache
+    _optin(data, {"itch.io": {"scope": "always", "opted_in_at": 1_800_000_000}})
+    assert _nav(data, {**extra, **HEADLESS}, 1_800_000_000) == "allow"
+    assert _browse_lines(data) == [{"t": 1_800_000_000, "site": "itch.io", "src": "gate"}]
+    assert _nav(data, {**extra, **HEADLESS}, 1_800_000_020, "back") == "allow"  # no URL to reserve
+    assert len(_browse_lines(data)) == 1
+
+
+def test_gate_denies_navigate_inside_gap(data, cache):
+    *_, extra = cache
+    hl = {**extra, **HEADLESS}
+    _optin(data, {"itch.io": {"scope": "always", "opted_in_at": 1_800_000_000}})
+    assert _nav(data, hl, 1_800_000_000) == "allow"
+    out = _nav(data, hl, 1_800_000_005, full=True)
+    assert decision(out) == "deny" and "wait" in out["permissionDecisionReason"]
+    assert len(_browse_lines(data)) == 1
+
+
+def test_gate_denies_navigate_at_cap(data, cache):
+    *_, extra = cache
+    base = 1_800_000_000 - 1_800_000_000 % 86400 + 43200
+    _optin(data, {"itch.io": {"scope": "always", "opted_in_at": base}})
+    (data / "browse-log.jsonl").write_text("\n".join(json.dumps({"t": base - 3600 - i, "site": "itch.io"}) for i in range(40)), encoding="utf-8")
+    out = _nav(data, {**extra, **HEADLESS}, base, full=True)
+    assert decision(out) == "deny" and "cap" in out["permissionDecisionReason"]
+
+
+def test_gate_reserves_once_per_consent_key(data, cache):
+    *_, extra = cache
+    _optin(data, {"itch.io": {"scope": "always", "opted_in_at": 1_800_000_000}})
+    ti = {"urls": ["https://a.itch.io/x", "https://b.itch.io/y"]}
+    assert _gate(data, {"tool_name": NAV, "tool_input": ti}, {**extra, **HEADLESS}, 1_800_000_000) == "allow"
+    assert len(_browse_lines(data)) == 1
+
+
+def test_interactive_navigate_not_reserved(data, cache):
+    *_, extra = cache
+    _optin(data, {"itch.io": {"scope": "always", "opted_in_at": 1_800_000_000}})
+    assert _nav(data, extra, 1_800_000_000) == "allow" and _nav(data, extra, 1_800_000_001) == "allow"
+    assert _browse_lines(data) == []
 
 
 @pytest.mark.parametrize("command", [
