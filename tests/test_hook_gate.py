@@ -2009,7 +2009,7 @@ MCP_TABLE = [  # (tool, interactive, headless); "gated" = deny without an approv
     *[(GS + t, "ask", "ask") for t in ("append_values", "update_values", "batch_clear_values", "insert_dimension",
                                        "update_formulas", "update_spreadsheet", "copy_sheet_to_another_spreadsheet")],
     ("mcp__plugin_puppeteer_puppeteer__click", "ask", "deny"), ("mcp__plugin_puppeteer_puppeteer__fill", "ask", "deny"),
-    # read-only tools, owner-facing servers and the routine's Telegram reply keep passing
+    # read-only tools and owner-facing servers keep passing; the headless Telegram reply is pinned to the owner's chat
     (U + "get_upload_status", "allow", "allow"), (U + "get_profile", "allow", "allow"), (U + "find_jobs", "allow", "allow"),
     (U + "list_freelancer_proposals", "allow", "allow"), ("mcp__claude_ai_Gmail__list_drafts", "allow", "allow"),
     ("mcp__claude_ai_Gmail__search_threads", "allow", "allow"), ("mcp__claude_ai_Google_Docs__read_doc", "allow", "allow"),
@@ -2067,6 +2067,22 @@ def test_headless_telegram_reply_without_configured_chat_denied(data):
     assert _tg(data, {"chat_id": "111", "text": "hi"})["permissionDecision"] == "deny"
     (data / "settings.json").write_text("not json", encoding="utf-8")
     assert _tg(data, {"chat_id": "111"})["permissionDecision"] == "deny"
+
+
+def test_headless_telegram_reply_edge_inputs(data, tmp_path):
+    _owner_chat(data, tmp_path)
+    assert _tg(data, {"text": "hi"})["permissionDecision"] == "deny"
+    assert _tg(data, "oops")["permissionDecision"] == "deny"
+    assert _tg(data, {"chat_id": "111", "text": "hi", "files": []}) is None
+
+
+@pytest.mark.parametrize("name", ["edit_message", "react", "download_attachment"])
+def test_headless_other_telegram_tools_denied(data, tmp_path, name):
+    _owner_chat(data, tmp_path)
+    tool = "mcp__plugin_telegram_telegram__" + name
+    ti = {"chat_id": "111"}
+    assert _gate(data, {"tool_name": tool, "tool_input": ti}, HEADLESS, full=True)["permissionDecision"] == "deny"
+    assert _gate(data, {"tool_name": tool, "tool_input": ti}) == "allow"
 
 
 def test_interactive_telegram_reply_unchanged(data):

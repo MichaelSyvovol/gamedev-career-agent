@@ -642,7 +642,8 @@ def _touches_protected(tool: str, tool_input: dict, cwd: str, env, datadir) -> b
     return False
 
 
-TELEGRAM_REPLY = "mcp__plugin_telegram_telegram__reply"
+TELEGRAM_PREFIX = "mcp__plugin_telegram_telegram__"
+TELEGRAM_REPLY = TELEGRAM_PREFIX + "reply"
 
 
 def _owner_chat_text(tool_input, root) -> bool:
@@ -691,7 +692,8 @@ def _evaluate(raw: bytes, env, now):
             return (_decision("ask", "this command can send data off this machine; the owner must confirm it"),
                     tool, tool_input, None)
         return None, tool, tool_input, None
-    if _headless(env) and tool == TELEGRAM_REPLY and not _owner_chat_text(tool_input, datadir.resolve_data_dir(env)):
+    if (_headless(env) and tool.startswith(TELEGRAM_PREFIX)
+            and not (tool == TELEGRAM_REPLY and _owner_chat_text(tool_input, datadir.resolve_data_dir(env)))):
         return _deny("headless run: the summary goes only to the owner's configured chat, as text"), tool, tool_input, None
     if _is_gated(tool, env):  # before the ask-only branches, so a gated tool always needs an approval
         return _gated(approval, datadir, tool, tool_input, env, now), tool, tool_input, None
