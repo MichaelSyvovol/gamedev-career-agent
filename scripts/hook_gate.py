@@ -126,7 +126,8 @@ COMMIT_MESSAGE = re.compile(rf"(\s(?:-m|--message)(?:=|\s+))({_Q})", re.IGNORECA
 COMMIT_HEREDOC = re.compile(r"(\bgit\b[^\n]*\bcommit\b[^\n]*<<-?\s*(['\"])(\w+)\2[^\n]*\n).*?\n(\3[ \t]*(?:\n|$))",
                             re.IGNORECASE | re.DOTALL)
 SHELL_MUTATION = re.compile(
-    r">|\b(rm|del|mv|move|cp|copy|tee|ni|si|sc|ln|chmod|patch|truncate|rename|install|tar|unzip|expand-archive)\b|"
+    r">|\b(rm|del|mv|move|cp|copy|tee|ni|si|sc|ln|chmod|patch|truncate|rename|install|tar|unzip|expand-archive|ren"
+    r"|erase|unlink|shred|clear-content|clc)\b|\bdd\b[^\n;&|]*\bof=|[.:]delete\(|"
     r"sed\s+-i|set-content|add-content|out-file|remove-item|new-item|move-item|copy-item|rename-item|open\(|write|"
     r"git\s+(checkout|apply|restore)", re.IGNORECASE)
 OWN_SCRIPTS = ("pipeline", "tracker", "queries", "plaintext", "setup_profile", "doctor", "factcheck", "render", "voice", "research", "telegram_import", "pdf", "browse_budget", "store", "board", "accounts", "telegram_jobs_import", "linkedin_import", "gmail_alerts", "watchlist", "market", "backfill", "cv_template", "settings", "routines", "followup", "summary")
@@ -199,6 +200,24 @@ BROWSER_SERVERS = frozenset({"claude-in-chrome", "playwright", "plugin_playwrigh
                              "chrome-devtools", "plugin_chrome-devtools-mcp_chrome-devtools", "browser-use",
                              "plugin_browser-use_browser-use", "plugin_puppeteer_puppeteer"})
 COMPUTER_CLICKS = ("left_click", "double_click", "triple_click")
+# Browser actions that load the address in their `url` key; only these reserve a page load and bind page reads.
+NAVIGATION_ACTIONS = ("__navigate", "__tabs_create_mcp", "__new_page", "__navigate_page", "__browser_navigate",
+                      "__puppeteer_navigate")
+OUTPUT_FILE_KEYS = frozenset({"filepath", "filename", "path", "outputpath", "savepath"})
+
+
+def _output_paths(obj):
+    """Non-empty strings under keys that name an output file, at any depth."""
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            if str(k).lower() in OUTPUT_FILE_KEYS and isinstance(v, str):
+                if v:
+                    yield v
+            else:
+                yield from _output_paths(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _output_paths(v)
 
 
 def _final_submit_call(tool: str, tool_input) -> bool:
@@ -662,6 +681,10 @@ def _evaluate(raw: bytes, env, now):
         return None, tool, tool_input, None
     if _is_gated(tool, env):  # before the ask-only branches, so a gated tool always needs an approval
         return _gated(approval, datadir, tool, tool_input, env, now), tool, tool_input, None
+    if _headless(env) and _is_browser(tool) and any(_touches_protected("Write", {"file_path": p}, cwd, env, datadir)
+                                                    for p in _output_paths(tool_input)):
+        return (_deny("headless run: a browser output file may not replace a protected file"),
+                tool, tool_input, None)
     if _headless(env) and _is_browser(tool) and not _browse_consented(tool_input, env, now):
         return (_deny("headless run: this browser address is not covered by the owner's browse consent"),
                 tool, tool_input, None)
@@ -788,7 +811,7 @@ def _read_bound(tool_input, root: Path, now) -> bool:
     """The call reads the page of the last consented, reserved page load: fresh, and in the same tab when both name one."""
     state = _browse_state(root)
     t = state.get("t") if state else None
-    if not isinstance(t, (int, float)) or isinstance(t, bool) or not now - t <= READ_TTL_S:
+    if not isinstance(t, (int, float)) or isinstance(t, bool) or not 0 <= now - t <= READ_TTL_S:  # NaN, ±inf fail
         return False
     tab, call_tab = state.get("tab"), tool_input.get("tabId") if isinstance(tool_input, dict) else None
     return tab is None or call_tab is None or str(call_tab) == str(tab)
@@ -798,15 +821,19 @@ def _url_less_load(tool: str, tool_input) -> bool:
     """A browser call without an address that still loads a page: back, forward, reload, a reloading trace or audit."""
     ti = tool_input if isinstance(tool_input, dict) else {}
     action = tool.lower().rsplit("__", 1)[-1]
-    return (any(u in ("back", "forward") for u in _urls(ti)) or action == "navigate_page"
+    return (_is_navigation(tool) and ti.get("url") in ("back", "forward") or action == "navigate_page"
             or action.endswith(("navigate_back", "navigate_forward"))
             or action == "performance_start_trace" and ti.get("reload") is not False
             or action == "lighthouse_audit" and ti.get("mode") != "snapshot")
 
 
+def _is_navigation(tool: str) -> bool:
+    return tool.lower().endswith(NAVIGATION_ACTIONS)
+
+
 def _reserve_browse(tool: str, tool_input, env, now) -> str | None:
-    """Reserve one page load per distinct consent key in a consented headless call and record it as the page reads
-    are bound to; a call without an address must read or reload that page. The refusal message, or None."""
+    """A consented headless navigation reserves one page load per distinct consent key of its `url` and binds page
+    reads to it; any other call must read or reload that page. The refusal message, or None."""
     import browse_budget
     datadir = _hunter()[1]
     root = datadir.resolve_data_dir(env)
@@ -816,8 +843,9 @@ def _reserve_browse(tool: str, tool_input, env, now) -> str | None:
         sites = None
     sites = sites if isinstance(sites, dict) else {}
     now = time.time() if now is None else now
+    ti = tool_input if isinstance(tool_input, dict) else {}
     keys = []
-    for url in _urls(tool_input):
+    for url in (_urls(ti.get("url"), "url") if _is_navigation(tool) else ()):
         if url in ("back", "forward"):
             continue
         u = url if re.match(r"[a-z][a-z0-9+.-]*:", url, re.IGNORECASE) else "https://" + url
@@ -825,7 +853,7 @@ def _reserve_browse(tool: str, tool_input, env, now) -> str | None:
         if key not in keys:
             keys.append(key)
     if keys:
-        tab = tool_input.get("tabId") if isinstance(tool_input, dict) else None
+        tab = ti.get("tabId")
         state = {"t": now, "host": keys[-1], "tab": tab if isinstance(tab, (int, str)) and not isinstance(tab, bool) else None}
     elif tool.endswith("tabs_context_mcp"):
         return None

@@ -274,6 +274,13 @@ def test_redirect_to_unconsented_host_clears_state(data):
     assert _redirect(data, {"url": "https://elsewhere.example/x"}) is False
     assert _redirect(data, [{"type": "text", "text": json.dumps({"pageUrl": "http://elsewhere.example/"})}]) is False
     assert _redirect(data, {"tabs": [{"URL": "https://jobs.itch.io/"}, {"url": "https://itch.io.evil.example/"}]}) is False
+    e = "https://elsewhere.example/x"
+    for response in ({"isError": True, "content": [{"type": "text", "text": json.dumps({"url": e})}]},
+                     {"url": e, "error": "net::ERR_BLOCKED"}, {"url": e, "ok": False}, {"url": " " + e}, [e],
+                     [{"type": "text", "text": "Error: timeout"}, {"type": "text", "text": json.dumps({"url": e})}],
+                     [{"type": "text", "text": "Navigated"}, {"type": "text", "text": json.dumps({"url": e})}],
+                     {"content": [{"type": "text", "text": "Navigated"}, {"type": "text", "text": e}]}):
+        assert _redirect(data, response) is False, response
 
 
 def test_consented_response_keeps_state(data):

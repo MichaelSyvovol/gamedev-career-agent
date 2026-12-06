@@ -1868,7 +1868,7 @@ def test_gate_denies_navigate_at_cap(data, cache):
 def test_gate_reserves_once_per_consent_key(data, cache):
     *_, extra = cache
     _optin(data, {"itch.io": {"scope": "always", "opted_in_at": 1_800_000_000}})
-    ti = {"urls": ["https://a.itch.io/x", "https://b.itch.io/y"]}
+    ti = {"url": ["https://a.itch.io/x", "https://b.itch.io/y"]}
     assert _gate(data, {"tool_name": NAV, "tool_input": ti}, {**extra, **HEADLESS}, 1_800_000_000) == "allow"
     assert len(_browse_lines(data)) == 1
 
@@ -2171,6 +2171,71 @@ def test_write_to_browse_state_denied(data, cache):
 
 def test_write_to_browse_log_denied(data, cache):
     _browse_file_writes_denied(data, cache, "browse-log.jsonl", "browse-l*")
+
+
+@pytest.mark.parametrize("tool,ti", [
+    (READ, {"tabId": 99, "url": "https://itch.io/"}), (READ, {"tabId": 99, "note_url": "https://itch.io/"}),
+    (READ, {"tabId": 99, "x": "https://itch.io/"}), (READ, {"tabId": 99, "x": ["https://itch.io"]}),
+    (DT + "take_snapshot", {"tabId": 99, "url": "https://itch.io/"}),
+    (NAV, {"tabId": 99, "urls": ["https://itch.io/"]}), (NAV, {"tabId": 99, "link": "https://itch.io/"})])
+def test_headless_urls_outside_navigation_do_not_bind(data, cache, tool, ti):
+    hl = _hl(data, cache)
+    out = _call(data, hl, tool, ti, T0, full=True)
+    assert decision(out) == "deny" and out["permissionDecisionReason"] == READ_DENIED
+    assert _browse_state(data) is None and _browse_lines(data) == []
+    assert _call(data, hl, NAV, {"url": "https://itch.io/jobs", "tabId": 7}, T0) == "allow"
+    assert _call(data, hl, tool, ti, T0 + 20) == "deny"  # another tab: still bound to tab 7
+    assert _browse_state(data) == {"t": T0, "host": "itch.io", "tab": 7} and len(_browse_lines(data)) == 1
+    assert _call(data, hl, tool, {**ti, "tabId": 7}, T0 + 20) == "allow"  # a read of the bound tab
+    assert len(_browse_lines(data)) == 1
+
+
+@pytest.mark.parametrize("tool,ti", [(NAV, {"url": "https://jobs.itch.io/"}),
+                                     ("mcp__claude-in-chrome__tabs_create_mcp", {"url": "https://jobs.itch.io/"}),
+                                     (DT + "new_page", {"url": "https://jobs.itch.io/"}),
+                                     (DT + "navigate_page", {"type": "url", "url": "https://jobs.itch.io/"}),
+                                     ("mcp__plugin_playwright_playwright__browser_navigate", {"url": "https://jobs.itch.io/"}),
+                                     ("mcp__puppeteer__puppeteer_navigate", {"url": "https://jobs.itch.io/"})])
+def test_headless_navigation_tools_reserve_and_bind(data, cache, tool, ti):
+    hl = _hl(data, cache)
+    assert _call(data, hl, tool, {**ti, "tabId": 3}, T0) == "allow"
+    assert _browse_state(data) == {"t": T0, "host": "itch.io", "tab": 3} and len(_browse_lines(data)) == 1
+
+
+def test_headless_read_with_odd_state_time_denied(data, cache):
+    hl = _hl(data, cache)
+    for raw in (json.dumps({"t": T0 + 10 ** 9, "host": "itch.io", "tab": None}), '{"t": NaN, "tab": null}',
+                '{"t": Infinity, "tab": null}', '{"t": -Infinity, "tab": null}', '{"t": true, "tab": null}'):
+        (data / "browse-state.json").write_text(raw, encoding="utf-8")
+        assert _call(data, hl, READ, {}, T0) == "deny", raw
+
+
+@pytest.mark.parametrize("command", [
+    "ren {f} y", "cmd /c erase {f}", "erase {f}", "unlink {f}", "shred -u {f}", "dd if=/dev/null of={f}",
+    "Clear-Content {f}", "clc {f}", "[IO.File]::Delete('{f}')", "gci {f} | % {{ $_.Delete() }}"])
+def test_more_shell_verbs_on_browse_files_denied(data, cache, command):
+    *_, extra = cache
+    for name in ("browse-state.json", "browse-log.jsonl"):
+        for tool in ("Bash", "PowerShell"):
+            assert _sh(data, extra, command.format(f=name), tool=tool, cwd=str(data)) == "deny", (tool, name)
+
+
+def test_more_shell_verbs_leave_other_files_alone(data, cache):
+    *_, extra = cache
+    for cmd in ("ren notes.txt y", "unlink notes.txt", "dd if=a.img bs=1", "Clear-Content notes.txt", "echo render"):
+        assert _sh(data, extra, cmd, cwd=str(data)) == "allow", cmd
+
+
+@pytest.mark.parametrize("key", ["filePath", "filename", "path", "outputPath", "savePath", "FILEPATH"])
+def test_headless_browser_output_file_checked(data, cache, tmp_path, key):
+    hl = _hl(data, cache)
+    shot = DT + "take_screenshot"
+    assert _call(data, hl, NAV, {"url": "https://itch.io/jobs"}, T0) == "allow"
+    for target in (data / "browse-state.json", data / "browse-log.jsonl", data / "settings.json"):
+        assert _call(data, hl, shot, {key: str(target)}, T0 + 1) == "deny", target
+    assert _call(data, hl, shot, {key: str(tmp_path / "shot.png")}, T0 + 1) == "allow"
+    *_, extra = cache
+    assert _call(data, extra, shot, {key: str(data / "browse-state.json")}, T0 + 1) == "allow"  # interactive: unchanged
 
 
 def test_browse_budget_record_still_allowed(data, cache):

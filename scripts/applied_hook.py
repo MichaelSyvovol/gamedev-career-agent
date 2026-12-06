@@ -40,6 +40,19 @@ def _payload(resp):
     return None if _error(resp) else resp
 
 
+def _texts(resp) -> list:
+    """Each MCP text block on its own: parsed JSON, or the raw string."""
+    blocks = resp.get("content") if isinstance(resp, dict) else resp
+    out = []
+    for b in blocks if isinstance(blocks, list) else ():
+        if isinstance(b, dict) and b.get("type") == "text" and isinstance(b.get("text"), str):
+            try:
+                out.append(json.loads(b["text"]))
+            except ValueError:
+                out.append(b["text"])
+    return out
+
+
 def _id(payload, *keys) -> str | None:
     for k in keys:
         v = payload.get(k)
@@ -64,8 +77,9 @@ def handle(raw: bytes, env, now: float | None = None) -> None:
     payload, intent = _payload(resp), None
     if hook_gate._headless(env) and hook_gate._is_browser(tool):
         # The live response shapes are unverified: only addresses the response names under url keys (or as whole
-        # values) are seen, so a redirect reported only in free text keeps the state.
-        landed = [u for u in hook_gate._urls(payload) if re.match(r"https?://", u, re.IGNORECASE)]
+        # values) are seen, so a redirect reported only in free text keeps the state. Error results count too.
+        landed = [u.strip() for part in [resp, *_texts(resp)] for u in hook_gate._urls(part)]
+        landed = [u for u in landed if re.match(r"https?://", u, re.IGNORECASE)]
         if landed and not hook_gate._browse_consented({"url": landed}, env, now):
             (root / hook_gate.STATE_FILE).unlink(missing_ok=True)
     if tool in hook_gate.GATED_TOOLS:
