@@ -20,7 +20,6 @@ NEW_GATED = (
     "mcp__claude_ai_Upwork__upwork__respond_to_offer",
     "mcp__claude_ai_Upwork__upwork__send_message",
     "mcp__claude_ai_Upwork__upwork__submit_milestones",
-    "mcp__claude_ai_Google_Calendar__create_event",
     "mcp__claude_ai_Google_Calendar__update_event",
     "mcp__claude_ai_Google_Drive__share_file",
     "mcp__ide__executeCode",
@@ -2037,7 +2036,7 @@ MCP_TABLE = [  # (tool, interactive, headless); "gated" = deny without an approv
     ("mcp__claude_ai_Gmail__send_message", "deny", "deny"), ("mcp__claude_ai_Gmail__forward", "deny", "deny"),
     ("mcp__djinni__apply_to_job", "deny", "deny"), ("mcp__djinni__update_profile", "deny", "deny"),
     ("mcp__claude_ai_Google_Drive__share_file", "deny", "deny"), ("mcp__claude_ai_Google_Drive__create_file", "deny", "deny"),
-    ("mcp__claude_ai_Google_Calendar__create_event", "deny", "deny"),
+    ("mcp__claude_ai_Google_Calendar__create_event", "ask", "ask"),  # private event, no guests: the owner confirms
     ("mcp__claude_ai_Google_Docs__update_doc", "ask", "ask"), ("mcp__claude_ai_Google_Slides__update_presentation", "ask", "ask"),
     *[(GS + t, "ask", "ask") for t in ("append_values", "update_values", "batch_clear_values", "insert_dimension",
                                        "update_formulas", "update_spreadsheet", "copy_sheet_to_another_spreadsheet")],
@@ -2361,3 +2360,27 @@ def test_browse_budget_record_still_allowed(data, cache):
     for args in ("record --site itch.io", "record --site itch.io --status blocked"):
         for env in (extra, {**extra, **HEADLESS}):
             assert _sh(data, env, _cmd(root, "browse_budget", args)) == "allow", (args, env)
+
+
+CAL = "mcp__claude_ai_Google_Calendar__create_event"
+EVENT = {"summary": "Finalize", "startTime": "2026-12-21T10:00:00", "endTime": "2026-12-21T10:30:00"}
+
+
+@pytest.mark.parametrize("guests", [{"attendees": [{"email": "a@example.test"}]}, {"attendeeEmails": ["a@example.test"]},
+                                    {"Guests": "a@example.test"}])
+def test_calendar_event_with_guests_needs_approval(data, guests):
+    ti = {**EVENT, **guests}
+    assert decision(run_hook(data, {"tool_name": CAL, "tool_input": ti})) == "deny"
+    assert decision(run_hook(data, {"tool_name": "mcp__other_cal__create_event", "tool_input": ti})) == "deny"
+    write_record(data, CAL, *action_from_tool_input(ti), fields=ti)
+    assert decision(run_hook(data, {"tool_name": CAL, "tool_input": ti})) == "ask"
+
+
+@pytest.mark.parametrize("extra", [{}, {"attendees": []}, {"attendeeEmails": None}])
+def test_private_calendar_event_only_asks(data, extra):
+    assert decision(run_hook(data, {"tool_name": CAL, "tool_input": {**EVENT, **extra}})) == "ask"
+
+
+def test_calendar_update_event_stays_gated(data):
+    assert decision(run_hook(data, {"tool_name": "mcp__claude_ai_Google_Calendar__update_event",
+                                    "tool_input": EVENT})) == "deny"

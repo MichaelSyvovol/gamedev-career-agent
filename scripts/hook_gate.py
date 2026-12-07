@@ -36,7 +36,6 @@ GATED_TOOLS = frozenset({
     "mcp__claude_ai_Upwork__upwork__respond_to_offer",
     "mcp__claude_ai_Upwork__upwork__send_message",
     "mcp__claude_ai_Upwork__upwork__submit_milestones",
-    "mcp__claude_ai_Google_Calendar__create_event",
     "mcp__claude_ai_Google_Calendar__update_event",
     "mcp__claude_ai_Google_Drive__share_file",
     "mcp__claude_ai_Google_Drive__update_file",
@@ -184,6 +183,15 @@ def _is_gated(tool: str, env) -> bool:
     return (tool in GATED_TOOLS or tool in extra or bool(GATED_PATTERN.fullmatch(tool))
             or _mcp_verb(tool, OUTBOUND_NAME)
             or _is_browser(tool) and "upload" in tool.lower().rsplit("__", 1)[-1])  # a browser upload can send the CV
+
+
+INVITE_KEYS = frozenset({"attendees", "attendeeemails", "guests", "invitees"})
+
+
+def _invites(tool: str, tool_input) -> bool:
+    """An MCP call that names people to invite: the calendar then emails them, so it needs an approval."""
+    return (tool.startswith("mcp__") and not tool.startswith(OWNER_FACING_SERVERS) and isinstance(tool_input, dict)
+            and any(str(k).lower() in INVITE_KEYS and v not in (None, "", [], {}) for k, v in tool_input.items()))
 
 
 def _is_browser(tool: str) -> bool:
@@ -723,7 +731,7 @@ def _evaluate(raw: bytes, env, now):
         why = ("the summary goes only to the owner's configured chat, as text" if tool == TELEGRAM_REPLY else
                "only the summary reply to the owner's chat is allowed from the Telegram plugin")
         return _deny("headless run: " + why), tool, tool_input, None
-    if _is_gated(tool, env):  # before the ask-only branches, so a gated tool always needs an approval
+    if _is_gated(tool, env) or _invites(tool, tool_input):  # before the ask-only branches, so a gated tool always needs an approval
         return _gated(approval, datadir, tool, tool_input, env, now), tool, tool_input, None
     if _is_browser(tool) and any(_touches_protected("Write", {"file_path": p}, cwd, env, datadir)
                                  for p in _output_paths(tool_input)):
