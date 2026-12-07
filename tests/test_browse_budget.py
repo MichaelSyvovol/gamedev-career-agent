@@ -360,13 +360,15 @@ def test_queue_seed_covers_subdomains_and_skips_sites_with_pending(tmp_path):
     assert q["example.com"]["pending"] == ["https://example.com/b"]
 
 
-def test_queue_seed_never_readds_done_urls(tmp_path):
+def test_queue_seed_rereads_done_listing_urls(tmp_path):
     optin(tmp_path, "example.com")
     _terms(tmp_path, "example.com")
     preset = _preset(tmp_path, [_entry("https://example.com/a"), _entry("https://example.com/b")])
-    (tmp_path / "browse-queue.json").write_text(json.dumps({"example.com": {"pending": [], "done": ["https://example.com/a"]}}), encoding="utf-8")
+    (tmp_path / "browse-queue.json").write_text(json.dumps({"example.com": {"pending": [], "done": [
+        "https://example.com/a", "https://example.com/job/1"]}}), encoding="utf-8")
     assert run(tmp_path, "queue", "seed", "--preset-file", preset).returncode == 0
-    assert _queue_state(tmp_path)["example.com"] == {"pending": ["https://example.com/b"], "done": ["https://example.com/a"]}
+    assert _queue_state(tmp_path)["example.com"] == {"pending": ["https://example.com/a", "https://example.com/b"],
+                                                     "done": ["https://example.com/job/1"]}
 
 
 def test_queue_seed_without_consent_does_nothing(tmp_path):

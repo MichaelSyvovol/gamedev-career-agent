@@ -113,8 +113,9 @@ def _seed(root: Path, q: dict, path: Path, preset: Path) -> int:
                 found.setdefault(_canon(host), []).append(url)
     for site, urls in found.items():
         v = q.setdefault(site, {"pending": [], "done": []})
-        if not v["pending"]:
-            v["pending"] += [u for u in dict.fromkeys(urls) if u not in v["done"]]
+        if not v["pending"]:  # listing pages change daily, so a done listing URL is read again on the next seed
+            v["pending"] = list(dict.fromkeys(urls))
+            v["done"] = [u for u in v["done"] if u not in v["pending"]]
     root.mkdir(parents=True, exist_ok=True)
     write_atomic(path, json.dumps(q, ensure_ascii=False, indent=1))
     print(json.dumps({s: len(v["pending"]) for s, v in q.items()}))
