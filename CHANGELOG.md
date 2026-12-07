@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.3](https://github.com/MichaelSyvovol/gamedev-career-agent/compare/career-hunter--v0.3.2...career-hunter--v0.3.3) (2026-12-07)
+
+
+### Bug Fixes
+
+* **gate:** ask instead of deny for Drive create, copy and update ([#48](https://github.com/MichaelSyvovol/gamedev-career-agent/issues/48)) ([8be50fe](https://github.com/MichaelSyvovol/gamedev-career-agent/commit/8be50fe3ede42fe12e7aefe6986f53fb2d453dd5))
+* **gate:** let private calendar events through with a confirm prompt ([#46](https://github.com/MichaelSyvovol/gamedev-career-agent/issues/46)) ([37febd9](https://github.com/MichaelSyvovol/gamedev-career-agent/commit/37febd99a6e324555ec20474d1217bfa8d3d3821))
+
 ## [0.3.2](https://github.com/MichaelSyvovol/gamedev-career-agent/compare/career-hunter--v0.3.1...career-hunter--v0.3.2) (2026-12-06)
 
 
