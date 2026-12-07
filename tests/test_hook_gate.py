@@ -29,9 +29,6 @@ NEW_GATED = (
     "mcp__claude_ai_djinni__delete_subscription",
     "mcp__claude_ai_djinni__upload_cv",
     "mcp__claude_ai_djinni__archive_conversation",
-    "mcp__claude_ai_Google_Drive__update_file",
-    "mcp__claude_ai_Google_Drive__copy_file",
-    "mcp__claude_ai_Google_Drive__create_file",
 )
 BROWSER_SUBMIT = (
     "mcp__plugin_playwright_playwright__browser_click",
@@ -2035,7 +2032,8 @@ MCP_TABLE = [  # (tool, interactive, headless); "gated" = deny without an approv
     ("mcp__claude_ai_Gmail__reply_all", "deny", "deny"), ("mcp__claude_ai_Gmail__reply", "deny", "deny"),
     ("mcp__claude_ai_Gmail__send_message", "deny", "deny"), ("mcp__claude_ai_Gmail__forward", "deny", "deny"),
     ("mcp__djinni__apply_to_job", "deny", "deny"), ("mcp__djinni__update_profile", "deny", "deny"),
-    ("mcp__claude_ai_Google_Drive__share_file", "deny", "deny"), ("mcp__claude_ai_Google_Drive__create_file", "deny", "deny"),
+    ("mcp__claude_ai_Google_Drive__share_file", "deny", "deny"), ("mcp__claude_ai_Google_Drive__create_file", "ask", "ask"),
+    ("mcp__claude_ai_Google_Drive__copy_file", "ask", "ask"), ("mcp__claude_ai_Google_Drive__update_file", "ask", "ask"),
     ("mcp__claude_ai_Google_Calendar__create_event", "ask", "ask"),  # private event, no guests: the owner confirms
     ("mcp__claude_ai_Google_Docs__update_doc", "ask", "ask"), ("mcp__claude_ai_Google_Slides__update_presentation", "ask", "ask"),
     *[(GS + t, "ask", "ask") for t in ("append_values", "update_values", "batch_clear_values", "insert_dimension",
@@ -2379,6 +2377,18 @@ def test_calendar_event_with_guests_needs_approval(data, guests):
 @pytest.mark.parametrize("extra", [{}, {"attendees": []}, {"attendeeEmails": None}])
 def test_private_calendar_event_only_asks(data, extra):
     assert decision(run_hook(data, {"tool_name": CAL, "tool_input": {**EVENT, **extra}})) == "ask"
+
+
+ASK_ONLY_NOW = ("mcp__claude_ai_Google_Calendar__create_event", "mcp__claude_ai_Google_Drive__create_file",
+                "mcp__claude_ai_Google_Drive__copy_file", "mcp__claude_ai_Google_Drive__update_file")
+
+
+def test_ask_only_tools_stay_denied_in_routines():
+    from hunter import routines
+    import hook_gate
+    assert not set(ASK_ONLY_NOW) & hook_gate.GATED_TOOLS
+    assert set(ASK_ONLY_NOW) <= set(routines.RULES["denied"])
+    assert "mcp__claude_ai_Google_Drive__share_file" in hook_gate.GATED_TOOLS
 
 
 def test_calendar_update_event_stays_gated(data):
