@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime
 from pathlib import Path, PurePath
 
 from . import settings as S
@@ -31,7 +32,7 @@ RULES = {
     + ("mcp__claude_ai_Google_Drive__get_file_metadata", "mcp__claude_ai_Google_Drive__download_file_content")
     + tuple(f"mcp__claude-artifacts__{t}" for t in ("get_artifact", "db_query", "db_list", "db_get", "db_write",
                                                     "db_whoami")),
-    "nightly": tuple(f"mcp__claude-in-chrome__{t}" for t in ("navigate", "get_page_text", "read_page",
+    "nightly": tuple(f"mcp__claude-in-chrome__{t}" for t in ("navigate", "get_page_text", "read_page", "find",
                                                              "tabs_context_mcp", "tabs_create_mcp", "tabs_close_mcp")),
     "agents": ("Agent", "Skill"),
     "denied": ("mcp__claude_ai_Gmail__create_draft", "mcp__claude_ai_Gmail__update_draft",
@@ -92,14 +93,17 @@ def disallowed_tools() -> list[str]:
     return sorted(GATED_TOOLS) + [t for t in RULES["denied"] if t not in GATED_TOOLS]
 
 
-def prompt(routine: str) -> str:
+def prompt(routine: str, run: Path, now: datetime) -> str:
+    """The headless agent has no clock and no shell, so the local time and the run folder come from here."""
     return (f"Use the career-hunter routines skill to run the {_routine(routine)} routine. "
-            "You are headless: nobody can answer a prompt.")
+            "You are headless: nobody can answer a prompt. "
+            f"Local time: {now:%Y-%m-%d %H:%M %z}. Your run folder (already created): {Path(run).as_posix()}")
 
 
-def routine_argv(routine: str, plugin_root: Path, data_dir: Path, claude: str, telegram_root: Path | None) -> list[str]:
+def routine_argv(routine: str, plugin_root: Path, data_dir: Path, claude: str, telegram_root: Path | None,
+                 run: Path, now: datetime) -> list[str]:
     telegram = routine == "morning" and telegram_root is not None
-    argv = [claude, "-p", prompt(routine), "--setting-sources", "project", "--plugin-dir", str(plugin_root)]
+    argv = [claude, "-p", prompt(routine, run, now), "--setting-sources", "project", "--plugin-dir", str(plugin_root)]
     if telegram:  # owner decision: loaded even when a live channel session holds the bot
         argv += ["--plugin-dir", str(telegram_root)]
     if routine == "nightly":

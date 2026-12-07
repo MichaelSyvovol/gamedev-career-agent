@@ -15,6 +15,7 @@ from hunter.datadir import resolve_data_dir, write_atomic  # noqa: E402
 
 MIN_GAP_S = 12
 JITTER_S = 8
+MAX_SLEEP_S = 60  # above every site's gap plus jitter
 DAILY_CAP = 40
 COOLDOWN_S = 24 * 3600
 SITE_LIMITS = {"linkedin.com": (8, 20), "facebook.com": (8, 20)}  # (daily cap, min gap s)
@@ -24,6 +25,7 @@ QUEUE_FILE = "browse-queue.json"
 PRESET_FILE = Path(__file__).resolve().parent.parent / "presets" / "gamedev" / "sources.json"
 OPTIN_FILE = "browse-optin.json"
 LOG_FILE = "browse-log.jsonl"
+TERMS_FILE = "sources.json"  # the discover terms-check record, in the data folder
 SHARED_SUFFIXES = frozenset({"com.ua", "org.ua", "net.ua", "co.uk", "org.uk", "com.au", "github.io", "gitlab.io", "blogspot.com",
                              "pages.dev", "vercel.app", "netlify.app", "herokuapp.com", "web.app"})
 
@@ -65,15 +67,49 @@ def preset_sites(path: Path = PRESET_FILE) -> list[str]:
     return out
 
 
+def _terms_ok(root: Path, host: str) -> bool:
+    """The terms check passed for this host or a parent: its <data>/sources.json record has opted_in true."""
+    records = _read_json(root / TERMS_FILE, {})
+    records = records.get("sites") if isinstance(records, dict) else None
+    key = consent_key(records, host.lower().removeprefix("www.")) if isinstance(records, dict) else None
+    return bool(key) and isinstance(records[key], dict) and records[key].get("opted_in") is True
+
+
+def _preset_urls(preset: Path) -> dict[str, str]:
+    """url -> host for every preset entry: all of them are job boards that need a terms record."""
+    out = {}
+    for cat in _read_json(preset, {}).get("sources", []):
+        for e in cat.get("entries", []):
+            host = (urlparse(e.get("url") or "").hostname or "").lower()
+            if host:
+                out[e["url"]] = host
+    return out
+
+
+def board_without_terms(root: Path, site: str, preset: Path = PRESET_FILE) -> bool:
+    site = site.lower().removeprefix("www.")
+    hosts = {h.removeprefix("www.") for h in _preset_urls(preset).values()}
+    return any(_covers(h, site) for h in hosts) and not _terms_ok(root, site)
+
+
 def _seed(root: Path, q: dict, path: Path, preset: Path) -> int:
-    """Add each consented site's preset listing URLs when it has nothing pending. Reads the opt-in file, never writes it."""
+    """Add the preset listing URLs of each consented, terms-checked site when it has nothing pending; drop pending
+    preset URLs of sites without a terms record. Reads the opt-in and terms files, never writes them."""
     sites = _read_json(root / OPTIN_FILE, {}).get("sites", {})
+    url_host = _preset_urls(preset)
+    dropped = 0
+    for v in q.values():
+        keep = [u for u in v["pending"] if u not in url_host or _terms_ok(root, url_host[u])]
+        dropped += len(v["pending"]) - len(keep)
+        v["pending"] = keep
+    if dropped:
+        print(f"dropped {dropped} pending preset URL(s) of sites without a terms record opted in", file=sys.stderr)
     found: dict[str, list[str]] = {}
     for cat in _read_json(preset, {}).get("sources", []):
         for e in cat.get("entries", []):
             url = e.get("url")
             host = (urlparse(url or "").hostname or "").lower()
-            if url and e.get("access") == "public-html" and host and consent_key(sites, host):
+            if url and e.get("access") == "public-html" and host and consent_key(sites, host) and _terms_ok(root, host):
                 found.setdefault(_canon(host), []).append(url)
     for site, urls in found.items():
         v = q.setdefault(site, {"pending": [], "done": []})
@@ -133,8 +169,8 @@ def _events(root: Path, key: str) -> list[dict]:
     return out
 
 
-def _verdict(root: Path, site: str, now: float):
-    """Consent, cooldown and cap rules: (code, message, key, events today, cap, gap, last event time)."""
+def _verdict(root: Path, site: str, now: float, preset: Path = PRESET_FILE):
+    """Consent, terms, cooldown and cap rules: (code, message, key, events today, cap, gap, last event time)."""
     sites = _read_json(root / OPTIN_FILE, {}).get("sites", {})
     key = consent_key(sites, site)
     entry = sites.get(key) if key else None
@@ -142,6 +178,8 @@ def _verdict(root: Path, site: str, now: float):
         return 2, f"{site} is not opted in; only the owner can opt in, in their own terminal (not ! in Claude Code): browse_budget.py optin --site {site} --yes", key, 0, 0, 0, 0
     if entry.get("scope") == "once" and now - entry.get("opted_in_at", 0) > ONCE_TTL_S:
         return 2, f"{site}: the one-time consent expired 24 h after opt-in; ask the owner to opt in again", key, 0, 0, 0, 0
+    if board_without_terms(root, site, preset):
+        return 2, f"{site} is a job board without a terms record opted in (<data>/{TERMS_FILE}); run the discover terms check first", key, 0, 0, 0, 0
     cap, gap = SITE_LIMITS.get(key, (DAILY_CAP, MIN_GAP_S))
     ev = _events(root, key)
     blocked = [e["t"] for e in ev if e.get("status") == "blocked"]
@@ -155,11 +193,15 @@ def _verdict(root: Path, site: str, now: float):
     return 0, "", key, n, cap, gap, last
 
 
-def check(root: Path, site: str, now: float) -> tuple[int, str]:
-    code, msg, _, n, cap, gap, last = _verdict(root, site, now)
+def check(root: Path, site: str, now: float, preset: Path = PRESET_FILE, sleep: bool = False) -> tuple[int, str]:
+    code, msg, _, n, cap, gap, last = _verdict(root, site, now, preset)
     if code:
         return code, msg
     wait = max(0.0, last + gap + random.uniform(0, JITTER_S) - now)
+    if sleep:  # headless runs have no shell sleep, so the wait happens here
+        wait = min(wait, MAX_SLEEP_S)
+        time.sleep(wait)
+        return 0, f"ok: waited {wait:.0f} s, load the page now ({n}/{cap} today)"
     return 0, f"ok: wait {wait:.0f} s before the next page load ({n}/{cap} today)"
 
 
@@ -186,8 +228,9 @@ def main(argv=None) -> int:
     ap.add_argument("--n", type=int, default=5)
     ap.add_argument("--scope", choices=("always", "once"), default="always")
     ap.add_argument("--preset", choices=("gamedev",))
-    ap.add_argument("--preset-file", type=Path, default=None, help="queue seed only: sources file (default: the gamedev preset)")
+    ap.add_argument("--preset-file", type=Path, default=None, help="queue seed and check: sources file (default: the gamedev preset)")
     ap.add_argument("--status", choices=("ok", "blocked"), default="ok")
+    ap.add_argument("--wait", action="store_true", help="check only: sleep the printed wait (at most 60 s) before returning")
     ap.add_argument("--yes", action="store_true", help="optin only: the owner accepts the risk without the typed prompt (still needs a terminal)")
     ap.add_argument("--root", "--data-dir", dest="root", type=Path)
     a = ap.parse_args(argv)
@@ -204,7 +247,7 @@ def main(argv=None) -> int:
         ap.error("--site (or --preset for optin) is required")
     site = sites[0]
     if a.action == "check":
-        code, msg = check(root, site, now)
+        code, msg = check(root, site, now, a.preset_file or PRESET_FILE, a.wait)
         print(msg, file=sys.stderr if code else sys.stdout)
         return code
     if a.action == "record":

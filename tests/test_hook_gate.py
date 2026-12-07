@@ -1285,7 +1285,7 @@ def test_headless_followup_paths_confined(data, cache, args):
     ("board", "pull --in {d}/runs/r1/board-moves.json"), ("tracker", "list"),
     ("watchlist", "add https://boards.example.test/acme"), ("followup", "query"), ("followup", "mark-scanned"),
     ("followup", "apply --in {d}/runs/r1/followup-events.json --run {d}/runs/r1"), ("followup", "undo --event 3"),
-    ("followup", "list --json")])
+    ("followup", "list --json"), ("queries", "record --in {d}/runs/r1/query-runs.json")])
 def test_headless_routine_forms_pass(data, cache, name, args):
     root, _, extra = cache
     for f in ("board moves.json", "board-moves.json"):
@@ -1875,6 +1875,20 @@ def test_gate_records_headless_navigate(data, cache):
     assert _browse_lines(data) == [{"t": 1_800_000_000, "site": "itch.io", "src": "gate"}]
     assert _nav(data, {**extra, **HEADLESS}, 1_800_000_020, "back") == "allow"  # reserved against the last page load
     assert _browse_lines(data)[1] == {"t": 1_800_000_020, "site": "itch.io", "src": "gate"}
+
+
+def test_gate_denies_headless_navigate_to_board_without_terms_record(data, cache):
+    import browse_budget
+    *_, extra = cache
+    hl = {**extra, **HEADLESS}
+    host = sorted(browse_budget._preset_urls(browse_budget.PRESET_FILE).values())[0].removeprefix("www.")
+    parent = host.partition(".")[2] if host.count(".") > 1 else host
+    _optin(data, {parent: {"scope": "always", "opted_in_at": 1_800_000_000}})  # consent alone is not enough
+    out = _nav(data, hl, 1_800_000_000, f"https://{host}/jobs", full=True)
+    assert decision(out) == "deny" and "terms record" in out["permissionDecisionReason"]
+    assert _browse_lines(data) == []
+    (data / "sources.json").write_text(json.dumps({"sites": {host: {"opted_in": True}}}), encoding="utf-8")
+    assert _nav(data, hl, 1_800_000_000, f"https://{host}/jobs") == "allow"
 
 
 def test_gate_denies_navigate_inside_gap(data, cache):

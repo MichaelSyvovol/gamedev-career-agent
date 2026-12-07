@@ -1,6 +1,6 @@
 # Terms check before an aggregator is opted in
 
-Direct reads of an aggregator site are off by default. Nothing in code enforces this: it is a rule for the agent, so follow it strictly. No script reads `<data>/sources.json` (checked in `scripts/`); the file is a record kept by convention.
+Direct reads of an aggregator site are off by default. Follow this rule strictly. Code enforces it only for hosts listed in `presets/gamedev/sources.json`: `browse_budget.py` (`check`, `queue seed`) and, in headless runs, the gate's browser navigation refuse such a host unless its `<data>/sources.json` record (or a parent domain's) has `opted_in: true`. Any other aggregator relies on this rule alone.
 
 `presets/gamedev/sources.json` lists candidate sources only. Its own `note` says every entry is unverified: none has had robots.txt or terms checked. Listing there is not permission.
 

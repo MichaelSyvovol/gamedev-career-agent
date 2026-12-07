@@ -20,19 +20,30 @@ def _roles(data):
 
 
 def _record(argv) -> int:
-    ap = argparse.ArgumentParser(prog="queries.py record", description="Record the outcome of one query run.")
+    ap = argparse.ArgumentParser(prog="queries.py record", description="Record the outcome of query runs.")
     ap.add_argument("--history-file", type=Path, default=None, help=f"default: <data>/{HISTORY}")
-    ap.add_argument("--query", required=True)
-    ap.add_argument("--new-results", type=int, required=True)
+    one = ap.add_mutually_exclusive_group(required=True)
+    one.add_argument("--query")
+    one.add_argument("--in", dest="infile", type=Path,
+                     help='JSON list of {"query": Q, "new_results": N}: no shell quoting, so any query text works')
+    ap.add_argument("--new-results", type=int)
     a = ap.parse_args(argv)
+    if (a.query is None) != (a.new_results is None):
+        ap.error("--query and --new-results go together")
     a.history_file = a.history_file or resolve_data_dir() / HISTORY
     try:
-        if a.new_results < 0:
-            raise ValueError("--new-results must be 0 or more")
+        runs = [{"query": a.query, "new_results": a.new_results}] if a.infile is None else json.loads(
+            a.infile.read_text(encoding="utf-8"))
+        if not isinstance(runs, list) or not all(
+                isinstance(r, dict) and isinstance(r.get("query"), str) and r["query"].strip()
+                and type(r.get("new_results")) is int and r["new_results"] >= 0 for r in runs):
+            raise ValueError('runs must be a list of {"query": non-empty text, "new_results": 0 or more}')
         history = json.loads(a.history_file.read_text(encoding="utf-8")) if a.history_file.exists() else {}
         if not isinstance(history, dict):
             raise ValueError("history must be a JSON object")
-        updated = record_run(history, a.query, a.new_results)
+        updated = history
+        for r in runs:
+            updated = record_run(updated, r["query"], r["new_results"])
         a.history_file.parent.mkdir(parents=True, exist_ok=True)
         tmp = a.history_file.with_name(a.history_file.name + ".tmp")
         tmp.write_text(json.dumps(updated, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -48,7 +59,7 @@ def main(argv=None) -> int:
     if argv[:1] == ["record"]:
         return _record(argv[1:])
     ap = argparse.ArgumentParser(description="Print rotated search queries, one per line. "
-                                 "Subcommand: record [--history-file F] --query Q --new-results N")
+                                 "Subcommand: record [--history-file F] (--query Q --new-results N | --in RUNS.json)")
     ap.add_argument("--roles-file", type=Path, required=True, help="JSON list, or preset roles.json (target/adjacent)")
     ap.add_argument("--keywords-file", type=Path, required=True, help="JSON list of keyword lists")
     ap.add_argument("--history-file", type=Path, default=None,

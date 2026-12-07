@@ -6,11 +6,13 @@ import shutil
 import subprocess
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
 import hook_gate
+import routine_run
 from hunter import routines as R
 from hunter import settings as S
 
@@ -37,9 +39,12 @@ def cache(tmp_path):
     return root, data, tg, home
 
 
+NOW = datetime(2026, 12, 7, 18, 36, tzinfo=timezone(timedelta(hours=2)))
+
+
 def _argv(routine, cache, tg=True):
     root, data, tgroot, _ = cache
-    return R.routine_argv(routine, root, data, "claude", tgroot if tg else None)
+    return R.routine_argv(routine, root, data, "claude", tgroot if tg else None, data / "runs" / "r", NOW)
 
 
 def _mcp(tools):
@@ -58,7 +63,7 @@ def test_argv_dontask_and_no_prompts(cache):
     root, data, _, _ = cache
     for routine in R.ROUTINES:
         argv = _argv(routine, cache)
-        assert argv[:3] == ["claude", "-p", R.prompt(routine)]
+        assert argv[:3] == ["claude", "-p", R.prompt(routine, data / "runs" / "r", NOW)]
         assert argv[argv.index("--permission-mode") + 1] == "dontAsk"
         assert argv[argv.index("--permission-prompts") + 1] == "none"
         assert argv[argv.index("--setting-sources") + 1] == "project"
@@ -70,11 +75,14 @@ def test_argv_dontask_and_no_prompts(cache):
         assert "--allowedTools" not in argv[:argv.index("-p") + 2]
 
 
-def test_prompt_text():
-    assert R.prompt("gmail") == ("Use the career-hunter routines skill to run the gmail routine. "
-                                 "You are headless: nobody can answer a prompt.")
+def test_prompt_text(tmp_path):
+    run = tmp_path / "runs" / "2026-12-07-gmail-1836"
+    assert R.prompt("gmail", run, NOW) == ("Use the career-hunter routines skill to run the gmail routine. "
+                                           "You are headless: nobody can answer a prompt. "
+                                           "Local time: 2026-12-07 18:36 +0200. "
+                                           f"Your run folder (already created): {run.as_posix()}")
     with pytest.raises(ValueError):
-        R.prompt("evil; rm")
+        R.prompt("evil; rm", run, NOW)
 
 
 def test_allowed_tools_exclude_gate_outbound(cache):
@@ -179,7 +187,7 @@ def test_telegram_only_in_morning(cache):
 
 def test_unknown_routine_refused(cache):
     root, data, _, _ = cache
-    for fn in (lambda: R.allowed_tools("evil", root, data), lambda: R.routine_argv("x", root, data, "claude", None)):
+    for fn in (lambda: R.allowed_tools("evil", root, data), lambda: R.routine_argv("x", root, data, "claude", None, data, NOW)):
         with pytest.raises(ValueError):
             fn()
 
@@ -422,7 +430,10 @@ def test_runner_lock_and_missing_claude(tmp_path):
     done = _run(data, "gmail", path, FAKE_CLAUDE_OUT=str(rec))
     assert done.returncode == 0, done.stderr
     got = json.loads(rec.read_text(encoding="utf-8"))
-    assert got["argv"] == R.routine_argv("gmail", REPO, data, "claude", None)[1:]
+    run = Path(got["argv"][1].rpartition("Your run folder (already created): ")[2])
+    assert run.is_dir() and run.parent.resolve() == (data / "runs").resolve()
+    assert run.name.startswith(datetime.now().strftime("%Y-%m-%d-gmail-"))
+    assert got["argv"][2:] == R.routine_argv("gmail", REPO, data, "claude", None, run, NOW)[3:]
     first = Path(got["cwd"])
     assert first.parent.resolve() == (data / "routines" / "tmp").resolve()
     assert not first.exists()  # removed after the run
@@ -431,7 +442,9 @@ def test_runner_lock_and_missing_claude(tmp_path):
     assert '"result": "ok"' in log and "to stderr" in log and "exit 0" in log
     assert not (data / "routines" / "lock").exists()
     assert _run(data, "gmail", path, FAKE_CLAUDE_OUT=str(rec)).returncode == 0
-    second = Path(json.loads(rec.read_text(encoding="utf-8"))["cwd"])
+    again = json.loads(rec.read_text(encoding="utf-8"))
+    assert again["argv"][1] != got["argv"][1]  # a rerun gets its own run folder
+    second = Path(again["cwd"])
     assert second != first and not second.exists() and not any((data / "routines" / "tmp").iterdir())
 
 
@@ -567,3 +580,13 @@ def test_record_removed_clears_installed(tmp_path):
     assert state["routines"] == []
     st = json.loads(_cli("routines.py", data, "status").stdout)
     assert st["plugin_root_changed"] is False
+
+
+def test_run_dir_names_and_never_reuses(tmp_path):
+    first = routine_run._run_dir(tmp_path, "morning", NOW)
+    assert first == tmp_path / "runs" / "2026-12-07-morning" and first.is_dir()
+    (first / "routine-result.json").write_text("{}", encoding="utf-8")
+    again = routine_run._run_dir(tmp_path, "morning", NOW)
+    assert again != first and again.parent == first.parent and again.name.startswith("2026-12-07-morning-1836-")
+    assert (first / "routine-result.json").exists() and not any(again.iterdir())
+    assert routine_run._run_dir(tmp_path, "gmail", NOW).name == "2026-12-07-gmail-1836"

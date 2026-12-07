@@ -75,3 +75,19 @@ def test_history_defaults_to_the_data_folder(tmp_path):
     r = subprocess.run([sys.executable, str(SCRIPT), "--roles-file", roles, "--keywords-file", kw], capture_output=True,
                        text=True, env=env)
     assert r.returncode == 0 and q not in r.stdout  # retired by the default history file
+
+
+def test_record_batch_file_takes_any_query_text(tmp_path):
+    hist = tmp_path / "h.json"
+    q = '"QA Automation Lead" (Python | C#) CI/CD'
+    runs = tmp_path / "runs.json"
+    runs.write_text(json.dumps([{"query": q, "new_results": 0}, {"query": "QA Lead", "new_results": 2}]), encoding="utf-8")
+    assert run("record", "--history-file", hist, "--in", runs).returncode == 0
+    h = json.loads(hist.read_text(encoding="utf-8"))
+    assert h[q] == 1 and h["runs:" + q] == 1 and h["QA Lead"] == 0
+    for bad in ([{"query": "", "new_results": 0}], [{"query": "q", "new_results": -1}], {"query": "q"},
+                [{"query": "q", "new_results": True}]):
+        runs.write_text(json.dumps(bad), encoding="utf-8")
+        assert run("record", "--history-file", hist, "--in", runs).returncode == 1, bad
+    assert json.loads(hist.read_text(encoding="utf-8")) == h  # nothing written on bad input
+    assert run("record", "--history-file", hist, "--query", "q").returncode == 2
