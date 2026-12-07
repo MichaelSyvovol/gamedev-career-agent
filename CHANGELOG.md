@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.4](https://github.com/MichaelSyvovol/gamedev-career-agent/compare/career-hunter--v0.3.3...career-hunter--v0.3.4) (2026-12-07)
+
+
+### Bug Fixes
+
+* **routines:** score and browse consented boards in headless runs ([#50](https://github.com/MichaelSyvovol/gamedev-career-agent/issues/50)) ([206406c](https://github.com/MichaelSyvovol/gamedev-career-agent/commit/206406cb38410551983cde5fd0314e14590e9203))
+
 ## [0.3.3](https://github.com/MichaelSyvovol/gamedev-career-agent/compare/career-hunter--v0.3.2...career-hunter--v0.3.3) (2026-12-07)
 
 
