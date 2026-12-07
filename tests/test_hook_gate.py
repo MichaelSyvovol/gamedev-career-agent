@@ -1277,6 +1277,8 @@ def test_headless_followup_paths_confined(data, cache, args):
 @pytest.mark.parametrize("name,args", [
     ("market", "export --out {d}/runs/r1/salaries.json"), ("market", "import --file {d}/runs/r1/x.json"),
     ("pipeline", "--postings {d}/runs/r1/postings.json --profile {d}/runs/r1/profile.json --source-status {d}/runs/r1/s.json"),
+    ("pipeline", "--postings {d}/runs/r1/new.json --subscores {d}/runs/r1/subscores.json --source-status {d}/runs/r1/source-status.json"),
+    ("browse_budget", "queue seed"),
     ("board", 'pull --in "{d}/runs/r1/board moves.json"'), ("pdf", "--id acme.dev-1"),
     ("watchlist", "add boards.example.test"), ("browse_budget", "queue done --site itch.io --url https://itch.io/jobs/1"),
     ("watchlist", "fetch --out {d}/runs/r1/p.json --status-out {d}/jobs/j1/s.json"), ("settings", "show"),

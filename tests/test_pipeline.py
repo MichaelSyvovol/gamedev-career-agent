@@ -195,3 +195,14 @@ def test_pipeline_writes_result_json(result):
     import json
     saved = json.loads((Path(result["digest"]).parent / "result.json").read_text(encoding="utf-8"))
     assert saved["shortlist"] == result["shortlist"]
+
+
+def test_cli_profile_defaults_to_data_dir_profile(postings, tmp_path):
+    (tmp_path / "profile.json").write_text((FX / "profile.json").read_text(encoding="utf-8"), encoding="utf-8")
+    pfile = tmp_path / "postings.json"
+    pfile.write_text(json.dumps(postings, ensure_ascii=False), encoding="utf-8")
+    cp = subprocess.run(
+        [sys.executable, str(SCRIPT), "--postings", str(pfile), "--subscores", str(FX / "subscores.json"),
+         "--data-dir", str(tmp_path)], capture_output=True, text=True, encoding="utf-8")
+    assert cp.returncode == 0, cp.stderr
+    assert len(json.loads(cp.stdout.split("\n", 1)[1])["shortlist"]) == 7

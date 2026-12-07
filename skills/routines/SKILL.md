@@ -69,7 +69,7 @@ You are started by `routine_run.py` with a fixed permission set and nobody to an
 ### nightly
 
 1. Board pull.
-2. Browser sources from the queue, plus watchlist career pages that need a browser and web salary sources when the salaries file is stale: only hosts covered by `browse-optin.json` consent and within `browse_budget.py` limits (discover skill, `references/browser-mode.md`). A site without consent, a block, or an unavailable Chrome goes to `skipped` with the reason; never ask for consent.
+2. Seed the queue first: `python "${CLAUDE_PLUGIN_ROOT}/scripts/browse_budget.py" queue seed` (adds each consented site's preset listing URLs when that site has nothing pending; never writes consent). Then browser sources from the queue, plus watchlist career pages that need a browser and web salary sources when the salaries file is stale: only hosts covered by `browse-optin.json` consent and within `browse_budget.py` limits (discover skill, `references/browser-mode.md`). A site without consent, a block, or an unavailable Chrome goes to `skipped` with the reason; never ask for consent.
 3. Evaluate the new postings.
 4. Board push.
 
