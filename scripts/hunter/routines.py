@@ -35,6 +35,9 @@ RULES = {
                                                              "tabs_context_mcp", "tabs_create_mcp", "tabs_close_mcp")),
     "agents": ("Agent", "Skill"),
     "denied": ("mcp__claude_ai_Gmail__create_draft", "mcp__claude_ai_Gmail__update_draft",
+               # interactive use only asks for these; a routine never needs them
+               "mcp__claude_ai_Google_Calendar__create_event", "mcp__claude_ai_Google_Drive__create_file",
+               "mcp__claude_ai_Google_Drive__copy_file", "mcp__claude_ai_Google_Drive__update_file",
                "mcp__claude-in-chrome__computer", "mcp__claude-in-chrome__form_input",
                "mcp__claude-in-chrome__javascript_tool", "mcp__claude-in-chrome__file_upload",
                "mcp__claude-in-chrome__upload_image", "mcp__claude-in-chrome__browser_batch",

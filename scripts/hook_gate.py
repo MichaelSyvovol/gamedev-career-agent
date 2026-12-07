@@ -38,9 +38,6 @@ GATED_TOOLS = frozenset({
     "mcp__claude_ai_Upwork__upwork__submit_milestones",
     "mcp__claude_ai_Google_Calendar__update_event",
     "mcp__claude_ai_Google_Drive__share_file",
-    "mcp__claude_ai_Google_Drive__update_file",
-    "mcp__claude_ai_Google_Drive__copy_file",
-    "mcp__claude_ai_Google_Drive__create_file",
     "mcp__ide__executeCode",
 })
 MARK_READ_TOOL = re.compile(r"mcp__[\w-]*djinni[\w-]*__get_conversation", re.IGNORECASE)
