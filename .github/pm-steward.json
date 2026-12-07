@@ -1,0 +1,22 @@
+{
+  "repo": "MichaelSyvovol/gamedev-career-agent",
+  "project": {
+    "owner": "MichaelSyvovol",
+    "number": 2
+  },
+  "areas": [
+    "gate",
+    "discover",
+    "tailor",
+    "board",
+    "docs"
+  ],
+  "milestones": [
+    "Release polish",
+    "Features",
+    "Later"
+  ],
+  "security_dir": "docs/security",
+  "backlog_file": "docs/backlog.md",
+  "brainstorm_partner": "codex"
+}
