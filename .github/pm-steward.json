@@ -16,7 +16,7 @@
     "Features",
     "Later"
   ],
-  "security_dir": "docs/security",
-  "backlog_file": "docs/backlog.md",
+  "security_dir": "docs/superpowers/security",
+  "backlog_file": "docs/superpowers/backlog.md",
   "brainstorm_partner": "codex"
 }
