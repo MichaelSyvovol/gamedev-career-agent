@@ -14,7 +14,7 @@ LinkedIn and Facebook are never in the preset; the owner can opt in explicitly, 
 
 ## Queue
 
-Links not read in this run go to the queue instead of being dropped: `... queue add --site <host> --url <u> [--url <u2> ...]` (deduplicated per site, already-done URLs are not re-added). The next run starts with `... queue next --site <host> --n <k>` (up to k unread URLs, oldest first) and runs `... queue done --site <host> --url <u>` after each read. `... queue status` prints pending counts per site. Queue commands need no TTY. Every report states `queue left N` per site.
+Links not read in this run go to the queue instead of being dropped: `... queue add --site <host> --url <u> [--url <u2> ...]` (deduplicated per site, already-done URLs are not re-added). The next run starts with `... queue next --site <host> --n <k>` (up to k unread URLs, oldest first) and runs `... queue done --site <host> --url <u>` after each read. `... queue seed` (no `--site`) adds, for every consented host, the URLs of `public-html` entries in `presets/gamedev/sources.json` whose host is that host or a subdomain of it, but only for a site with no pending URLs; it skips entries without a URL, never re-adds done URLs and never writes consent. The nightly routine runs it before reading the queue. `... queue status` prints pending counts per site. Queue commands need no TTY. Every report states `queue left N` per site.
 
 ## Rules for every page load
 

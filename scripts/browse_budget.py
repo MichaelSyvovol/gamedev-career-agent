@@ -65,9 +65,31 @@ def preset_sites(path: Path = PRESET_FILE) -> list[str]:
     return out
 
 
+def _seed(root: Path, q: dict, path: Path, preset: Path) -> int:
+    """Add each consented site's preset listing URLs when it has nothing pending. Reads the opt-in file, never writes it."""
+    sites = _read_json(root / OPTIN_FILE, {}).get("sites", {})
+    found: dict[str, list[str]] = {}
+    for cat in _read_json(preset, {}).get("sources", []):
+        for e in cat.get("entries", []):
+            url = e.get("url")
+            host = (urlparse(url or "").hostname or "").lower()
+            if url and e.get("access") == "public-html" and host and consent_key(sites, host):
+                found.setdefault(_canon(host), []).append(url)
+    for site, urls in found.items():
+        v = q.setdefault(site, {"pending": [], "done": []})
+        if not v["pending"]:
+            v["pending"] += [u for u in dict.fromkeys(urls) if u not in v["done"]]
+    root.mkdir(parents=True, exist_ok=True)
+    write_atomic(path, json.dumps(q, ensure_ascii=False, indent=1))
+    print(json.dumps({s: len(v["pending"]) for s, v in q.items()}))
+    return 0
+
+
 def _queue(root: Path, a) -> int:
     path = root / QUEUE_FILE
     q = _read_json(path, {})
+    if a.sub == "seed":
+        return _seed(root, q, path, a.preset_file or PRESET_FILE)
     site = _canon(a.site[0]) if a.site else None
     if a.sub == "status":
         print(json.dumps({s: len(v["pending"]) for s, v in q.items()}))
@@ -158,12 +180,13 @@ def reserve(root: Path, site: str, now: float) -> tuple[int, str]:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Per-site budget for slow browser reads. Opt-in is owner-only (terminal).")
     ap.add_argument("action", choices=("check", "record", "optin", "status", "queue"))
-    ap.add_argument("sub", nargs="?", choices=("add", "next", "done", "status"))
+    ap.add_argument("sub", nargs="?", choices=("add", "next", "done", "status", "seed"))
     ap.add_argument("--site", action="append")
     ap.add_argument("--url", action="append", default=[])
     ap.add_argument("--n", type=int, default=5)
     ap.add_argument("--scope", choices=("always", "once"), default="always")
     ap.add_argument("--preset", choices=("gamedev",))
+    ap.add_argument("--preset-file", type=Path, default=None, help="queue seed only: sources file (default: the gamedev preset)")
     ap.add_argument("--status", choices=("ok", "blocked"), default="ok")
     ap.add_argument("--yes", action="store_true", help="optin only: the owner accepts the risk without the typed prompt (still needs a terminal)")
     ap.add_argument("--root", "--data-dir", dest="root", type=Path)
@@ -172,7 +195,7 @@ def main(argv=None) -> int:
     now = time.time()
     if a.action == "queue":
         if not a.sub:
-            ap.error("queue needs add, next, done or status")
+            ap.error("queue needs add, next, done, status or seed")
         return _queue(root, a)
     sites = [_canon(x) for x in a.site or []]
     if a.action == "optin" and a.preset:
