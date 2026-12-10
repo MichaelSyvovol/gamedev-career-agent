@@ -1,4 +1,5 @@
 ---
+allowed_tools: [Read, Glob]
 max_turns: 12
 timeout_seconds: 360
 runs: 2
