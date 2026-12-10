@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.5](https://github.com/MichaelSyvovol/gamedev-career-agent/compare/career-hunter--v0.3.4...career-hunter--v0.3.5) (2026-12-10)
+
+
+### Bug Fixes
+
+* **routines:** enforce terms records, give headless runs a clock and a fresh run folder ([#53](https://github.com/MichaelSyvovol/gamedev-career-agent/issues/53)) ([9c76df2](https://github.com/MichaelSyvovol/gamedev-career-agent/commit/9c76df2584f0993bdaeff8779577e132cc724d10))
+
 ## [0.3.4](https://github.com/MichaelSyvovol/gamedev-career-agent/compare/career-hunter--v0.3.3...career-hunter--v0.3.4) (2026-12-07)
 
 
