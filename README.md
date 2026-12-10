@@ -77,7 +77,7 @@ Counted from the repository; `tests/test_inventory.py` fails when these numbers 
 - eval_cases: 29
 - cli_scripts: 32
 - library_modules: 31
-- test_files: 47
+- test_files: 48
 <!-- inventory:end -->
 
 - Skills (`skills/`): `accounts`, `board`, `discover`, `evaluate`, `followup`, `research`, `routines`, `salaries`, `setup`, `tailor`, `tracker`, `voice`.
