@@ -937,7 +937,6 @@ def test_outbound_shell_round_two_negatives(data, command):
     "ls ~/.claude-personal > nul", "ls ~/.claude-personal 1>&2", "ls ~/.claude-personal >&2",
     'git commit -m "add approvals table"', "git commit -m 'move approvals; write hooks.json'",
     'git commit -q -m "fix approve.py prompt" -m "touches gate-log rotation"',
-    "git commit -F - <<'EOF'\nfix: approvals, approve.py and hooks.json\n\nwrite > gate-log\nEOF",
     "grep -rn hooks.json .", "cat hooks/hooks.json", "grep -rn approvals scripts", "cat ~/.career-hunter/gate-log.jsonl",
     "ls ~/.career-hunter/approvals", "cat scripts/hook_gate.py",
     "gh pr view 3", "gh pr list", "gh issue list", "gh api repos/x/y", "gh api -X GET repos/x/y", "gh pr checks 3"])
@@ -948,13 +947,9 @@ def test_owner_daily_commands_have_no_decision(data, cache, command):
 
 
 @pytest.mark.parametrize("command,expected", [
-    ("cd /d/work/x && cat >> .superpowers/progress.md <<'EOF'\nruling: _owner_moves(cmd), approve.py, hook_gate\nEOF",
-     "allow"),
-    ("cat > notes.md <<'EOF'\nsee scripts/approve.py and ~/.claude/settings.json\nEOF\ngit status", "allow"),
-    ("tee -a notes.md <<-'EOF'\n\tapprovals, hooks.json and gate-log\n\tEOF", "allow"),
     ("sed -i 's|\\[A-Za-z /\\]+|[A-Za-z /-]+|' parse_ideas.py", "allow"),
     ("gh api -X PATCH repos/x/y -F a=b; ls -d .claude-plugin; cat .claude-plugin/plugin.json", "ask")])
-def test_text_heuristics_ignore_heredoc_data_regex_escapes_and_http_verbs(data, cache, command, expected):
+def test_text_heuristics_ignore_regex_escapes_and_http_verbs(data, cache, command, expected):
     *_, extra = cache
     assert _sh(data, extra, command) == expected
 
@@ -971,11 +966,16 @@ def test_text_heuristic_narrowing_keeps_real_writes(data, cache, command):
     assert _sh(data, extra, command) == "deny"
 
 
-def test_heredoc_body_is_data_only_for_bash(data, cache):
-    *_, extra = cache
-    command = "cat > x <<'EOF'\nRemove-Item approvals/x\nEOF"
-    assert _sh(data, extra, command) == "allow"
-    assert _sh(data, extra, command, tool="PowerShell") == "deny"  # no heredocs: every line is a statement
+@pytest.mark.parametrize("command", [
+    "git commit -m \"a <<'EOF'\"\nrm approvals/x.json\nEOF", "cat x \"<<'EOF'\"\nrm approvals/x.json\nEOF",
+    "cat x # <<'EOF'\nrm approvals/x.json\nEOF", "cat x \\<<'EOF'\nrm approvals/x.json\nEOF",
+    "echo \"\ncat > f <<'EOF'\n\"; rm approvals/x.json\nEOF", "cat > x <<'EOF'\nRemove-Item approvals/x.json\nEOF",
+    "git commit -F - <<'EOF'\nmsg\nrm approvals/x.json\nEOF",
+    "git commit -F - <<'EOF'\nfix: approvals, approve.py and hooks.json\n\nwrite > gate-log\nEOF"])
+def test_heredoc_lookalikes_keep_every_line_checked(data, cache, command):
+    *_, extra = cache  # quotes, comments, escapes and PowerShell make a "heredoc" that the shell runs line by line
+    for tool in ("Bash", "PowerShell"):
+        assert _sh(data, extra, command, tool=tool) == "deny", (tool, command)
 
 
 def test_powershell_null_redirect_is_not_a_write(data, cache):
