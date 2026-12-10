@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -17,6 +18,19 @@ from hunter import routines as R
 from hunter import settings as S
 
 REPO = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture
+def tmp_path(tmp_path):
+    """The fake claude.cmd passes the whole headless argv through cmd.exe (8191 characters), and the data path repeats
+    in it: on a CI runner use its short temp folder instead of pytest's long one."""
+    base = os.environ.get("RUNNER_TEMP")
+    if os.name != "nt" or not base:
+        yield tmp_path
+        return
+    short = Path(tempfile.mkdtemp(dir=base))
+    yield short
+    shutil.rmtree(short, ignore_errors=True)
 SCRIPTS = REPO / "scripts"
 CLAUDE = "/usr/local/bin/claude"
 BYPASS = ("--dangerously-skip-permissions", "--allow-dangerously-skip-permissions", "--bare", "bypassPermissions", "auto",
