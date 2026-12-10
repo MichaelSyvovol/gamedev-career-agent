@@ -328,12 +328,18 @@ def _entry(url, access="public-html"):
     return {"name": "x", "url": url, "access": access}
 
 
+def _terms(root, *hosts, opted=True):
+    sites = {h: {"opted_in": opted, "automated_access": "unclear" if opted else "forbidden"} for h in hosts}
+    (root / "sources.json").write_text(json.dumps({"sites": sites}), encoding="utf-8")
+
+
 def _queue_state(root):
     return json.loads((root / "browse-queue.json").read_text(encoding="utf-8"))
 
 
 def test_queue_seed_only_consented_hosts_and_never_touches_consent(tmp_path):
     optin(tmp_path, "gamejobs.co")
+    _terms(tmp_path, "gamejobs.co")
     before = (tmp_path / "browse-optin.json").read_bytes()
     preset = _preset(tmp_path, [_entry("https://gamejobs.co/jobs"), _entry("https://www.gamejobs.co/remote"),
                                 _entry("https://other.example/jobs"), _entry(None), _entry("https://gamejobs.co/x", "paste")])
@@ -345,6 +351,7 @@ def test_queue_seed_only_consented_hosts_and_never_touches_consent(tmp_path):
 
 def test_queue_seed_covers_subdomains_and_skips_sites_with_pending(tmp_path):
     optin(tmp_path, "example.com")
+    _terms(tmp_path, "example.com")
     preset = _preset(tmp_path, [_entry("https://jobs.example.com/a"), _entry("https://example.com/b")])
     (tmp_path / "browse-queue.json").write_text(json.dumps({"jobs.example.com": {"pending": ["https://jobs.example.com/old"], "done": []}}), encoding="utf-8")
     assert run(tmp_path, "queue", "seed", "--preset-file", preset).returncode == 0
@@ -353,15 +360,60 @@ def test_queue_seed_covers_subdomains_and_skips_sites_with_pending(tmp_path):
     assert q["example.com"]["pending"] == ["https://example.com/b"]
 
 
-def test_queue_seed_never_readds_done_urls(tmp_path):
+def test_queue_seed_rereads_done_listing_urls(tmp_path):
     optin(tmp_path, "example.com")
+    _terms(tmp_path, "example.com")
     preset = _preset(tmp_path, [_entry("https://example.com/a"), _entry("https://example.com/b")])
-    (tmp_path / "browse-queue.json").write_text(json.dumps({"example.com": {"pending": [], "done": ["https://example.com/a"]}}), encoding="utf-8")
+    (tmp_path / "browse-queue.json").write_text(json.dumps({"example.com": {"pending": [], "done": [
+        "https://example.com/a", "https://example.com/job/1"]}}), encoding="utf-8")
     assert run(tmp_path, "queue", "seed", "--preset-file", preset).returncode == 0
-    assert _queue_state(tmp_path)["example.com"] == {"pending": ["https://example.com/b"], "done": ["https://example.com/a"]}
+    assert _queue_state(tmp_path)["example.com"] == {"pending": ["https://example.com/a", "https://example.com/b"],
+                                                     "done": ["https://example.com/job/1"]}
 
 
 def test_queue_seed_without_consent_does_nothing(tmp_path):
     assert run(tmp_path, "queue", "seed", "--preset-file", _preset(tmp_path, [_entry("https://example.com/a")])).returncode == 0
     assert _queue_state(tmp_path) == {}
     assert not (tmp_path / "browse-optin.json").exists()
+
+
+def test_queue_seed_needs_terms_record_and_drops_unchecked_preset_urls(tmp_path):
+    (tmp_path / "browse-optin.json").write_text(json.dumps({"sites": {h: {"owner_accepted_terms_risk": True} for h in (
+        "good.example", "bad.example", "none.example")}}), encoding="utf-8")
+    _terms(tmp_path, "good.example")
+    rec = json.loads((tmp_path / "sources.json").read_text(encoding="utf-8"))
+    rec["sites"]["bad.example"] = {"opted_in": False, "automated_access": "forbidden"}
+    (tmp_path / "sources.json").write_text(json.dumps(rec), encoding="utf-8")
+    preset = _preset(tmp_path, [_entry("https://good.example/jobs"), _entry("https://bad.example/jobs"),
+                                _entry("https://none.example/jobs")])
+    (tmp_path / "browse-queue.json").write_text(json.dumps({
+        "bad.example": {"pending": ["https://bad.example/jobs", "https://bad.example/owner-added"], "done": []},
+        "none.example": {"pending": ["https://none.example/jobs"], "done": []}}), encoding="utf-8")
+    r = run(tmp_path, "queue", "seed", "--preset-file", preset)
+    assert r.returncode == 0 and "dropped 2" in r.stderr
+    q = _queue_state(tmp_path)
+    assert q["good.example"]["pending"] == ["https://good.example/jobs"]
+    assert q["bad.example"]["pending"] == ["https://bad.example/owner-added"]  # not a preset URL: the owner's own
+    assert q["none.example"]["pending"] == []
+
+
+def test_check_refuses_preset_board_without_terms_record(tmp_path):
+    optin(tmp_path, "board.example")
+    preset = _preset(tmp_path, [_entry("https://jobs.board.example/list")])
+    r = run(tmp_path, "check", "--site", "jobs.board.example", "--preset-file", preset)
+    assert r.returncode == 2 and "terms record" in r.stderr
+    assert run(tmp_path, "check", "--site", "careers.other.example", "--preset-file", preset).returncode == 2  # no consent
+    _terms(tmp_path, "board.example")
+    assert run(tmp_path, "check", "--site", "jobs.board.example", "--preset-file", preset).returncode == 0
+
+
+def test_check_wait_sleeps_the_gap_capped(tmp_path, monkeypatch):
+    sys.path.insert(0, str(SCRIPT.parent))
+    import browse_budget
+    optin(tmp_path)
+    slept = []
+    monkeypatch.setattr(browse_budget.time, "sleep", slept.append)
+    (tmp_path / "browse-log.jsonl").write_text(json.dumps({"t": 1_000, "site": "example.com"}) + "\n", encoding="utf-8")
+    code, msg = browse_budget.check(tmp_path, "example.com", 1_002, sleep=True)
+    assert code == 0 and "waited" in msg and 10 <= slept[0] <= browse_budget.MAX_SLEEP_S
+    assert browse_budget.check(tmp_path, "example.com", 1_002)[1].startswith("ok: wait") and len(slept) == 1

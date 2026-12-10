@@ -37,13 +37,14 @@ If `plan` refuses (for example `claude` is not on PATH for cron), report the rea
 
 You are started by `routine_run.py` with a fixed permission set and nobody to answer a prompt. The gate enforces the rules below; follow them so you do not trip it.
 
-- Pass every path argument as a forward-slash ABSOLUTE path under this invocation's own run folder `<data>/runs/<YYYY-MM-DD>-<routine>/` (gmail routine `<YYYY-MM-DD>-gmail-<HHMM>/`: it runs several times a day; interactive `<YYYY-MM-DD>-manual-<HHMM>/`) or `<data>/jobs/...`. No `~`, no backslashes, no globs, no `--root` or `--data-dir`.
+- `<run>` is the run folder your prompt names: `routine_run.py` creates a fresh one for every run, so never reuse, overwrite or rename another. Wherever another skill names `<data>/runs/<YYYY-MM-DD>-<routine>/`, use `<run>`. The prompt also gives the local time; use it for every date and time you write.
+- Pass every path argument as a forward-slash ABSOLUTE path under `<run>` or `<data>/jobs/...`. No `~`, no backslashes, no globs, no `--root` or `--data-dir`.
 - Bash runs only the plugin scripts listed in the permission set (no `curl`, no shell tricks, no other command). Write and Edit only under `<data>/runs/` and `<data>/jobs/`.
 - Never send, apply, submit, reply or create a Gmail draft. Local draft files under `jobs/<id>/` are allowed, only for postings in the `priority` band and only when `settings.json` `auto_drafts` is `priority` (check with `settings.py show`).
-- On any denial, tool failure or unreadable source: record it in the run's `<run>/source-status.json` (`failed` or `skipped`, with the source and reason) and continue with the next step. Never retry a denied call in another form.
+- On any denial, tool failure or unreadable source: record it in the run's `<run>/source-status.json` (`failed` or `skipped`, with the source and reason) and continue with the next step. Never retry a denied call in another form. A failure recorded by an earlier run is not a reason to skip a step: plugin versions and permissions change, so try it; only a denial or failure in this run counts.
 - Sync the board first and last when `<data>/board.json` exists: the `board` skill's Sync steps only (`db_query`, `db_list`, `db_write` and the plugin scripts). Skip its Accounts push (`accounts.py` is not in the headless permission set): log it as `skipped` ("headless"), not as a failure. Never `publish_files` or `publish_version`; if the board artifact does not exist yet or its db fails, log it in `source-status.json` and skip. A routine that stops early still runs the final push.
 - Headless runs have no web access: WebFetch, WebSearch and `curl` are denied, and Chrome exists only in `nightly`. Read only through Djinni tools, `get_salary_stats`, Gmail and Drive reads, and the plugin scripts.
-- End by writing `<run>/routine-result.json`: `{"routine", "steps_done", "failed", "skipped"}`. `<run>` is this invocation's own folder `<data>/runs/<YYYY-MM-DD>-<routine>/` (gmail: `<YYYY-MM-DD>-gmail-<HHMM>/`).
+- End by writing `<run>/routine-result.json`: `{"routine", "steps_done", "failed", "skipped"}`. `<run>` is the run folder your prompt names.
 
 ### morning
 
@@ -69,7 +70,7 @@ You are started by `routine_run.py` with a fixed permission set and nobody to an
 ### nightly
 
 1. Board pull.
-2. Seed the queue first: `python "${CLAUDE_PLUGIN_ROOT}/scripts/browse_budget.py" queue seed` (adds each consented site's preset listing URLs when that site has nothing pending; never writes consent). Then browser sources from the queue, plus watchlist career pages that need a browser and web salary sources when the salaries file is stale: only hosts covered by `browse-optin.json` consent and within `browse_budget.py` limits (discover skill, `references/browser-mode.md`). A site without consent, a block, or an unavailable Chrome goes to `skipped` with the reason; never ask for consent.
+2. Seed the queue first: `python "${CLAUDE_PLUGIN_ROOT}/scripts/browse_budget.py" queue seed` (adds the preset listing URLs of each site that is consented and has a `<data>/sources.json` terms record with `opted_in: true`, when that site has nothing pending; drops pending preset URLs of sites without one; never writes consent). Then browser sources from the queue, plus watchlist career pages that need a browser and web salary sources when the salaries file is stale: only hosts covered by `browse-optin.json` consent, job boards only with that terms record (`references/terms-check.md`), and within `browse_budget.py` limits (discover skill, `references/browser-mode.md`). Before each page load run `browse_budget.py check --site <host> --wait`. A site without consent, a block, or an unavailable Chrome goes to `skipped` with the reason; never ask for consent.
 3. Evaluate the new postings.
 4. Board push.
 

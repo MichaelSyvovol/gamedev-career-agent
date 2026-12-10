@@ -99,6 +99,18 @@ def _telegram_root():
     return None
 
 
+def _run_dir(data_dir: Path, routine: str, now: datetime) -> Path:
+    """Create this run's own folder: <date>-<routine> (gmail: <date>-gmail-<HHMM>), a fresh suffixed one when taken."""
+    runs = Path(data_dir) / "runs"
+    runs.mkdir(parents=True, exist_ok=True)
+    name = f"{now:%Y-%m-%d}-{routine}" + (f"-{now:%H%M}" if routine == "gmail" else "")
+    try:
+        (runs / name).mkdir()
+        return runs / name
+    except FileExistsError:  # a rerun the same day must not overwrite the earlier run's evidence
+        return Path(tempfile.mkdtemp(prefix=f"{name}-{now:%H%M}-", dir=runs))
+
+
 def _timeout(routine: str) -> int:
     t = R.TIMEOUTS[routine]
     try:  # for tests: may shorten the timeout, never lengthen it
@@ -138,8 +150,10 @@ def run(routine: str, data: Path, claude_path: str | None = None) -> int:
     cwd = None
     try:
         tg = _telegram_root() if routine == "morning" and settings["summary"]["telegram"] else None
-        argv = R.routine_argv(routine, PLUGIN_ROOT, data, claude, tg)
-        _log(log, f"{routine}: start{' with telegram' if tg else ''}")
+        now = datetime.now().astimezone()
+        run_folder = _run_dir(data, routine, now)
+        argv = R.routine_argv(routine, PLUGIN_ROOT, data, claude, tg, run_folder, now)
+        _log(log, f"{routine}: start{' with telegram' if tg else ''}, run folder {run_folder.name}")
         timeout = _timeout(routine)
         # a fresh empty folder per run, under the gate-protected routines/: nothing planted by one run reaches the next
         (folder / "tmp").mkdir(exist_ok=True)

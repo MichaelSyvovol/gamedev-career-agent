@@ -899,7 +899,10 @@ def _reserve_browse(tool: str, tool_input, env, now) -> str | None:
         if url in ("back", "forward"):
             continue
         u = url if re.match(r"[a-z][a-z0-9+.-]*:", url, re.IGNORECASE) else "https://" + url
-        key = browse_budget.consent_key(sites, CONSENT_URL.match(u).group(1).lower())
+        host = CONSENT_URL.match(u).group(1).lower()
+        if browse_budget.board_without_terms(root, host):
+            return f"{host} is a job board without a terms record opted in (<data>/sources.json); run the discover terms check first"
+        key = browse_budget.consent_key(sites, host)
         if key not in keys:
             keys.append(key)
     if keys:
