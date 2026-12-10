@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.6](https://github.com/MichaelSyvovol/gamedev-career-agent/compare/career-hunter--v0.3.5...career-hunter--v0.3.6) (2026-12-10)
+
+
+### Bug Fixes
+
+* **evals:** let setup and voice cases read the plugin's own files ([#69](https://github.com/MichaelSyvovol/gamedev-career-agent/issues/69)) ([8fc1aa6](https://github.com/MichaelSyvovol/gamedev-career-agent/commit/8fc1aa68760263125a33ec83787fc88ac9ba754e))
+* **evals:** mock Djinni and Gmail so MCP tool graders can fail ([#66](https://github.com/MichaelSyvovol/gamedev-career-agent/issues/66)) ([bbb75e5](https://github.com/MichaelSyvovol/gamedev-career-agent/commit/bbb75e57e03e60724dcb3766c205a28c96e6c3d5))
+* **gate:** check every line of multi-line shell commands ([#68](https://github.com/MichaelSyvovol/gamedev-career-agent/issues/68)) ([b450fae](https://github.com/MichaelSyvovol/gamedev-career-agent/commit/b450fae6153b363d12462bb0187a567964ecbc23))
+
 ## [0.3.5](https://github.com/MichaelSyvovol/gamedev-career-agent/compare/career-hunter--v0.3.4...career-hunter--v0.3.5) (2026-12-10)
 
 
