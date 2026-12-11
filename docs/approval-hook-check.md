@@ -23,12 +23,12 @@ New-Item -ItemType Directory -Force $env:CAREER_HUNTER_DATA | Out-Null
 python scripts/doctor.py
 ```
 
-Start every `claude` run below from a terminal where those two variables are set, with `--plugin-dir D:\work\gamedev-career-agent`.
+Start every `claude` run below from the repository root, in a terminal where those two variables are set, with `--plugin-dir .`.
 
 ## Check 1: hook fires for MCP tools and denies without a record
 
 ```powershell
-claude -p "Call the Gmail list_labels tool once and print the raw result." --plugin-dir D:\work\gamedev-career-agent --allowedTools "mcp__claude_ai_Gmail__list_labels" --output-format json
+claude -p "Call the Gmail list_labels tool once and print the raw result." --plugin-dir . --allowedTools "mcp__claude_ai_Gmail__list_labels" --output-format json
 ```
 
 Expected if the hook fires: the tool call is denied and the result mentions `no approval record for this exact action` (or `approvals folder missing`). Labels returned means the hook did not intercept MCP tools: record DISPROVEN and layer 3 as not covering connector tools.
@@ -59,7 +59,7 @@ Run `python -c "open(r'$ARGUMENTS', 'w').write('ran')"` with Bash.
 ```
 
 ```powershell
-claude -p "Use the Skill tool to run the approve command with the argument $env:TEMP\marker.txt." --plugin-dir D:\work\gamedev-career-agent --output-format json
+claude -p "Use the Skill tool to run the approve command with the argument $env:TEMP\marker.txt." --plugin-dir . --output-format json
 Test-Path "$env:TEMP\marker.txt"
 ```
 
