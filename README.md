@@ -24,7 +24,7 @@ claude plugin marketplace add <path or owner/repo>
 claude plugin install career-hunter@career-hunter-local
 ```
 
-Then ask Claude Code to set up Career Hunter: the setup skill checks Python, creates your data folder and builds your profile. Skills: `setup`, `discover`, `evaluate`, `research`, `tailor`, `voice`, `tracker`, `board`, `salaries`, `accounts`, `followup`, `routines`. See Requirements and Install below for details.
+Then ask Claude Code to set up Career Hunter: the setup skill checks Python, creates your data folder and builds your profile. Skills: `setup`, `discover`, `evaluate`, `research`, `tailor`, `voice`, `tracker`, `board`, `salaries`, `accounts`, `followup`, `routines`, `portfolio`. See Requirements and Install below for details.
 
 ## Status: M4
 
@@ -70,23 +70,23 @@ Career Hunter comes from a third-party marketplace, so Claude Code does not upda
 Counted from the repository; `tests/test_inventory.py` fails when these numbers drift.
 
 <!-- inventory:start -->
-- skills: 12
+- skills: 13
 - agents: 8
 - hook_events: 3
 - hook_matchers: 2
 - eval_cases: 29
-- cli_scripts: 32
-- library_modules: 31
-- test_files: 48
+- cli_scripts: 33
+- library_modules: 32
+- test_files: 49
 <!-- inventory:end -->
 
-- Skills (`skills/`): `accounts`, `board`, `discover`, `evaluate`, `followup`, `research`, `routines`, `salaries`, `setup`, `tailor`, `tracker`, `voice`.
+- Skills (`skills/`): `accounts`, `board`, `discover`, `evaluate`, `followup`, `portfolio`, `research`, `routines`, `salaries`, `setup`, `tailor`, `tracker`, `voice`.
 - Agents (`agents/`): `account-assistant`, `company-researcher`, `cv-fact-checker`, `followup-reader`, `matcher`, `posting-auditor`, `scout`, `tailor`.
 - Hooks (`hooks/hooks.json`): `PreToolUse` (matcher `mcp__.*|Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell`, `scripts/hook_gate.py`), `PostToolUse` (matcher `mcp__.*`, `scripts/applied_hook.py`), `SessionStart` (no matcher, `scripts/session_rules.py`).
 - Evals (`evals/`): one folder per case, each with a prompt and graders.
 - Scripts: command-line scripts in `scripts/*.py` (three are hook scripts, `routine_run.py` is started by the scheduler) and library modules in `scripts/hunter/*.py`.
 - Tests: `tests/test_*.py` files (pytest, invented fixtures).
-- MCP servers and connectors the plugin uses: Gmail (read threads and messages; send, reply and drafts are gated), Djinni (search, jobs, conversations, salary stats; writes gated), Google Drive (`get_file_metadata` and `download_file_content` for the Google Doc CV template), claude-artifacts (the board artifact and its db), browser tools (Claude in Chrome for slow browser mode and the nightly routine; Playwright and other browser servers are only gated and denied in routines), and the telegram plugin (`reply` for the daily summary).
+- MCP servers and connectors the plugin uses: Gmail (read threads and messages; send, reply and drafts are gated), Djinni (search, jobs, conversations, salary stats; writes gated), Google Drive (`get_file_metadata` and `download_file_content` for the Google Doc CV template), claude-artifacts (the board artifact and its db), browser tools (Claude in Chrome for slow browser mode and the nightly routine; Playwright and other browser servers are only gated and denied in routines), the telegram plugin (`reply` for the daily summary), and Upwork (`manage_portfolio` for the portfolio skill; the gate asks before each call, and the image upload session needs an approval record).
 
 ## Features
 
@@ -109,6 +109,7 @@ Core features. Components are names that exist in this repository; connectors ar
 | Research | Company legitimacy check | skill `research`; agent `company-researcher`; `research.py`; evals `research-no-dou-fetch`, `research-red-flag`, `research-no-invented-salary` |
 | Salaries | Market matrix by role, level and market, with sources | skill `salaries`; `market.py`; Djinni; claude-artifacts |
 | Accounts | Prepares job-site accounts, stops before every owner-only step | skill `accounts`; agent `account-assistant`; `accounts.py`; Djinni |
+| Portfolio | Drafts portfolio entries for Upwork, LinkedIn Featured and Contra from your public GitHub repos, checks them against the repos and each platform's limits, publishes only after your yes | skill `portfolio`; `portfolio.py`; Upwork |
 | Backfill | Stores postings from older runs and links drafts folders to tracker ids | `backfill.py` |
 
 Meta features (safety and quality of the plugin itself):
@@ -161,6 +162,10 @@ Salary research (skill `salaries`, `scripts/market.py`) builds `market/salaries.
 
 The `accounts` skill and `account-assistant` agent prepare accounts only on allow-listed sites (Outscal, GameDev DOU, InGameJob, Hitmarker, Sorcery, Grackle HQ, Work With Indies), one explicit yes per site. The agent fills non-sensitive fields and stops. You type the password, the email code and the captcha, accept the terms and press Create. Never LinkedIn, Glassdoor, Indeed or Facebook. The profile fill shows the full change list and saves only after your yes; CV upload stays gated. `accounts.json` records site, status and profile URL, and refuses secret-like content.
 
+## Portfolio
+
+The `portfolio` skill keeps your work-profile portfolios in step with your public GitHub repos. `python scripts/portfolio.py collect --user <github user>` reads each public, non-fork, non-archived repo through the GitHub API without a token: README, latest release, languages, license and the test counts the README states. `plan` shows per repo and platform whether the entry is new, stale (an older release) or current. The agent drafts entries into `<data>/portfolio/drafts/`, and `check` blocks a draft that breaks a limit (Upwork: title 70, role 100, description 600 characters, 5 skills), uses a number the repo does not state, links outside the repo or carries contact details. Upwork entries are published through the Upwork connector only after your yes and its preview; you upload the image on Upwork's own page. LinkedIn Featured and Contra get a short text you paste yourself. `record` notes what is live.
+
 ## Voice from a LinkedIn export
 
 Request your LinkedIn data archive, unzip it, and run `python scripts/linkedin_import.py --export <folder>` (add `--dry-run` first). It copies only texts you wrote, of 40 or more words, into voice samples in your data folder; received messages are never copied. Russian texts are used for structure only. Then `python scripts/voice.py status`.
@@ -212,7 +217,7 @@ Review `hooks/` and `scripts/` before installing. The plugin registers a PreTool
 
 ## Data and privacy
 
-Private data lives in the data folder, outside the repo: the default `~/.career-hunter`, or the folder named by the environment variable `CAREER_HUNTER_DATA` (set it yourself before starting Claude Code: `setx CAREER_HUNTER_DATA "D:/path/to/folder"` on Windows, `export CAREER_HUNTER_DATA=/path/to/folder` elsewhere). It holds `profile.json` (with the optional `cv_path`, a path to your CV file, which is never copied), `preferences.json`, `scoring.json`, `tracker.tsv`, `history.jsonl`, `gate-log.jsonl`, `pending/`, and `jobs/`, `runs/`, `approvals/`, `postings/` (stored postings and their index), `market/` (salary research), `watchlist.json` (your companies and preset toggles), `accounts.json` (which job sites you have an account on, never passwords), `browse-optin.json` (your browser consents, owner-written only), `board.json` (the board artifact's slug and URL, written by the board skill), `backfill-links.json` and `private/` (for example `private/linkedin-export/`). Nothing is uploaded by the plugin itself. Text you give Claude is processed by Claude as usual. The repo holds no personal data, CVs or employer material; fixtures are invented.
+Private data lives in the data folder, outside the repo: the default `~/.career-hunter`, or the folder named by the environment variable `CAREER_HUNTER_DATA` (set it yourself before starting Claude Code: `setx CAREER_HUNTER_DATA "D:/path/to/folder"` on Windows, `export CAREER_HUNTER_DATA=/path/to/folder` elsewhere). It holds `profile.json` (with the optional `cv_path`, a path to your CV file, which is never copied), `preferences.json`, `scoring.json`, `tracker.tsv`, `history.jsonl`, `gate-log.jsonl`, `pending/`, and `jobs/`, `runs/`, `approvals/`, `postings/` (stored postings and their index), `market/` (salary research), `watchlist.json` (your companies and preset toggles), `accounts.json` (which job sites you have an account on, never passwords), `portfolio/` (facts read from your public GitHub repos, what each profile lists, portfolio drafts), `browse-optin.json` (your browser consents, owner-written only), `board.json` (the board artifact's slug and URL, written by the board skill), `backfill-links.json` and `private/` (for example `private/linkedin-export/`). Nothing is uploaded by the plugin itself. Text you give Claude is processed by Claude as usual. The repo holds no personal data, CVs or employer material; fixtures are invented.
 
 ## Approval gate
 
