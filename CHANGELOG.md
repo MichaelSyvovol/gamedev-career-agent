@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/MichaelSyvovol/gamedev-career-agent/compare/career-hunter--v0.3.6...career-hunter--v0.4.0) (2026-12-12)
+
+
+### Features
+
+* add portfolio skill that drafts profile entries from public GitHub repos ([#72](https://github.com/MichaelSyvovol/gamedev-career-agent/issues/72)) ([11b688c](https://github.com/MichaelSyvovol/gamedev-career-agent/commit/11b688c28f508cdd11104ba2edf646dcaac94d69))
+
 ## [0.3.6](https://github.com/MichaelSyvovol/gamedev-career-agent/compare/career-hunter--v0.3.5...career-hunter--v0.3.6) (2026-12-10)
 
 
