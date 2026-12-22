@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/MichaelSyvovol/gamedev-career-agent/compare/career-hunter--v0.4.0...career-hunter--v0.4.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* reject non-finite salary bounds before aggregation ([#74](https://github.com/MichaelSyvovol/gamedev-career-agent/issues/74)) ([3459612](https://github.com/MichaelSyvovol/gamedev-career-agent/commit/3459612fd14b163340e082ffc5db3c16d5e164d7))
+
 ## [0.4.0](https://github.com/MichaelSyvovol/gamedev-career-agent/compare/career-hunter--v0.3.6...career-hunter--v0.4.0) (2026-12-12)
 
 
