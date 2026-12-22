@@ -1,4 +1,5 @@
 """Salary summary per market and a rule-based legitimacy tier. No currency conversion, no network."""
+import math
 from statistics import median
 
 PERIODS = {"month", "year"}
@@ -18,14 +19,15 @@ def clean(obs: list) -> tuple[list[dict], list[str]]:
                 and isinstance(o.get("currency"), str) and o["currency"].strip()
                 and o.get("period") in PERIODS and o.get("kind") in KINDS
                 and isinstance(o.get("source"), str) and o["source"].strip()
+                and math.isfinite(lo) and math.isfinite(hi)
                 and 0 < lo <= hi
             )
-        except (KeyError, TypeError, ValueError):
+        except (KeyError, TypeError, ValueError, OverflowError):
             good = False
         if good:
             ok.append({**o, "min": lo, "max": hi})
         else:
-            bad.append(f"observation {i} dropped: needs market, currency, period (month|year), kind, source, 0 < min <= max")
+            bad.append(f"observation {i} dropped: needs market, currency, period (month|year), kind, source, finite bounds with 0 < min <= max")
     return ok, bad
 
 

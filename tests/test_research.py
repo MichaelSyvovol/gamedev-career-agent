@@ -39,3 +39,12 @@ def test_cli_writes_research_json_and_rejects_bad_id(tmp_path):
     assert ok.returncode == 0 and (tmp_path / "jobs" / "j1" / "research.json").exists()
     bad = subprocess.run([sys.executable, str(script), "--data-dir", str(tmp_path), "--id", "../x", "--file", str(f)], capture_output=True, text=True)
     assert bad.returncode == 1
+
+
+def test_nonfinite_salary_bounds_are_dropped():
+    valid = {**O, "min": 100, "max": 200}
+    result = summarise([valid, {**valid, "max": "1e999"}, {**valid, "min": "nan"}])
+    assert result["rows"] == summarise([valid])["rows"]
+    assert len(result["dropped"]) == 2
+    assert "observation 1 dropped" in result["dropped"][0]
+    json.dumps(result, allow_nan=False)
